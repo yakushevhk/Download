@@ -1,0 +1,170 @@
+import Foundation
+import Network
+
+public final class RemoteControlServer: @unchecked Sendable {
+    public typealias AddDownloadHandler = @Sendable (String, String?) async throws -> UUID
+    public typealias ListDownloadsHandler = @Sendable () async throws -> String
+    public typealias DownloadActionHandler = @Sendable (UUID, String) async throws -> Void
+
+    private let queue = DispatchQueue(label: "SwiftLoad.RemoteControl")
+    private var listener: NWListener?
+    private let addDownload: AddDownloadHandler
+    private let listDownloads: ListDownloadsHandler?
+    private let performAction: DownloadActionHandler?
+    private(set) public var port: Int?
+
+    public init(
+        addDownload: @escaping AddDownloadHandler,
+        listDownloads: ListDownloadsHandler? = nil,
+        performAction: DownloadActionHandler? = nil
+    ) {
+        self.addDownload = addDownload
+        self.listDownloads = listDownloads
+        self.performAction = performAction
+    }
+
+    public func start(port: UInt16) throws {
+        stop()
+        let parameters = NWParameters.tcp
+        parameters.requiredInterfaceType = .loopback
+        let listener = try NWListener(using: parameters, on: NWEndpoint.Port(rawValue: port) ?? .any)
+        listener.newConnectionHandler = { [weak self] connection in
+            self?.handle(connection: connection)
+        }
+        listener.start(queue: queue)
+        self.listener = listener
+        self.port = Int(port)
+    }
+
+    public func stop() {
+        listener?.cancel()
+        listener = nil
+    }
+
+    private func handle(connection: NWConnection) {
+        connection.start(queue: queue)
+        receiveRequest(on: connection, buffer: Data())
+    }
+
+    private func receiveRequest(on connection: NWConnection, buffer: Data) {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 64 * 1024) { [weak self] data, _, isComplete, error in
+            guard let self else { connection.cancel(); return }
+            var buffer = buffer
+            if let data { buffer.append(data) }
+            if let request = self.parseHTTPRequest(buffer) {
+                Task {
+                    await self.respond(to: request, connection: connection)
+                }
+            } else if isComplete || error != nil || buffer.count > 64 * 1024 {
+                self.send(connection: connection, status: 400, body: "{\"error\":\"bad request\"}")
+            } else {
+                self.receiveRequest(on: connection, buffer: buffer)
+            }
+        }
+    }
+
+    private struct HTTPRequest {
+        var method: String
+        var path: String
+        var headers: [String: String]
+        var body: Data
+    }
+
+    private func parseHTTPRequest(_ data: Data) -> HTTPRequest? {
+        guard let headerRange = data.range(of: Data("\r\n\r\n".utf8)) else { return nil }
+        let headerData = data[..<headerRange.lowerBound]
+        guard let headerText = String(data: headerData, encoding: .utf8) else { return nil }
+        var lines = headerText.components(separatedBy: "\r\n")
+        guard let requestLine = lines.first else { return nil }
+        let parts = requestLine.split(separator: " ")
+        guard parts.count >= 2 else { return nil }
+        lines.removeFirst()
+        var headers: [String: String] = [:]
+        for line in lines {
+            guard let colon = line.firstIndex(of: ":") else { continue }
+            headers[String(line[..<colon]).lowercased()] = String(line[line.index(after: colon)...]).trimmingCharacters(in: .whitespaces)
+        }
+        let contentLength = Int(headers["content-length"] ?? "0") ?? 0
+        let bodyStart = headerRange.upperBound
+        guard data.count >= bodyStart + contentLength else { return nil }
+        return HTTPRequest(
+            method: String(parts[0]).uppercased(),
+            path: String(parts[1]),
+            headers: headers,
+            body: data.subdata(in: bodyStart..<(bodyStart + contentLength))
+        )
+    }
+
+    private func respond(to request: HTTPRequest, connection: NWConnection) async {
+        if request.method == "GET", request.path == "/ping" {
+            send(connection: connection, status: 200, body: "{\"ok\":true,\"service\":\"SwiftLoad\"}")
+            return
+        }
+
+        if request.method == "OPTIONS", request.path.hasPrefix("/downloads") {
+            send(connection: connection, status: 200, body: "{\"ok\":true}")
+            return
+        }
+
+        if request.method == "GET", request.path == "/downloads", let listDownloads {
+            do {
+                send(connection: connection, status: 200, body: try await listDownloads())
+            } catch {
+                send(connection: connection, status: 500, body: "{\"error\":\"\(escapeJSON(error.localizedDescription))\"}")
+            }
+            return
+        }
+
+        let actionParts = request.path.split(separator: "/").map(String.init)
+        if request.method == "POST",
+           actionParts.count == 3,
+           actionParts[0] == "downloads",
+           let id = UUID(uuidString: actionParts[1]),
+           let performAction {
+            do {
+                try await performAction(id, actionParts[2])
+                send(connection: connection, status: 200, body: "{\"ok\":true}")
+            } catch {
+                send(connection: connection, status: 500, body: "{\"error\":\"\(escapeJSON(error.localizedDescription))\"}")
+            }
+            return
+        }
+
+        guard request.method == "POST", request.path == "/downloads" else {
+            send(connection: connection, status: 404, body: "{\"error\":\"not found\"}")
+            return
+        }
+
+        guard let object = try? JSONSerialization.jsonObject(with: request.body) as? [String: Any],
+              let url = object["url"] as? String,
+              URLHelpers.isDownloadableURL(url) else {
+            send(connection: connection, status: 400, body: "{\"error\":\"valid url is required\"}")
+            return
+        }
+
+        do {
+            let id = try await addDownload(url, object["referrer"] as? String)
+            send(connection: connection, status: 200, body: "{\"ok\":true,\"id\":\"\(id.uuidString)\"}")
+        } catch {
+            send(connection: connection, status: 500, body: "{\"error\":\"\(escapeJSON(error.localizedDescription))\"}")
+        }
+    }
+
+    private func escapeJSON(_ string: String) -> String {
+        string.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+    }
+
+    private func send(connection: NWConnection, status: Int, body: String) {
+        let reason: String
+        switch status {
+        case 200: reason = "OK"
+        case 400: reason = "Bad Request"
+        case 404: reason = "Not Found"
+        default: reason = "Internal Server Error"
+        }
+        let response = "HTTP/1.1 \(status) \(reason)\r\nContent-Type: application/json\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type\r\nContent-Length: \(body.utf8.count)\r\nConnection: close\r\n\r\n\(body)"
+        connection.send(content: Data(response.utf8), completion: .contentProcessed { _ in
+            connection.cancel()
+        })
+    }
+}

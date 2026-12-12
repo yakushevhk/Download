@@ -1,0 +1,135 @@
+import SwiftUI
+import SwiftLoadCore
+
+struct AddDownloadView: View {
+    @EnvironmentObject private var manager: DownloadManager
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var urlText = ""
+    @State private var fileName = ""
+    @State private var category = "Прочее"
+    @State private var parts = 4
+    @State private var priority: DownloadPriority = .normal
+    @State private var startImmediately = true
+    @State private var referrer = ""
+    @State private var checksum = ""
+    @State private var isAdding = false
+    @State private var errorMessage: String?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Form {
+                Section("Ссылки — по одной на строку") {
+                    TextEditor(text: $urlText)
+                        .font(.body.monospaced())
+                        .frame(height: 86)
+                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.secondary.opacity(0.25)))
+                    TextField("Имя файла (необязательно, только для одной ссылки)", text: $fileName)
+                    TextField("Referer (необязательно)", text: $referrer)
+                    TextField("SHA-256 для проверки (необязательно)", text: $checksum)
+                }
+
+                Section("Параметры") {
+                    Picker("Категория", selection: $category) {
+                        ForEach(manager.settings.categories, id: \.self) { category in
+                            Text(category).tag(category)
+                        }
+                    }
+                    Stepper("Частей: \(parts)", value: $parts, in: 1...manager.settings.maximumParts)
+                    Picker("Приоритет", selection: $priority) {
+                        ForEach(DownloadPriority.allCases, id: \.self) { priority in
+                            Text(priority.displayName).tag(priority)
+                        }
+                    }
+                    Toggle("Начать сразу", isOn: $startImmediately)
+                }
+            }
+            .formStyle(.grouped)
+
+            if let errorMessage {
+                Text(errorMessage)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+                    .padding(.horizontal)
+            }
+
+            HStack {
+                Button("Отмена") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                Spacer()
+                Button("Проверить") { probe() }
+                    .disabled(isAdding || validURLs.isEmpty)
+                Button(validURLs.count > 1 ? "Добавить \(validURLs.count)" : "Добавить") { add() }
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(isAdding || validURLs.isEmpty)
+            }
+            .padding()
+        }
+        .frame(width: 560, height: 430)
+        .onAppear {
+            category = manager.settings.categories.last ?? "Прочее"
+            parts = manager.settings.defaultParts
+        }
+    }
+
+    private var validURLs: [String] {
+        urlText
+            .components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { URLHelpers.isDownloadableURL($0) }
+    }
+
+    private func add() {
+        isAdding = true
+        errorMessage = nil
+        Task {
+            do {
+                for url in validURLs {
+                    _ = try await manager.addDownload(
+                        urlString: url,
+                        fileName: validURLs.count == 1 ? fileName : nil,
+                        category: category,
+                        parts: parts,
+                        priority: priority,
+                        startImmediately: startImmediately,
+                        referrer: URL(string: referrer),
+                        checksumSHA256: checksum.isEmpty ? nil : checksum
+                    )
+                }
+                await MainActor.run {
+                    isAdding = false
+                    dismiss()
+                }
+            } catch {
+                await MainActor.run {
+                    isAdding = false
+                    errorMessage = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    private func probe() {
+        isAdding = true
+        errorMessage = nil
+        Task {
+            do {
+                guard let url = URL(string: urlText.trimmingCharacters(in: .whitespacesAndNewlines)) else {
+                    throw DownloadManagerError.invalidURL
+                }
+                let probe = try await URLProber.probe(url: url)
+                await MainActor.run {
+                    fileName = probe.suggestedFileName
+                    errorMessage = nil
+                    isAdding = false
+                }
+            } catch {
+                await MainActor.run {
+                    errorMessage = error.localizedDescription
+                    isAdding = false
+                }
+            }
+        }
+    }
+}

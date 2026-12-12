@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <style>
+    body { width: 270px; font: 13px -apple-system, BlinkMacSystemFont, sans-serif; padding: 14px; }
+    h1 { font-size: 16px; margin: 0 0 10px; }
+    label { display: flex; gap: 8px; align-items: center; margin: 12px 0; }
+    #status { padding: 7px 9px; border-radius: 7px; background: #eee; }
+    #status.ok { background: #dff5df; color: #176b22; }
+    #status.bad { background: #ffe4e1; color: #8c1d18; }
+    button { width: 100%; padding: 7px 10px; }
+  </style>
+</head>
+<body>
+  <h1>SwiftLoad Connector</h1>
+  <div id="status">Проверка соединения…</div>
+  <label><input id="intercept" type="checkbox"> Перехватывать загрузки браузера</label>
+  <button id="send-page">Скачать текущую страницу/ссылку</button>
+  <script src="popup.js"></script>
+</body>
+</html>

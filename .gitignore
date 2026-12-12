@@ -1,0 +1,7 @@
+build/
+dist/
+DerivedData/
+.xcodegen/
+*.xcuserstate
+xcuserdata/
+.DS_Store

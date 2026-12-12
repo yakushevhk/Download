@@ -1,0 +1,151 @@
+#!/usr/bin/env python3
+import argparse
+import hashlib
+import os
+import random
+import re
+import sys
+import tempfile
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlparse
+
+BLOCK_SIZE = 64 * 1024
+rng = random.Random(1234)
+BLOCK = bytes(rng.randrange(0, 256) for _ in range(BLOCK_SIZE))
+FILE_SIZE = 6 * 1024 * 1024
+SMALL_SIZE = 512 * 1024
+
+
+def content(length):
+    repeats, tail = divmod(length, BLOCK_SIZE)
+    return BLOCK * repeats + BLOCK[:tail]
+
+
+FILES = {
+    "/file.bin": content(FILE_SIZE),
+    "/slow.bin": content(FILE_SIZE),
+    "/small.bin": content(SMALL_SIZE),
+}
+
+WEB = {
+    "/index.html": (b'<html><head><link href="/style.css" rel="stylesheet"><script src="/script.js"></script></head><body><a href="/about.html">About</a><img src="/pixel.png"></body></html>', "text/html"),
+    "/about.html": (b'<html><body><a href="/index.html">Home</a></body></html>', "text/html"),
+    "/style.css": (b'body { color: black }', "text/css"),
+    "/script.js": (b'console.log("ok")', "application/javascript"),
+    "/pixel.png": (bytes.fromhex("89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c6360010000020001e221bc330000000049454e44ae426082"), "image/png"),
+}
+
+print("file.bin sha256", hashlib.sha256(FILES["/file.bin"]).hexdigest(), file=sys.stderr)
+print("small.bin sha256", hashlib.sha256(FILES["/small.bin"]).hexdigest(), file=sys.stderr)
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "SwiftLoadRangeTest/1.0"
+
+    def log_message(self, fmt, *args):
+        pass
+
+    def do_HEAD(self):
+        self._respond(head_only=True)
+
+    def do_GET(self):
+        self._respond(head_only=False)
+
+    def _respond(self, head_only=False):
+        path = urlparse(self.path).path
+        if path == "/ping":
+            body = b"ok"
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            if not head_only:
+                self.wfile.write(body)
+            return
+        if path == "/redirect":
+            self.send_response(302)
+            self.send_header("Location", "/file.bin")
+            self.end_headers()
+            return
+        if path in WEB:
+            data, content_type = WEB[path]
+            self.send_response(200)
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Content-Type", content_type)
+            self.end_headers()
+            if not head_only:
+                self.wfile.write(data)
+            return
+
+        if path not in FILES:
+            self.send_response(404)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+
+        data = FILES[path]
+        total = len(data)
+        range_header = self.headers.get("Range")
+        supports_ranges = path != "/norange.bin"
+
+        if range_header and supports_ranges:
+            match = re.fullmatch(r"bytes=(\d+)-(\d*)", range_header.strip())
+            if match:
+                start = int(match.group(1))
+                end = int(match.group(2)) if match.group(2) else total - 1
+                end = min(end, total - 1)
+                if start >= total or start > end:
+                    self.send_response(416)
+                    self.send_header("Content-Range", f"bytes */{total}")
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                chunk = data[start:end + 1]
+                self.send_response(206)
+                self.send_header("Accept-Ranges", "bytes")
+                self.send_header("Content-Range", f"bytes {start}-{end}/{total}")
+                self.send_header("Content-Length", str(len(chunk)))
+                self.send_header("Content-Type", "application/octet-stream")
+                if path == "/file.bin":
+                    self.send_header("Content-Disposition", 'attachment; filename="swiftload-test.bin"')
+                self.end_headers()
+                if not head_only:
+                    write_size = 128 * 1024 if path != "/slow.bin" else 32 * 1024
+                    for offset in range(0, len(chunk), write_size):
+                        self.wfile.write(chunk[offset:offset + write_size])
+                        self.wfile.flush()
+                        if path == "/slow.bin":
+                            time.sleep(0.025)
+                return
+
+        self.send_response(200)
+        if supports_ranges:
+            self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(total))
+        self.send_header("Content-Type", "application/octet-stream")
+        if path == "/file.bin":
+            self.send_header("Content-Disposition", 'attachment; filename="swiftload-test.bin"')
+        self.end_headers()
+        if not head_only:
+            # Write in chunks so pause/resume tests have time to observe progress.
+            chunk_size = 128 * 1024 if path != "/slow.bin" else 32 * 1024
+            for offset in range(0, total, chunk_size):
+                self.wfile.write(data[offset:offset + chunk_size])
+                self.wfile.flush()
+                if path == "/slow.bin":
+                    time.sleep(0.025)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--port", type=int, default=48231)
+    args = parser.parse_args()
+    server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
+    print(f"ready {server.server_address[1]}", flush=True)
+    server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

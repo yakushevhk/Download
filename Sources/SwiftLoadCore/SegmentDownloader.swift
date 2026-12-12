@@ -1,0 +1,262 @@
+import Foundation
+
+public final class SegmentDownloader: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+    public typealias ProgressHandler = (Int64) -> Void
+    public typealias CompletionHandler = (Result<SegmentProgress, Error>) -> Void
+
+    private let lock = NSRecursiveLock()
+    private var session: URLSession?
+    private var task: URLSessionDataTask?
+    private var output: FileHandle?
+    private var segment: SegmentProgress
+    private let url: URL
+    private let headers: [String: String]
+    private let limiter: BandwidthLimiter
+    private let progressHandler: ProgressHandler
+    private let completionHandler: CompletionHandler
+    private var didFinish = false
+    private var cancelledByUser = false
+    private var responseAccepted = false
+
+    public init(
+        segment: SegmentProgress,
+        url: URL,
+        headers: [String: String] = [:],
+        limiter: BandwidthLimiter,
+        progressHandler: @escaping ProgressHandler,
+        completionHandler: @escaping CompletionHandler
+    ) {
+        self.segment = segment
+        self.url = url
+        self.headers = headers
+        self.limiter = limiter
+        self.progressHandler = progressHandler
+        self.completionHandler = completionHandler
+        super.init()
+    }
+
+    public var currentSegment: SegmentProgress {
+        lock.lock()
+        defer { lock.unlock() }
+        return segment
+    }
+
+    public func start() {
+        lock.lock()
+        guard !didFinish, task == nil else {
+            lock.unlock()
+            return
+        }
+        lock.unlock()
+
+        do {
+            try prepareFile()
+            var request = URLRequest(url: url)
+            request.timeoutInterval = 60
+            request.setValue("SwiftLoad/0.1", forHTTPHeaderField: "User-Agent")
+            for (key, value) in headers {
+                request.setValue(value, forHTTPHeaderField: key)
+            }
+
+            let rangeHeader = makeRangeHeader()
+            if let rangeHeader {
+                request.setValue(rangeHeader, forHTTPHeaderField: "Range")
+            }
+
+            let configuration = URLSessionConfiguration.ephemeral
+            configuration.timeoutIntervalForResource = 60 * 60 * 4
+            configuration.timeoutIntervalForRequest = 60
+            configuration.httpMaximumConnectionsPerHost = 8
+            let session = URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
+            let task = session.dataTask(with: request)
+
+            lock.lock()
+            self.session = session
+            self.task = task
+            lock.unlock()
+            task.resume()
+        } catch {
+            finish(with: .failure(error))
+        }
+    }
+
+    public func pause() {
+        lock.lock()
+        cancelledByUser = true
+        let task = self.task
+        lock.unlock()
+        task?.cancel()
+    }
+
+    private func prepareFile() throws {
+        let directory = temporaryDirectory(for: segment)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let fileURL = directory.appendingPathComponent(segment.fileName)
+
+        if !FileManager.default.fileExists(atPath: fileURL.path) {
+            FileManager.default.createFile(atPath: fileURL.path, contents: nil)
+        }
+
+        let actualSize = Int64((try FileManager.default.attributesOfItem(atPath: fileURL.path)[.size] as? NSNumber)?.int64Value ?? 0)
+        lock.lock()
+        segment.downloaded = max(0, actualSize)
+        lock.unlock()
+
+        let handle = try FileHandle(forWritingTo: fileURL)
+        try handle.seekToEnd()
+        lock.lock()
+        output = handle
+        lock.unlock()
+    }
+
+    private func temporaryDirectory(for segment: SegmentProgress) -> URL {
+        // The file name embeds the download UUID, so the parent directory is already unique.
+        let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first!
+            .appendingPathComponent("SwiftLoad", isDirectory: true)
+            .appendingPathComponent("Segments", isDirectory: true)
+        return base
+    }
+
+    public static func segmentFileURL(for segment: SegmentProgress) -> URL {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first!
+            .appendingPathComponent("SwiftLoad", isDirectory: true)
+            .appendingPathComponent("Segments", isDirectory: true)
+            .appendingPathComponent(segment.fileName)
+    }
+
+    private func makeRangeHeader() -> String? {
+        guard segment.end >= segment.start else { return nil }
+        let resumeOffset = segment.start + segment.downloaded
+        guard resumeOffset <= segment.end else { return nil }
+        return "bytes=\(resumeOffset)-\(segment.end)"
+    }
+
+    public func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse, completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+        guard let http = response as? HTTPURLResponse else {
+            completionHandler(.cancel)
+            finish(with: .failure(DownloadManagerError.invalidResponse))
+            return
+        }
+
+        let hadRange = dataTask.currentRequest?.value(forHTTPHeaderField: "Range") != nil
+        let valid: Bool
+        if hadRange {
+            if segment.downloaded > 0 {
+                valid = http.statusCode == 206
+                if !valid && http.statusCode == 200 {
+                    completionHandler(.cancel)
+                    finish(with: .failure(DownloadManagerError.serverDoesNotSupportResume))
+                    return
+                }
+            } else {
+                valid = http.statusCode == 206 || (200...299).contains(http.statusCode)
+            }
+        } else {
+            valid = (200...299).contains(http.statusCode)
+        }
+
+        guard valid else {
+            completionHandler(.cancel)
+            finish(with: .failure(NSError(domain: "SwiftLoad.HTTP", code: http.statusCode, userInfo: [NSLocalizedDescriptionKey: "HTTP \(http.statusCode)"])))
+            return
+        }
+
+        lock.lock()
+        responseAccepted = true
+        lock.unlock()
+        completionHandler(.allow)
+    }
+
+    public func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        lock.lock()
+        guard !didFinish, responseAccepted, let output else {
+            lock.unlock()
+            return
+        }
+        lock.unlock()
+
+        let throttleDelay = limiter.reserve(bytes: Int64(data.count))
+        if throttleDelay > 0 {
+            Thread.sleep(forTimeInterval: throttleDelay)
+        }
+
+        do {
+            try output.write(contentsOf: data)
+            lock.lock()
+            segment.downloaded += Int64(data.count)
+            let current = segment
+            lock.unlock()
+            progressHandler(Int64(data.count))
+
+            if let expected = current.expectedBytes, current.downloaded >= expected {
+                task?.cancel()
+                finish(with: .success(current))
+                return
+            }
+        } catch {
+            finish(with: .failure(error))
+        }
+    }
+
+    public func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        lock.lock()
+        let alreadyFinished = didFinish
+        let current = segment
+        let wasCancelled = cancelledByUser
+        lock.unlock()
+
+        guard !alreadyFinished else { return }
+
+        if wasCancelled {
+            finish(with: .failure(DownloadManagerError.cancelled))
+            return
+        }
+
+        if let error {
+            finish(with: .failure(error))
+            return
+        }
+
+        if let expected = current.expectedBytes {
+            if current.downloaded >= expected {
+                finish(with: .success(current))
+            } else {
+                finish(with: .failure(NSError(domain: "SwiftLoad.Network", code: -1005, userInfo: [NSLocalizedDescriptionKey: "Соединение закрыто до конца сегмента"])))
+            }
+        } else {
+            finish(with: .success(current))
+        }
+    }
+
+    private func finish(with result: Result<SegmentProgress, Error>) {
+        lock.lock()
+        guard !didFinish else {
+            lock.unlock()
+            return
+        }
+        didFinish = true
+        if case .success(let finishedSegment) = result {
+            segment = finishedSegment
+        }
+        let finalResult: Result<SegmentProgress, Error>
+        switch result {
+        case .success:
+            finalResult = .success(segment)
+        case .failure(let error):
+            finalResult = .failure(error)
+        }
+        let output = self.output
+        self.output = nil
+        let session = self.session
+        self.session = nil
+        let task = self.task
+        self.task = nil
+        lock.unlock()
+
+        try? output?.synchronize()
+        try? output?.close()
+        task?.cancel()
+        session?.invalidateAndCancel()
+        completionHandler(finalResult)
+    }
+}

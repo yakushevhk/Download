@@ -1,0 +1,22 @@
+{
+  "manifest_version": 3,
+  "name": "SwiftLoad Connector",
+  "description": "Передаёт ссылки из браузера в SwiftLoad для macOS",
+  "version": "0.1.0",
+  "minimum_chrome_version": "102",
+  "permissions": ["contextMenus", "downloads", "storage", "tabs"],
+  "host_permissions": ["<all_urls>"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "SwiftLoad Connector",
+    "default_popup": "popup.html"
+  },
+  "icons": {
+    "16": "icon16.png",
+    "32": "icon32.png",
+    "48": "icon48.png",
+    "128": "icon128.png"
+  }
+}
