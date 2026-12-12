@@ -17,11 +17,18 @@ public struct URLProbe: Sendable, Hashable {
 }
 
 public enum URLProber {
-    public static func probe(url: URL, headers: [String: String] = [:]) async throws -> URLProbe {
-        if let headProbe = try await probeHEAD(url: url, headers: headers) {
+    public static func probe(url: URL, headers: [String: String] = [:], proxy: ProxySettings? = nil) async throws -> URLProbe {
+        if let headProbe = try await probeHEAD(url: url, headers: headers, proxy: proxy) {
             return headProbe
         }
-        return try await probeRangeGET(url: url, headers: headers)
+        return try await probeRangeGET(url: url, headers: headers, proxy: proxy)
+    }
+
+    private static func session(proxy: ProxySettings?) -> URLSession {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForRequest = 30
+        ProxySupport.apply(proxy, to: configuration)
+        return URLSession(configuration: configuration)
     }
 
     private static func baseRequest(url: URL, headers: [String: String]) -> URLRequest {
@@ -34,11 +41,11 @@ public enum URLProber {
         return request
     }
 
-    private static func probeHEAD(url: URL, headers: [String: String]) async throws -> URLProbe? {
+    private static func probeHEAD(url: URL, headers: [String: String], proxy: ProxySettings?) async throws -> URLProbe? {
         var request = baseRequest(url: url, headers: headers)
         request.httpMethod = "HEAD"
         do {
-            let (_, response) = try await URLSession.shared.data(for: request)
+            let (_, response) = try await session(proxy: proxy).data(for: request)
             guard let http = response as? HTTPURLResponse, (200...399).contains(http.statusCode) else { return nil }
             let contentDisposition = http.value(forHTTPHeaderField: "Content-Disposition")
             let contentType = http.value(forHTTPHeaderField: "Content-Type")
@@ -56,11 +63,11 @@ public enum URLProber {
         }
     }
 
-    private static func probeRangeGET(url: URL, headers: [String: String]) async throws -> URLProbe {
+    private static func probeRangeGET(url: URL, headers: [String: String], proxy: ProxySettings?) async throws -> URLProbe {
         var request = baseRequest(url: url, headers: headers)
         request.httpMethod = "GET"
         request.setValue("bytes=0-0", forHTTPHeaderField: "Range")
-        let response = try await HeaderOnlyProbe.response(for: request)
+        let response = try await HeaderOnlyProbe.response(for: request, proxy: proxy)
         guard let http = response as? HTTPURLResponse else { throw DownloadManagerError.invalidResponse }
         guard (200...399).contains(http.statusCode) else {
             throw NSError(domain: "SwiftLoad.HTTP", code: http.statusCode, userInfo: [NSLocalizedDescriptionKey: "HTTP \(http.statusCode)"])
@@ -103,16 +110,17 @@ private final class HeaderOnlyProbe: NSObject, URLSessionDataDelegate {
     private var continuation: CheckedContinuation<URLResponse, Error>?
     private var session: URLSession?
 
-    static func response(for request: URLRequest) async throws -> URLResponse {
+    static func response(for request: URLRequest, proxy: ProxySettings? = nil) async throws -> URLResponse {
         let probe = HeaderOnlyProbe()
-        return try await probe.response(for: request)
+        return try await probe.response(for: request, proxy: proxy)
     }
 
-    private func response(for request: URLRequest) async throws -> URLResponse {
+    private func response(for request: URLRequest, proxy: ProxySettings?) async throws -> URLResponse {
         try await withCheckedThrowingContinuation { continuation in
             self.continuation = continuation
             let configuration = URLSessionConfiguration.ephemeral
             configuration.timeoutIntervalForRequest = 30
+            ProxySupport.apply(proxy, to: configuration)
             let session = URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
             self.session = session
             session.dataTask(with: request).resume()

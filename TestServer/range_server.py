@@ -27,7 +27,14 @@ FILES = {
     "/file.bin": content(FILE_SIZE),
     "/slow.bin": content(FILE_SIZE),
     "/small.bin": content(SMALL_SIZE),
+    "/small.mp4": content(SMALL_SIZE),
+    "/norange.bin": content(SMALL_SIZE),
+    "/unknown.bin": content(SMALL_SIZE),
+    "/flaky.bin": content(SMALL_SIZE),
 }
+
+flaky_lock = threading.Lock()
+flaky_failures = {"count": 0}
 
 WEB = {
     "/index.html": (b'<html><head><link href="/style.css" rel="stylesheet"><script src="/script.js"></script></head><body><a href="/about.html">About</a><img src="/pixel.png"></body></html>', "text/html"),
@@ -68,6 +75,72 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Location", "/file.bin")
             self.end_headers()
             return
+        if path == "/liedrange.bin":
+            data = FILES["/small.bin"]
+            self.send_response(200)
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Content-Type", "application/octet-stream")
+            self.end_headers()
+            if not head_only:
+                self.wfile.write(data)
+            return
+        if path == "/proxyonly.bin":
+            if self.headers.get("X-Proxy-Checked") != "yes":
+                self.send_response(403)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            data = FILES["/small.bin"]
+            total = len(data)
+            start = 0
+            end = total - 1
+            range_header = self.headers.get("Range")
+            if range_header:
+                match = re.fullmatch(r"bytes=(\d+)-(\d*)", range_header.strip())
+                if match:
+                    start = int(match.group(1))
+                    end = int(match.group(2)) if match.group(2) else total - 1
+                    end = min(end, total - 1)
+            chunk = data[start:end + 1]
+            self.send_response(206 if range_header else 200)
+            self.send_header("Accept-Ranges", "bytes")
+            if range_header:
+                self.send_header("Content-Range", f"bytes {start}-{end}/{total}")
+            self.send_header("Content-Length", str(len(chunk)))
+            self.send_header("Content-Type", "application/octet-stream")
+            self.end_headers()
+            if not head_only:
+                self.wfile.write(chunk)
+            return
+        if path == "/protected.bin":
+            if self.headers.get("X-Test-Auth") != "secret" or self.headers.get("Referer") != "https://example.test/page":
+                self.send_response(403)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            data = FILES["/small.bin"]
+            total = len(data)
+            start = 0
+            end = total - 1
+            range_header = self.headers.get("Range")
+            if range_header:
+                match = re.fullmatch(r"bytes=(\d+)-(\d*)", range_header.strip())
+                if match:
+                    start = int(match.group(1))
+                    end = int(match.group(2)) if match.group(2) else total - 1
+                    end = min(end, total - 1)
+            chunk = data[start:end + 1]
+            self.send_response(206 if range_header else 200)
+            self.send_header("Accept-Ranges", "bytes")
+            if range_header:
+                self.send_header("Content-Range", f"bytes {start}-{end}/{total}")
+            self.send_header("Content-Length", str(len(chunk)))
+            self.send_header("Content-Type", "application/octet-stream")
+            self.end_headers()
+            if not head_only:
+                self.wfile.write(chunk)
+            return
         if path in WEB:
             data, content_type = WEB[path]
             self.send_response(200)
@@ -88,7 +161,37 @@ class Handler(BaseHTTPRequestHandler):
         data = FILES[path]
         total = len(data)
         range_header = self.headers.get("Range")
-        supports_ranges = path != "/norange.bin"
+        supports_ranges = path not in ("/norange.bin", "/unknown.bin")
+
+        if path == "/unknown.bin":
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.end_headers()
+            if not head_only:
+                for offset in range(0, total, 64 * 1024):
+                    self.wfile.write(data[offset:offset + 64 * 1024])
+                    self.wfile.flush()
+            self.close_connection = True
+            return
+
+        if path == "/flaky.bin" and not head_only and range_header:
+            match = re.fullmatch(r"bytes=(\d+)-(\d*)", range_header.strip())
+            start = int(match.group(1)) if match else -1
+            if start == 0:
+                with flaky_lock:
+                    failure_count = flaky_failures["count"]
+                    flaky_failures["count"] += 1
+                if failure_count < 2:
+                    self.send_response(206)
+                    self.send_header("Accept-Ranges", "bytes")
+                    self.send_header("Content-Range", f"bytes 0-{total - 1}/{total}")
+                    self.send_header("Content-Length", str(total))
+                    self.send_header("Content-Type", "application/octet-stream")
+                    self.end_headers()
+                    self.wfile.write(data[:64 * 1024])
+                    self.wfile.flush()
+                    self.close_connection = True
+                    return
 
         if range_header and supports_ranges:
             match = re.fullmatch(r"bytes=(\d+)-(\d*)", range_header.strip())

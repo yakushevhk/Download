@@ -3,6 +3,7 @@ import SwiftLoadCore
 
 struct DownloadRowView: View {
     let item: DownloadItem
+    var compact: Bool = false
 
     var body: some View {
         HStack(spacing: 12) {
@@ -11,7 +12,7 @@ struct DownloadRowView: View {
                 .foregroundStyle(statusColor)
                 .frame(width: 28)
 
-            VStack(alignment: .leading, spacing: 5) {
+            VStack(alignment: .leading, spacing: compact ? 2 : 5) {
                 HStack(alignment: .firstTextBaseline) {
                     Text(item.fileName)
                         .font(.headline)
@@ -30,8 +31,10 @@ struct DownloadRowView: View {
                     Text("\(ByteFormat.string(item.downloadedBytes)) / \(ByteFormat.string(item.totalBytes))")
                     Text(ByteFormat.speed(item.speedBytesPerSecond))
                     Text("ETA \(ByteFormat.duration(item.etaSeconds))")
-                    Text(item.category)
-                    if item.url.scheme?.lowercased() == "magnet" {
+                    if !compact {
+                        Text(item.category)
+                    }
+                    if item.url.scheme?.lowercased() == "magnet" || item.url.pathExtension.lowercased() == "torrent" {
                         Text("torrent")
                     } else if VideoPageDetector.isVideoPage(item.url) {
                         Text("видео")
@@ -40,8 +43,10 @@ struct DownloadRowView: View {
                         Text(item.priority.displayName)
                     }
                     Spacer()
-                    Text(item.url.host ?? item.url.absoluteString)
-                        .lineLimit(1)
+                    if !compact {
+                        Text(item.url.host ?? item.url.absoluteString)
+                            .lineLimit(1)
+                    }
                 }
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -54,7 +59,7 @@ struct DownloadRowView: View {
                 }
             }
         }
-        .padding(.vertical, 6)
+        .padding(.vertical, compact ? 2 : 6)
     }
 
     private var statusIcon: String {

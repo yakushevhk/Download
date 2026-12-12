@@ -48,7 +48,7 @@ public enum URLHelpers {
     public static func sanitizedFileName(_ name: String) -> String {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let fallback = trimmed.isEmpty ? "download" : trimmed
-        let invalid = CharacterSet(charactersIn: "/:\\0")
+        let invalid = CharacterSet(charactersIn: "/:\\")
         return fallback.components(separatedBy: invalid).joined(separator: "_")
     }
 

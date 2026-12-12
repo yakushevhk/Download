@@ -22,6 +22,7 @@ final class UtilityTests: XCTestCase {
             "report.pdf"
         )
         XCTAssertEqual(URLHelpers.sanitizedFileName("a/b\\c.zip"), "a_b_c.zip")
+        XCTAssertEqual(URLHelpers.sanitizedFileName("slow-60mb.bin"), "slow-60mb.bin")
     }
 
     func testScheduleWindow() throws {
@@ -46,6 +47,14 @@ final class UtilityTests: XCTestCase {
         XCTAssertGreaterThan(limiter.reserve(bytes: 600), firstDelay)
         limiter.setLimit(0)
         XCTAssertEqual(limiter.reserve(bytes: 100000), 0)
+    }
+
+    func testAppSettingsDecodeMissingNewKeysWithDefaults() throws {
+        let settings = try JSONDecoder().decode(AppSettings.self, from: Data("{}".utf8))
+        XCTAssertEqual(settings.appearance, .system)
+        XCTAssertFalse(settings.compactRows)
+        XCTAssertTrue(settings.showMenuBarSpeed)
+        XCTAssertEqual(settings.remoteControlPort, 46123)
     }
 
     func testMagnetURLAndDisplayName() {

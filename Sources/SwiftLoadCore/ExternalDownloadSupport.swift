@@ -49,7 +49,7 @@ public enum VideoPageDetector {
 }
 
 public enum ExternalDownloadLauncher {
-    public static func launch(kind: ExternalDownloadKind, url: URL, destination: URL, fileName: String? = nil) throws -> (process: Process, output: Pipe) {
+    public static func launch(kind: ExternalDownloadKind, url: URL, destination: URL, fileName: String? = nil, proxy: ProxySettings? = nil, videoFormat: VideoDownloadFormat = .best, torrentSeedMinutes: Int = 0) throws -> (process: Process, output: Pipe) {
         try URLHelpers.ensureDirectory(destination)
         let process = Process()
         let pipe = Pipe()
@@ -60,16 +60,17 @@ public enum ExternalDownloadLauncher {
                 throw ExternalToolError.missingTool(name: "aria2c", installHint: "brew install aria2")
             }
             process.executableURL = URL(fileURLWithPath: binary)
+            let torrentSource = url.isFileURL ? url.path : MagnetUtilities.magnetWithDefaultTrackers(url).absoluteString
             process.arguments = [
                 "--dir", destination.path,
-                "--seed-time=0",
+                "--seed-time=\(max(0, torrentSeedMinutes))",
                 "--summary-interval=1",
                 "--console-log-level=notice",
                 "--enable-color=false",
                 "--enable-dht=true",
                 "--bt-enable-lpd=true",
                 "--enable-peer-exchange=true",
-                MagnetUtilities.magnetWithDefaultTrackers(url).absoluteString
+                torrentSource
             ]
         case .video:
             guard let binary = ExternalToolLocator.locate("yt-dlp") else {
@@ -79,6 +80,7 @@ public enum ExternalDownloadLauncher {
             process.arguments = [
                 "--newline",
                 "--no-playlist",
+                "-f", videoFormat.ytDlpFormat,
                 "-o", destination.appendingPathComponent("%(title)s.%(ext)s").path,
                 url.absoluteString
             ]
@@ -96,6 +98,15 @@ public enum ExternalDownloadLauncher {
                 "--output", destination.appendingPathComponent(outputName).path,
                 url.absoluteString
             ]
+        }
+
+        if let proxyURL = ProxySupport.commandLineURL(proxy) {
+            let arguments: [String]
+            switch kind {
+            case .magnet: arguments = ["--all-proxy", proxyURL]
+            case .video, .ftp: arguments = ["--proxy", proxyURL]
+            }
+            process.arguments?.insert(contentsOf: arguments, at: 0)
         }
 
         process.standardOutput = pipe

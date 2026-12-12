@@ -210,6 +210,84 @@ public struct ScheduleSettings: Codable, Hashable, Sendable {
     }
 }
 
+public enum AppearanceMode: String, Codable, CaseIterable, Hashable, Sendable {
+    case system
+    case light
+    case dark
+
+    public var displayName: String {
+        switch self {
+        case .system: return "Как в системе"
+        case .light: return "Светлая"
+        case .dark: return "Тёмная"
+        }
+    }
+}
+
+public enum ProxyType: String, Codable, CaseIterable, Hashable, Sendable {
+    case http
+    case socks5
+
+    public var displayName: String {
+        switch self {
+        case .http: return "HTTP/HTTPS"
+        case .socks5: return "SOCKS5"
+        }
+    }
+}
+
+public struct ProxySettings: Codable, Hashable, Sendable {
+    public var isEnabled: Bool
+    public var type: ProxyType
+    public var host: String
+    public var port: Int
+
+    public init(isEnabled: Bool = false, type: ProxyType = .http, host: String = "", port: Int = 8080) {
+        self.isEnabled = isEnabled
+        self.type = type
+        self.host = host
+        self.port = port
+    }
+
+    public var isValid: Bool {
+        !host.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && (1...65535).contains(port)
+    }
+
+    public var proxyURLString: String? {
+        guard isEnabled, isValid else { return nil }
+        let scheme = type == .socks5 ? "socks5h" : "http"
+        return "\(scheme)://\(host):\(port)"
+    }
+}
+
+public enum VideoDownloadFormat: String, Codable, CaseIterable, Hashable, Sendable {
+    case best
+    case mp4
+    case p1080
+    case p720
+    case audio
+
+    public var displayName: String {
+        switch self {
+        case .best: return "Лучшее качество"
+        case .mp4: return "MP4"
+        case .p1080: return "До 1080p"
+        case .p720: return "До 720p"
+        case .audio: return "Только аудио"
+        }
+    }
+
+    public var ytDlpFormat: String {
+        switch self {
+        case .best: return "bestvideo+bestaudio/best"
+        case .mp4: return "bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best"
+        case .p1080: return "bestvideo[height<=1080]+bestaudio/best[height<=1080]/best"
+        case .p720: return "bestvideo[height<=720]+bestaudio/best[height<=720]/best"
+        case .audio: return "bestaudio/best"
+        }
+    }
+}
+
 public struct AppSettings: Codable, Hashable, Sendable {
     public var maxConcurrentDownloads: Int
     public var defaultParts: Int
@@ -225,6 +303,14 @@ public struct AppSettings: Codable, Hashable, Sendable {
     public var categories: [String]
     public var schedule: ScheduleSettings
     public var minimumSegmentBytes: Int64
+    public var appearance: AppearanceMode
+    public var compactRows: Bool
+    public var showMenuBarSpeed: Bool
+    public var proxy: ProxySettings
+    public var showNotifications: Bool
+    public var videoFormat: VideoDownloadFormat
+    public var torrentSeedMinutes: Int
+    public var autoCategorizeDownloads: Bool
 
     public init(
         maxConcurrentDownloads: Int = 3,
@@ -240,7 +326,15 @@ public struct AppSettings: Codable, Hashable, Sendable {
         remoteControlPort: Int = 46123,
         categories: [String] = ["Видео", "Музыка", "Программы", "Документы", "Архивы", "Прочее"],
         schedule: ScheduleSettings = ScheduleSettings(),
-        minimumSegmentBytes: Int64 = 2 * 1024 * 1024
+        minimumSegmentBytes: Int64 = 2 * 1024 * 1024,
+        appearance: AppearanceMode = .system,
+        compactRows: Bool = false,
+        showMenuBarSpeed: Bool = true,
+        proxy: ProxySettings = ProxySettings(),
+        showNotifications: Bool = true,
+        videoFormat: VideoDownloadFormat = .best,
+        torrentSeedMinutes: Int = 0,
+        autoCategorizeDownloads: Bool = true
     ) {
         self.maxConcurrentDownloads = max(1, maxConcurrentDownloads)
         self.defaultParts = max(1, min(defaultParts, maximumParts))
@@ -256,6 +350,94 @@ public struct AppSettings: Codable, Hashable, Sendable {
         self.categories = categories
         self.schedule = schedule
         self.minimumSegmentBytes = minimumSegmentBytes
+        self.appearance = appearance
+        self.compactRows = compactRows
+        self.showMenuBarSpeed = showMenuBarSpeed
+        self.proxy = proxy
+        self.showNotifications = showNotifications
+        self.videoFormat = videoFormat
+        self.torrentSeedMinutes = max(0, torrentSeedMinutes)
+        self.autoCategorizeDownloads = autoCategorizeDownloads
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case maxConcurrentDownloads
+        case defaultParts
+        case maximumParts
+        case downloadDirectory
+        case useCategorySubfolders
+        case globalSpeedLimitBytesPerSecond
+        case monitorClipboard
+        case autoAddClipboardDownloads
+        case preventSleepWhileDownloading
+        case remoteControlEnabled
+        case remoteControlPort
+        case categories
+        case schedule
+        case minimumSegmentBytes
+        case appearance
+        case compactRows
+        case showMenuBarSpeed
+        case proxy
+        case showNotifications
+        case videoFormat
+        case torrentSeedMinutes
+        case autoCategorizeDownloads
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let defaults = AppSettings()
+        self.init(
+            maxConcurrentDownloads: try container.decodeIfPresent(Int.self, forKey: .maxConcurrentDownloads) ?? defaults.maxConcurrentDownloads,
+            defaultParts: try container.decodeIfPresent(Int.self, forKey: .defaultParts) ?? defaults.defaultParts,
+            maximumParts: try container.decodeIfPresent(Int.self, forKey: .maximumParts) ?? defaults.maximumParts,
+            downloadDirectory: try container.decodeIfPresent(URL.self, forKey: .downloadDirectory) ?? defaults.downloadDirectory,
+            useCategorySubfolders: try container.decodeIfPresent(Bool.self, forKey: .useCategorySubfolders) ?? defaults.useCategorySubfolders,
+            globalSpeedLimitBytesPerSecond: try container.decodeIfPresent(Int64.self, forKey: .globalSpeedLimitBytesPerSecond) ?? defaults.globalSpeedLimitBytesPerSecond,
+            monitorClipboard: try container.decodeIfPresent(Bool.self, forKey: .monitorClipboard) ?? defaults.monitorClipboard,
+            autoAddClipboardDownloads: try container.decodeIfPresent(Bool.self, forKey: .autoAddClipboardDownloads) ?? defaults.autoAddClipboardDownloads,
+            preventSleepWhileDownloading: try container.decodeIfPresent(Bool.self, forKey: .preventSleepWhileDownloading) ?? defaults.preventSleepWhileDownloading,
+            remoteControlEnabled: try container.decodeIfPresent(Bool.self, forKey: .remoteControlEnabled) ?? defaults.remoteControlEnabled,
+            remoteControlPort: try container.decodeIfPresent(Int.self, forKey: .remoteControlPort) ?? defaults.remoteControlPort,
+            categories: try container.decodeIfPresent([String].self, forKey: .categories) ?? defaults.categories,
+            schedule: try container.decodeIfPresent(ScheduleSettings.self, forKey: .schedule) ?? defaults.schedule,
+            minimumSegmentBytes: try container.decodeIfPresent(Int64.self, forKey: .minimumSegmentBytes) ?? defaults.minimumSegmentBytes,
+            appearance: try container.decodeIfPresent(AppearanceMode.self, forKey: .appearance) ?? defaults.appearance,
+            compactRows: try container.decodeIfPresent(Bool.self, forKey: .compactRows) ?? defaults.compactRows,
+            showMenuBarSpeed: try container.decodeIfPresent(Bool.self, forKey: .showMenuBarSpeed) ?? defaults.showMenuBarSpeed,
+            proxy: try container.decodeIfPresent(ProxySettings.self, forKey: .proxy) ?? defaults.proxy,
+            showNotifications: try container.decodeIfPresent(Bool.self, forKey: .showNotifications) ?? defaults.showNotifications,
+            videoFormat: try container.decodeIfPresent(VideoDownloadFormat.self, forKey: .videoFormat) ?? defaults.videoFormat,
+            torrentSeedMinutes: try container.decodeIfPresent(Int.self, forKey: .torrentSeedMinutes) ?? defaults.torrentSeedMinutes,
+            autoCategorizeDownloads: try container.decodeIfPresent(Bool.self, forKey: .autoCategorizeDownloads) ?? defaults.autoCategorizeDownloads
+        )
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(maxConcurrentDownloads, forKey: .maxConcurrentDownloads)
+        try container.encode(defaultParts, forKey: .defaultParts)
+        try container.encode(maximumParts, forKey: .maximumParts)
+        try container.encode(downloadDirectory, forKey: .downloadDirectory)
+        try container.encode(useCategorySubfolders, forKey: .useCategorySubfolders)
+        try container.encode(globalSpeedLimitBytesPerSecond, forKey: .globalSpeedLimitBytesPerSecond)
+        try container.encode(monitorClipboard, forKey: .monitorClipboard)
+        try container.encode(autoAddClipboardDownloads, forKey: .autoAddClipboardDownloads)
+        try container.encode(preventSleepWhileDownloading, forKey: .preventSleepWhileDownloading)
+        try container.encode(remoteControlEnabled, forKey: .remoteControlEnabled)
+        try container.encode(remoteControlPort, forKey: .remoteControlPort)
+        try container.encode(categories, forKey: .categories)
+        try container.encode(schedule, forKey: .schedule)
+        try container.encode(minimumSegmentBytes, forKey: .minimumSegmentBytes)
+        try container.encode(appearance, forKey: .appearance)
+        try container.encode(compactRows, forKey: .compactRows)
+        try container.encode(showMenuBarSpeed, forKey: .showMenuBarSpeed)
+        try container.encode(proxy, forKey: .proxy)
+        try container.encode(showNotifications, forKey: .showNotifications)
+        try container.encode(videoFormat, forKey: .videoFormat)
+        try container.encode(torrentSeedMinutes, forKey: .torrentSeedMinutes)
+        try container.encode(autoCategorizeDownloads, forKey: .autoCategorizeDownloads)
     }
 }
 

@@ -9,6 +9,7 @@ struct SettingsView: View {
     @State private var categoriesText = ""
     @State private var installingTool: ExternalToolInstaller.Tool?
     @State private var installMessage: String?
+    @State private var apiCheckMessage: String?
 
     private var speedLimitMB: Binding<Double> {
         Binding(
@@ -23,6 +24,8 @@ struct SettingsView: View {
                 .tabItem { Label("Основные", systemImage: "gear") }
             networkTab
                 .tabItem { Label("Сеть", systemImage: "network") }
+            appearanceTab
+                .tabItem { Label("Вид", systemImage: "paintbrush") }
             scheduleTab
                 .tabItem { Label("Расписание", systemImage: "calendar") }
             integrationTab
@@ -50,6 +53,7 @@ struct SettingsView: View {
                     Button("Выбрать…") { chooseDownloadDirectory() }
                 }
                 Toggle("Раскладывать по категориям", isOn: $manager.settings.useCategorySubfolders)
+                Toggle("Определять категорию по типу файла", isOn: $manager.settings.autoCategorizeDownloads)
                 TextField("Категории через запятую", text: $categoriesText, onCommit: saveCategories)
                     .textFieldStyle(.roundedBorder)
             }
@@ -59,6 +63,7 @@ struct SettingsView: View {
                 Stepper("Частей по умолчанию: \(manager.settings.defaultParts)", value: $manager.settings.defaultParts, in: 1...manager.settings.maximumParts)
                 Stepper("Максимум частей: \(manager.settings.maximumParts)", value: $manager.settings.maximumParts, in: 1...32)
                 Toggle("Не давать Mac уснуть во время загрузок", isOn: $manager.settings.preventSleepWhileDownloading)
+                Toggle("Показывать уведомления о завершении", isOn: $manager.settings.showNotifications)
                 Toggle("Следить за буфером обмена", isOn: $manager.settings.monitorClipboard)
                 Toggle("Автоматически добавлять ссылки из буфера", isOn: $manager.settings.autoAddClipboardDownloads)
                     .disabled(!manager.settings.monitorClipboard)
@@ -82,10 +87,49 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
             }
 
+            Section("Прокси") {
+                Toggle("Использовать прокси", isOn: $manager.settings.proxy.isEnabled)
+                Picker("Тип", selection: $manager.settings.proxy.type) {
+                    ForEach(ProxyType.allCases, id: \.self) { type in
+                        Text(type.displayName).tag(type)
+                    }
+                }
+                .disabled(!manager.settings.proxy.isEnabled)
+                TextField("Хост", text: $manager.settings.proxy.host)
+                    .disabled(!manager.settings.proxy.isEnabled)
+                Stepper("Порт: \(String(manager.settings.proxy.port))", value: $manager.settings.proxy.port, in: 1...65535)
+                    .disabled(!manager.settings.proxy.isEnabled)
+                Text("Прокси применяется к HTTP-загрузкам, видео, FTP и torrent-трафику, который поддерживает прокси.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
             Section("HTTP") {
                 Text("Менеджер автоматически определяет поддержку Range-запросов, докачку, имя файла из Content-Disposition и размер файла.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private var appearanceTab: some View {
+        Form {
+            Section("Тема") {
+                Picker("Оформление", selection: $manager.settings.appearance) {
+                    ForEach(AppearanceMode.allCases, id: \.self) { mode in
+                        Text(mode.displayName).tag(mode)
+                    }
+                }
+                .pickerStyle(.segmented)
+                Text("Светлая или тёмная тема применяется к главному окну, настройкам и меню-бару без перезапуска.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section("Список загрузок") {
+                Toggle("Компактные строки", isOn: $manager.settings.compactRows)
+                Toggle("Показывать скорость в меню-баре", isOn: $manager.settings.showMenuBarSpeed)
             }
         }
         .formStyle(.grouped)
@@ -119,9 +163,21 @@ struct SettingsView: View {
                 Text("POST http://127.0.0.1:\(String(manager.settings.remoteControlPort))/downloads")
                     .font(.caption.monospaced())
                     .textSelection(.enabled)
-                Text("Тело: {\"url\":\"https://example.com/file.zip\"}")
+                Text("Тело: {\"url\":\"https://example.com/file.zip\",\"fileName\":\"file.zip\",\"category\":\"Прочее\",\"parts\":4}")
                     .font(.caption.monospaced())
                     .textSelection(.enabled)
+            }
+
+            Section("Torrent и видео") {
+                Stepper("Раздавать torrent после загрузки: \(manager.settings.torrentSeedMinutes) мин", value: $manager.settings.torrentSeedMinutes, in: 0...1440)
+                Picker("Формат видео", selection: $manager.settings.videoFormat) {
+                    ForEach(VideoDownloadFormat.allCases, id: \.self) { format in
+                        Text(format.displayName).tag(format)
+                    }
+                }
+                Text("0 минут — не раздавать после завершения. Для объединения видео и аудио нужен ffmpeg.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
 
             Section("Внешние загрузчики") {
@@ -137,6 +193,11 @@ struct SettingsView: View {
 
             Section("Проверка") {
                 Button("Проверить API") { checkRemoteAPI() }
+                if let apiCheckMessage {
+                    Text(apiCheckMessage)
+                        .font(.caption)
+                        .foregroundStyle(apiCheckMessage.hasPrefix("OK") ? .green : .red)
+                }
                 Text("Сервер слушает только loopback-интерфейс и не доступен извне.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -223,8 +284,19 @@ struct SettingsView: View {
 
     private func checkRemoteAPI() {
         guard let url = URL(string: "http://127.0.0.1:\(manager.settings.remoteControlPort)/ping") else { return }
+        apiCheckMessage = "Проверка…"
         Task {
-            _ = try? await URLSession.shared.data(from: url)
+            do {
+                let (_, response) = try await URLSession.shared.data(from: url)
+                let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+                await MainActor.run {
+                    apiCheckMessage = (200...299).contains(code) ? "OK: API отвечает (HTTP \(code))" : "Ошибка: HTTP \(code)"
+                }
+            } catch {
+                await MainActor.run {
+                    apiCheckMessage = "Ошибка: \(error.localizedDescription)"
+                }
+            }
         }
     }
 }

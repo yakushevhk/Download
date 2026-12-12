@@ -13,6 +13,7 @@ struct AddDownloadView: View {
     @State private var startImmediately = true
     @State private var referrer = ""
     @State private var checksum = ""
+    @State private var headersText = ""
     @State private var isAdding = false
     @State private var errorMessage: String?
 
@@ -27,6 +28,13 @@ struct AddDownloadView: View {
                     TextField("Имя файла (необязательно, только для одной ссылки)", text: $fileName)
                     TextField("Referer (необязательно)", text: $referrer)
                     TextField("SHA-256 для проверки (необязательно)", text: $checksum)
+                    Text("HTTP-заголовки, по одному на строку: Имя: значение")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    TextEditor(text: $headersText)
+                        .font(.caption.monospaced())
+                        .frame(height: 52)
+                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.secondary.opacity(0.25)))
                 }
 
                 Section("Параметры") {
@@ -66,7 +74,7 @@ struct AddDownloadView: View {
             }
             .padding()
         }
-        .frame(width: 560, height: 430)
+        .frame(width: 560, height: 510)
         .onAppear {
             category = manager.settings.categories.last ?? "Прочее"
             parts = manager.settings.defaultParts
@@ -78,6 +86,19 @@ struct AddDownloadView: View {
             .components(separatedBy: .newlines)
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { URLHelpers.isDownloadableURL($0) }
+    }
+
+    private var customHeaders: [String: String] {
+        headersText
+            .components(separatedBy: .newlines)
+            .reduce(into: [:]) { result, line in
+                guard let colon = line.firstIndex(of: ":") else { return }
+                let key = String(line[..<colon]).trimmingCharacters(in: .whitespaces)
+                let value = String(line[line.index(after: colon)...]).trimmingCharacters(in: .whitespaces)
+                if !key.isEmpty && !value.isEmpty {
+                    result[key] = value
+                }
+            }
     }
 
     private func add() {
@@ -94,6 +115,7 @@ struct AddDownloadView: View {
                         priority: priority,
                         startImmediately: startImmediately,
                         referrer: URL(string: referrer),
+                        headers: customHeaders,
                         checksumSHA256: checksum.isEmpty ? nil : checksum
                     )
                 }
@@ -118,7 +140,11 @@ struct AddDownloadView: View {
                 guard let url = URL(string: urlText.trimmingCharacters(in: .whitespacesAndNewlines)) else {
                     throw DownloadManagerError.invalidURL
                 }
-                let probe = try await URLProber.probe(url: url)
+                var probeHeaders = customHeaders
+                if let referrerURL = URL(string: referrer) {
+                    probeHeaders["Referer"] = referrerURL.absoluteString
+                }
+                let probe = try await URLProber.probe(url: url, headers: probeHeaders, proxy: manager.settings.proxy)
                 await MainActor.run {
                     fileName = probe.suggestedFileName
                     errorMessage = nil

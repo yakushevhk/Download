@@ -68,6 +68,144 @@ final class DownloadManagerIntegrationTests: XCTestCase {
         XCTAssertEqual(wrongManager.item(id: wrongID)?.errorMessage, DownloadManagerError.checksumMismatch.localizedDescription)
     }
 
+    func testFlakyServerAutomaticallyRetriesAndResumesPartialFile() async throws {
+        let manager = try makeManager()
+        let id = try await manager.addDownload(urlString: url("/flaky.bin").absoluteString, parts: 1, startImmediately: true)
+
+        try await waitUntil(timeout: 15) {
+            manager.item(id: id)?.status == .completed || manager.item(id: id)?.status == .failed
+        }
+        let item = try XCTUnwrap(manager.item(id: id))
+        XCTAssertEqual(item.status, .completed, item.errorMessage ?? "")
+        let finalPath = try XCTUnwrap(item.finalPath)
+        XCTAssertEqual(try URLHelpers.sha256(fileAt: finalPath), "666cd6cac48f82f1e13d89115ebd5b916a3611b4849cc1a1420b16dc9fb11c6b")
+    }
+
+    func testNoRangeServerDownloadsInOneStream() async throws {
+        let manager = try makeManager()
+        let id = try await manager.addDownload(urlString: url("/norange.bin").absoluteString, parts: 4, startImmediately: true)
+        try await waitUntil(timeout: 10) {
+            manager.item(id: id)?.status == .completed
+        }
+        let item = try XCTUnwrap(manager.item(id: id))
+        XCTAssertEqual(item.segments.count, 1)
+        XCTAssertEqual(try URLHelpers.sha256(fileAt: XCTUnwrap(item.finalPath)), "666cd6cac48f82f1e13d89115ebd5b916a3611b4849cc1a1420b16dc9fb11c6b")
+    }
+
+    func testServerThatLiesAboutRangesFallsBackToOneStream() async throws {
+        let manager = try makeManager()
+        let id = try await manager.addDownload(urlString: url("/liedrange.bin").absoluteString, parts: 4, startImmediately: true)
+        try await waitUntil(timeout: 10) {
+            manager.item(id: id)?.status == .completed || manager.item(id: id)?.status == .failed
+        }
+        let item = try XCTUnwrap(manager.item(id: id))
+        XCTAssertEqual(item.status, .completed, item.errorMessage ?? "")
+        XCTAssertEqual(item.segments.count, 1)
+        XCTAssertEqual(try URLHelpers.sha256(fileAt: XCTUnwrap(item.finalPath)), "666cd6cac48f82f1e13d89115ebd5b916a3611b4849cc1a1420b16dc9fb11c6b")
+    }
+
+    func testUnknownLengthDownloadCompletesWithoutTotalSize() async throws {
+        let manager = try makeManager()
+        let id = try await manager.addDownload(urlString: url("/unknown.bin").absoluteString, parts: 4, startImmediately: true)
+        try await waitUntil(timeout: 10) {
+            manager.item(id: id)?.status == .completed || manager.item(id: id)?.status == .failed
+        }
+        let item = try XCTUnwrap(manager.item(id: id))
+        XCTAssertEqual(item.status, .completed, item.errorMessage ?? "")
+        XCTAssertEqual(item.totalBytes, item.downloadedBytes)
+        XCTAssertEqual(item.downloadedBytes, 512 * 1024)
+        XCTAssertEqual(try URLHelpers.sha256(fileAt: XCTUnwrap(item.finalPath)), "666cd6cac48f82f1e13d89115ebd5b916a3611b4849cc1a1420b16dc9fb11c6b")
+    }
+
+    func testRedirectDownloadUsesFinalURLAndContentDispositionName() async throws {
+        let manager = try makeManager()
+        let id = try await manager.addDownload(urlString: url("/redirect").absoluteString, parts: 2, startImmediately: true)
+        try await waitUntil(timeout: 10) {
+            manager.item(id: id)?.status == .completed
+        }
+        let item = try XCTUnwrap(manager.item(id: id))
+        XCTAssertEqual(item.url.path, "/file.bin")
+        XCTAssertEqual(item.fileName, "swiftload-test.bin")
+        XCTAssertEqual(try URLHelpers.sha256(fileAt: XCTUnwrap(item.finalPath)), "36dc1ad9bb29fd33fd56bb6f93ecb42f0525a981262718236a29d3552cea2e07")
+    }
+
+    func testDuplicateURLsGetUniqueOutputFiles() async throws {
+        let manager = try makeManager()
+        let first = try await manager.addDownload(urlString: url("/small.bin").absoluteString, startImmediately: true)
+        let second = try await manager.addDownload(urlString: url("/small.bin").absoluteString, startImmediately: true)
+        try await waitUntil(timeout: 10) {
+            manager.item(id: first)?.status == .completed && manager.item(id: second)?.status == .completed
+        }
+        let firstPath = try XCTUnwrap(manager.item(id: first)?.finalPath)
+        let secondPath = try XCTUnwrap(manager.item(id: second)?.finalPath)
+        XCTAssertNotEqual(firstPath, secondPath)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: firstPath.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: secondPath.path))
+    }
+
+    func testCustomHeadersAndRefererAreSentToProtectedServer() async throws {
+        let manager = try makeManager()
+        let id = try await manager.addDownload(
+            urlString: url("/protected.bin").absoluteString,
+            parts: 2,
+            startImmediately: true,
+            referrer: URL(string: "https://example.test/page"),
+            headers: ["X-Test-Auth": "secret"]
+        )
+        try await waitUntil(timeout: 10) {
+            manager.item(id: id)?.status == .completed || manager.item(id: id)?.status == .failed
+        }
+        let item = try XCTUnwrap(manager.item(id: id))
+        XCTAssertEqual(item.status, .completed, item.errorMessage ?? "")
+        XCTAssertEqual(try URLHelpers.sha256(fileAt: XCTUnwrap(item.finalPath)), "666cd6cac48f82f1e13d89115ebd5b916a3611b4849cc1a1420b16dc9fb11c6b")
+    }
+
+    func testHTTPDownloadUsesConfiguredProxy() async throws {
+        let (proxyProcess, proxyPort) = try startPythonServer(named: "proxy_server.py")
+        defer { proxyProcess.terminate() }
+
+        let manager = try makeManager()
+        manager.settings.proxy = ProxySettings(isEnabled: true, type: .http, host: "127.0.0.1", port: proxyPort)
+        let id = try await manager.addDownload(urlString: url("/proxyonly.bin").absoluteString, parts: 2, startImmediately: true)
+        try await waitUntil(timeout: 10) {
+            manager.item(id: id)?.status == .completed || manager.item(id: id)?.status == .failed
+        }
+        let item = try XCTUnwrap(manager.item(id: id))
+        XCTAssertEqual(item.status, .completed, item.errorMessage ?? "")
+        XCTAssertEqual(try URLHelpers.sha256(fileAt: XCTUnwrap(item.finalPath)), "666cd6cac48f82f1e13d89115ebd5b916a3611b4849cc1a1420b16dc9fb11c6b")
+    }
+
+    func testAutoCategoryUsesFileExtension() async throws {
+        let manager = try makeManager()
+        let id = try await manager.addDownload(urlString: url("/small.mp4").absoluteString, startImmediately: false)
+        XCTAssertEqual(manager.item(id: id)?.category, "Видео")
+        XCTAssertTrue(manager.item(id: id)?.destinationDirectory.path.contains("/Видео") == true)
+    }
+
+    func testInvalidURLIsRejected() async throws {
+        let manager = try makeManager()
+        do {
+            _ = try await manager.addDownload(urlString: "notaurl")
+            XCTFail("Некорректный URL не должен добавляться")
+        } catch {
+            XCTAssertEqual(error as? DownloadManagerError, .invalidURL)
+        }
+    }
+
+    func testRapidBatchAddRespectsSingleConcurrentDownload() async throws {
+        let manager = try makeManager(maxConcurrent: 1)
+        _ = try await manager.addDownload(urlString: url("/slow.bin").absoluteString, parts: 1, startImmediately: true)
+        _ = try await manager.addDownload(urlString: url("/slow.bin").absoluteString, parts: 1, startImmediately: true)
+
+        try await Task.sleep(nanoseconds: 300_000_000)
+        let active = manager.downloads.filter { $0.status.isActive }
+        XCTAssertLessThanOrEqual(active.count, 1, "batch add запустил \(active.count) загрузки при лимите 1")
+        XCTAssertEqual(manager.downloads.filter { $0.status == .waiting }.count, 1)
+        XCTAssertEqual(manager.downloads.filter { $0.status == .scheduled }.count, 0)
+        manager.pauseAll()
+        manager.downloads.forEach { manager.removeDownload(id: $0.id) }
+    }
+
     func testStartImmediatelyFalseDoesNotAutoStartFromQueue() async throws {
         let manager = try makeManager()
         let id = try await manager.addDownload(urlString: url("/small.bin").absoluteString, startImmediately: false)
@@ -80,6 +218,29 @@ final class DownloadManagerIntegrationTests: XCTestCase {
         try await waitUntil(timeout: 10) {
             manager.item(id: id)?.status == .completed
         }
+    }
+
+    func testAppearanceAndUISettingsSurviveStateReload() async throws {
+        let temp = try makeTempDirectory()
+        let store = DownloadStore(stateURL: temp.appendingPathComponent("state.json"))
+        let manager = try makeManager(temp: temp, store: store)
+        manager.settings.appearance = .dark
+        manager.settings.compactRows = true
+        manager.settings.showMenuBarSpeed = false
+        manager.settings.proxy = ProxySettings(isEnabled: true, type: .http, host: "127.0.0.1", port: 8877)
+        manager.settings.videoFormat = .p720
+        manager.settings.torrentSeedMinutes = 15
+        manager.saveNow()
+
+        let reloaded = DownloadManager(store: store, startRuntimeServices: false)
+        XCTAssertEqual(reloaded.settings.appearance, .dark)
+        XCTAssertTrue(reloaded.settings.compactRows)
+        XCTAssertFalse(reloaded.settings.showMenuBarSpeed)
+        XCTAssertEqual(reloaded.settings.proxy.host, "127.0.0.1")
+        XCTAssertEqual(reloaded.settings.proxy.port, 8877)
+        XCTAssertTrue(reloaded.settings.proxy.isEnabled)
+        XCTAssertEqual(reloaded.settings.videoFormat, .p720)
+        XCTAssertEqual(reloaded.settings.torrentSeedMinutes, 15)
     }
 
     func testCompletedByteCountSurvivesStateReload() async throws {
@@ -269,6 +430,24 @@ final class DownloadManagerIntegrationTests: XCTestCase {
         XCTAssertEqual(try URLHelpers.sha256(fileAt: finalPath), "b2ddaab147f39120d9dc2fccc201a7b587e6ba3e3cd695118ac0365fed0e8342")
     }
 
+    func testTorrentFileThroughAriaCompletes() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["SWIFTLOAD_TORRENT_E2E"] == "1" || FileManager.default.fileExists(atPath: "/tmp/swiftload_torrent_file_e2e"), "Большой сетевой .torrent E2E выключен")
+        try XCTSkipUnless(ExternalToolInstaller.isInstalled(.aria2), "aria2 не установлен")
+        let testFile = URL(fileURLWithPath: #filePath)
+        let repoRoot = testFile.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let fixture = repoRoot.appendingPathComponent("Tests/Fixtures/big-buck-bunny.torrent")
+        let manager = try makeManager()
+        let id = try await manager.addTorrentFile(at: fixture, category: "Видео", startImmediately: true)
+
+        try await waitUntil(timeout: 150) {
+            manager.item(id: id)?.status == .completed || manager.item(id: id)?.status == .failed
+        }
+        let item = try XCTUnwrap(manager.item(id: id))
+        XCTAssertEqual(item.status, .completed, item.errorMessage ?? "")
+        let finalPath = try XCTUnwrap(item.finalPath)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: finalPath.path))
+    }
+
     func testVideoDownloadThroughYtDlpCompletes() async throws {
         try XCTSkipUnless(ExternalToolInstaller.isInstalled(.ytDlp), "yt-dlp не установлен")
         let manager = try makeManager()
@@ -294,8 +473,15 @@ final class DownloadManagerIntegrationTests: XCTestCase {
         let manager = try makeManager()
         let serverPort = UInt16(49000 + Int.random(in: 0...1000))
         let server = RemoteControlServer(
-            addDownload: { urlString, _ in
-                try await manager.addDownload(urlString: urlString, parts: 2, startImmediately: true)
+            addDownload: { options in
+                try await manager.addDownload(
+                    urlString: options.url,
+                    fileName: options.fileName,
+                    category: options.category ?? "Прочее",
+                    parts: options.parts,
+                    startImmediately: true,
+                    checksumSHA256: options.checksumSHA256
+                )
             },
             listDownloads: {
                 let downloads = await manager.downloads
@@ -317,7 +503,7 @@ final class DownloadManagerIntegrationTests: XCTestCase {
         var request = URLRequest(url: URL(string: "http://127.0.0.1:\(serverPort)/downloads")!)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = Data("{\"url\":\"\(url("/small.bin").absoluteString)\"}".utf8)
+        request.httpBody = Data("{\"url\":\"\(url("/small.bin").absoluteString)\",\"fileName\":\"api-small.bin\",\"category\":\"Документы\",\"parts\":2,\"checksumSHA256\":\"666cd6cac48f82f1e13d89115ebd5b916a3611b4849cc1a1420b16dc9fb11c6b\"}".utf8)
         let (data, response) = try await URLSession.shared.data(for: request)
         XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
         XCTAssertTrue(String(data: data, encoding: .utf8)?.contains("\"ok\":true") == true)
@@ -330,6 +516,9 @@ final class DownloadManagerIntegrationTests: XCTestCase {
         XCTAssertEqual((listResponse as? HTTPURLResponse)?.statusCode, 200)
         let decoded = try JSONDecoder().decode([DownloadItem].self, from: listData)
         XCTAssertEqual(decoded.count, 1)
+        XCTAssertEqual(decoded.first?.fileName, "api-small.bin")
+        XCTAssertEqual(decoded.first?.category, "Документы")
+        XCTAssertEqual(decoded.first?.checksumSHA256, "666cd6cac48f82f1e13d89115ebd5b916a3611b4849cc1a1420b16dc9fb11c6b")
 
         let id = try XCTUnwrap(decoded.first?.id)
         var pause = URLRequest(url: URL(string: "http://127.0.0.1:\(serverPort)/downloads/\(id.uuidString)/pause")!)

@@ -1,8 +1,26 @@
 import Foundation
 import Network
 
+public struct RemoteDownloadOptions: Sendable {
+    public var url: String
+    public var referrer: String?
+    public var fileName: String?
+    public var category: String?
+    public var parts: Int?
+    public var checksumSHA256: String?
+
+    public init(url: String, referrer: String? = nil, fileName: String? = nil, category: String? = nil, parts: Int? = nil, checksumSHA256: String? = nil) {
+        self.url = url
+        self.referrer = referrer
+        self.fileName = fileName
+        self.category = category
+        self.parts = parts
+        self.checksumSHA256 = checksumSHA256
+    }
+}
+
 public final class RemoteControlServer: @unchecked Sendable {
-    public typealias AddDownloadHandler = @Sendable (String, String?) async throws -> UUID
+    public typealias AddDownloadHandler = @Sendable (RemoteDownloadOptions) async throws -> UUID
     public typealias ListDownloadsHandler = @Sendable () async throws -> String
     public typealias DownloadActionHandler = @Sendable (UUID, String) async throws -> Void
 
@@ -143,7 +161,15 @@ public final class RemoteControlServer: @unchecked Sendable {
         }
 
         do {
-            let id = try await addDownload(url, object["referrer"] as? String)
+            let options = RemoteDownloadOptions(
+                url: url,
+                referrer: object["referrer"] as? String,
+                fileName: object["fileName"] as? String,
+                category: object["category"] as? String,
+                parts: object["parts"] as? Int,
+                checksumSHA256: object["checksumSHA256"] as? String
+            )
+            let id = try await addDownload(options)
             send(connection: connection, status: 200, body: "{\"ok\":true,\"id\":\"\(id.uuidString)\"}")
         } catch {
             send(connection: connection, status: 500, body: "{\"error\":\"\(escapeJSON(error.localizedDescription))\"}")

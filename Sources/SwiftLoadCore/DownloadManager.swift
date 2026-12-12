@@ -10,6 +10,7 @@ public final class DownloadManager: ObservableObject {
     @Published public var settings: AppSettings {
         didSet {
             limiter.setLimit(settings.globalSpeedLimitBytesPerSecond)
+            applyAppearancePreference()
             configureRemoteControlServer()
             persistSoon()
             timerTick()
@@ -27,6 +28,8 @@ public final class DownloadManager: ObservableObject {
     private var runTokens: [UUID: UUID] = [:]
     private var startingDownloads: Set<UUID> = []
     private var speedSamples: [UUID: [(date: Date, bytes: Int64)]] = [:]
+    private var retryCounts: [UUID: Int] = [:]
+    private var retryTasks: [UUID: Task<Void, Never>] = [:]
     private var runtimeTimer: Timer?
     private var saveWorkItem: DispatchWorkItem?
     private var sleepActivity: NSObjectProtocol?
@@ -41,6 +44,7 @@ public final class DownloadManager: ObservableObject {
         self.limiter = BandwidthLimiter(limitBytesPerSecond: state.settings.globalSpeedLimitBytesPerSecond)
         self.downloads = []
         self.downloads = normalizeAfterLaunch(state.downloads)
+        applyAppearancePreference()
         if startRuntimeServices {
             beginRuntimeServices()
         }
@@ -82,10 +86,18 @@ public final class DownloadManager: ObservableObject {
         if remoteControlServer?.port == settings.remoteControlPort { return }
         remoteControlServer?.stop()
         let server = RemoteControlServer(
-            addDownload: { [weak self] urlString, referrerString in
+            addDownload: { [weak self] options in
                 guard let self else { throw DownloadManagerError.cancelled }
-                let referrer = referrerString.flatMap { URL(string: $0) }
-                return try await self.addDownload(urlString: urlString, startImmediately: true, referrer: referrer)
+                let referrer = options.referrer.flatMap { URL(string: $0) }
+                return try await self.addDownload(
+                    urlString: options.url,
+                    fileName: options.fileName,
+                    category: options.category ?? "Прочее",
+                    parts: options.parts,
+                    startImmediately: true,
+                    referrer: referrer,
+                    checksumSHA256: options.checksumSHA256
+                )
             },
             listDownloads: { [weak self] in
                 guard let self else { throw DownloadManagerError.cancelled }
@@ -106,6 +118,20 @@ public final class DownloadManager: ObservableObject {
         )
         try? server.start(port: UInt16(clamping: settings.remoteControlPort))
         remoteControlServer = server
+    }
+
+    private func applyAppearancePreference() {
+        #if canImport(AppKit)
+        guard Bundle.main.bundleURL.pathExtension == "app" else { return }
+        switch settings.appearance {
+        case .system:
+            NSApp.appearance = nil
+        case .light:
+            NSApp.appearance = NSAppearance(named: .aqua)
+        case .dark:
+            NSApp.appearance = NSAppearance(named: .darkAqua)
+        }
+        #endif
     }
 
     private func timerTick() {
@@ -136,14 +162,15 @@ public final class DownloadManager: ObservableObject {
             throw DownloadManagerError.invalidURL
         }
 
-        let destination = destinationDirectory(for: category)
+        let effectiveCategory = effectiveCategory(for: url, requestedCategory: category)
+        let destination = destinationDirectory(for: effectiveCategory)
         try URLHelpers.ensureDirectory(destination)
         let fileName = URLHelpers.sanitizedFileName(requestedFileName?.isEmpty == false ? requestedFileName! : URLHelpers.fileName(from: url))
         var item = DownloadItem(
             url: url,
             fileName: fileName,
             destinationDirectory: destination,
-            category: category,
+            category: effectiveCategory,
             priority: priority,
             partsRequested: max(1, min(requestedParts ?? settings.defaultParts, settings.maximumParts)),
             customHeaders: headers,
@@ -153,7 +180,7 @@ public final class DownloadManager: ObservableObject {
         )
         if !startImmediately {
             item.status = .paused
-        } else if !settings.schedule.isEnabled || !ScheduleEvaluator.isWithinWindow(settings: settings.schedule) {
+        } else if settings.schedule.isEnabled && !ScheduleEvaluator.isWithinWindow(settings: settings.schedule) {
             item.status = .scheduled
         } else {
             item.status = .waiting
@@ -166,9 +193,49 @@ public final class DownloadManager: ObservableObject {
             try? await refreshProbe(id: item.id)
         }
         if startImmediately {
-            await startDownload(id: item.id)
+            processQueue()
         }
         return item.id
+    }
+
+    @discardableResult
+    public func addTorrentFile(at sourceURL: URL, category: String = "Прочее", priority: DownloadPriority = .normal, startImmediately: Bool = true) async throws -> UUID {
+        guard sourceURL.isFileURL,
+              sourceURL.pathExtension.lowercased() == "torrent",
+              FileManager.default.fileExists(atPath: sourceURL.path) else {
+            throw DownloadManagerError.invalidURL
+        }
+
+        let id = UUID()
+        let torrentsDirectory = store.stateURL
+            .deletingLastPathComponent()
+            .appendingPathComponent("Torrents", isDirectory: true)
+        try URLHelpers.ensureDirectory(torrentsDirectory)
+        let storedURL = torrentsDirectory.appendingPathComponent("\(id.uuidString).torrent")
+        try? FileManager.default.removeItem(at: storedURL)
+        try FileManager.default.copyItem(at: sourceURL, to: storedURL)
+
+        let destination = destinationDirectory(for: category)
+        try URLHelpers.ensureDirectory(destination)
+        var item = DownloadItem(
+            id: id,
+            url: storedURL,
+            fileName: URLHelpers.sanitizedFileName(sourceURL.deletingPathExtension().lastPathComponent),
+            destinationDirectory: destination,
+            category: category,
+            priority: priority
+        )
+        if !startImmediately {
+            item.status = .paused
+        } else if settings.schedule.isEnabled && !ScheduleEvaluator.isWithinWindow(settings: settings.schedule) {
+            item.status = .scheduled
+        }
+        downloads.insert(item, at: 0)
+        saveNow()
+        if startImmediately {
+            processQueue()
+        }
+        return id
     }
 
     public func refreshProbe(id: UUID) async throws {
@@ -178,7 +245,7 @@ public final class DownloadManager: ObservableObject {
         if let referrer = item.referrer {
             headers["Referer"] = referrer.absoluteString
         }
-        let probe = try await URLProber.probe(url: item.url, headers: headers)
+        let probe = try await URLProber.probe(url: item.url, headers: headers, proxy: settings.proxy)
         guard let currentIndex = downloads.firstIndex(where: { $0.id == id }) else { throw DownloadManagerError.missingDownload }
         var updated = downloads[currentIndex]
         updated.url = probe.finalURL
@@ -193,6 +260,23 @@ public final class DownloadManager: ObservableObject {
         updated.updatedAt = Date()
         downloads[currentIndex] = updated
         persistSoon()
+    }
+
+    private func effectiveCategory(for url: URL, requestedCategory: String) -> String {
+        guard settings.autoCategorizeDownloads, requestedCategory == "Прочее" else { return requestedCategory }
+        if VideoPageDetector.isVideoPage(url), settings.categories.contains("Видео") { return "Видео" }
+        let ext = url.pathExtension.lowercased()
+        let inferred: String?
+        switch ext {
+        case "mp4", "mkv", "avi", "mov", "webm", "m4v", "mpg", "mpeg": inferred = "Видео"
+        case "mp3", "flac", "m4a", "aac", "wav", "ogg", "opus": inferred = "Музыка"
+        case "dmg", "pkg", "app", "exe", "msi": inferred = "Программы"
+        case "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "rtf", "epub": inferred = "Документы"
+        case "zip", "rar", "7z", "tar", "gz", "bz2", "xz", "iso": inferred = "Архивы"
+        default: inferred = nil
+        }
+        if let inferred, settings.categories.contains(inferred) { return inferred }
+        return requestedCategory
     }
 
     public func destinationDirectory(for category: String) -> URL {
@@ -219,24 +303,34 @@ public final class DownloadManager: ObservableObject {
 
         for candidate in candidates {
             guard availableSlots > 0 else { break }
+            guard !startingDownloads.contains(candidate.id) else { continue }
             availableSlots -= 1
             let id = candidate.id
+            startingDownloads.insert(id)
             Task { @MainActor in
-                await self.startDownload(id: id)
+                await self.startDownload(id: id, alreadyReserved: true)
             }
         }
     }
 
     public func startDownload(id: UUID) async {
-        guard !startingDownloads.contains(id) else { return }
+        await startDownload(id: id, alreadyReserved: false)
+    }
+
+    private func startDownload(id: UUID, alreadyReserved: Bool) async {
+        if !alreadyReserved {
+            guard !startingDownloads.contains(id) else { return }
+        }
+        if !alreadyReserved {
+            startingDownloads.insert(id)
+        }
+        defer { startingDownloads.remove(id) }
         guard ScheduleEvaluator.isWithinWindow(settings: settings.schedule) else {
             markScheduled(id)
             return
         }
         guard let initialIndex = downloads.firstIndex(where: { $0.id == id }) else { return }
         guard downloads[initialIndex].status.canStart else { return }
-        startingDownloads.insert(id)
-        defer { startingDownloads.remove(id) }
 
         if let kind = externalKind(for: downloads[initialIndex].url) {
             startExternalDownload(id: id, index: initialIndex, kind: kind)
@@ -276,6 +370,7 @@ public final class DownloadManager: ObservableObject {
                 url: item.url,
                 headers: requestHeaders,
                 limiter: limiter,
+                proxy: settings.proxy,
                 progressHandler: { [weak self] delta in
                     Task { @MainActor in
                         self?.handleProgress(downloadID: id, segmentIndex: segment.index, delta: delta, token: token)
@@ -302,6 +397,7 @@ public final class DownloadManager: ObservableObject {
     public func pauseDownload(id: UUID) {
         guard let index = downloads.firstIndex(where: { $0.id == id }) else { return }
         guard downloads[index].status == .downloading else { return }
+        cancelRetry(for: id)
         runTokens.removeValue(forKey: id)
         let downloaders = activeDownloaders.removeValue(forKey: id) ?? []
         downloaders.forEach { $0.pause() }
@@ -319,6 +415,7 @@ public final class DownloadManager: ObservableObject {
 
     public func cancelDownload(id: UUID) {
         guard let index = downloads.firstIndex(where: { $0.id == id }) else { return }
+        cancelRetry(for: id)
         runTokens.removeValue(forKey: id)
         let downloaders = activeDownloaders.removeValue(forKey: id) ?? []
         downloaders.forEach { $0.pause() }
@@ -336,7 +433,8 @@ public final class DownloadManager: ObservableObject {
 
     public func removeDownload(id: UUID, deleteFile: Bool = false) {
         if let index = downloads.firstIndex(where: { $0.id == id }) {
-            runTokens.removeValue(forKey: id)
+            cancelRetry(for: id)
+        runTokens.removeValue(forKey: id)
             let downloaders = activeDownloaders.removeValue(forKey: id) ?? []
             downloaders.forEach { $0.pause() }
             stopExternalProcess(id: id)
@@ -353,6 +451,7 @@ public final class DownloadManager: ObservableObject {
 
     public func restartDownload(id: UUID) {
         guard let index = downloads.firstIndex(where: { $0.id == id }) else { return }
+        cancelRetry(for: id)
         runTokens.removeValue(forKey: id)
         let downloaders = activeDownloaders.removeValue(forKey: id) ?? []
         downloaders.forEach { $0.pause() }
@@ -404,6 +503,7 @@ public final class DownloadManager: ObservableObject {
 
     private func externalKind(for url: URL) -> ExternalDownloadKind? {
         if url.scheme?.lowercased() == "magnet" { return .magnet }
+        if url.isFileURL, url.pathExtension.lowercased() == "torrent" { return .magnet }
         if url.scheme?.lowercased() == "ftp" { return .ftp }
         if VideoPageDetector.isVideoPage(url) { return .video }
         return nil
@@ -427,7 +527,7 @@ public final class DownloadManager: ObservableObject {
         externalFinalPaths.removeValue(forKey: id)
 
         do {
-            let (process, pipe) = try ExternalDownloadLauncher.launch(kind: kind, url: item.url, destination: item.destinationDirectory, fileName: item.fileName)
+            let (process, pipe) = try ExternalDownloadLauncher.launch(kind: kind, url: item.url, destination: item.destinationDirectory, fileName: item.fileName, proxy: settings.proxy, videoFormat: settings.videoFormat, torrentSeedMinutes: settings.torrentSeedMinutes)
             externalProcesses[id] = process
             pipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
                 let data = handle.availableData
@@ -442,7 +542,8 @@ public final class DownloadManager: ObservableObject {
                 }
             }
         } catch {
-            runTokens.removeValue(forKey: id)
+            cancelRetry(for: id)
+        runTokens.removeValue(forKey: id)
             downloads[index].status = .failed
             downloads[index].errorMessage = error.localizedDescription
             downloads[index].updatedAt = Date()
@@ -528,6 +629,13 @@ public final class DownloadManager: ObservableObject {
         downloads[index].speedBytesPerSecond = 0
         downloads[index].etaSeconds = nil
         downloads[index].updatedAt = Date()
+        if settings.showNotifications {
+            if downloads[index].status == .completed {
+                DownloadNotifier.notifyCompletion(fileName: downloads[index].fileName)
+            } else if downloads[index].status == .failed {
+                DownloadNotifier.notifyCompletion(fileName: downloads[index].fileName, errorMessage: downloads[index].errorMessage)
+            }
+        }
         externalOutputBuffers.removeValue(forKey: downloadID)
         externalOutputLogs.removeValue(forKey: downloadID)
         externalFinalPaths.removeValue(forKey: downloadID)
@@ -638,7 +746,10 @@ public final class DownloadManager: ObservableObject {
         let totalDelta = samples.reduce(Int64(0)) { $0 + $1.bytes }
         if let first = samples.first {
             let elapsed = max(0.1, now.timeIntervalSince(first.date))
-            let speed = Double(totalDelta) / elapsed
+            var speed = Double(totalDelta) / elapsed
+            if settings.globalSpeedLimitBytesPerSecond > 0 {
+                speed = min(speed, Double(settings.globalSpeedLimitBytesPerSecond))
+            }
             downloads[itemIndex].speedBytesPerSecond = speed
             if let total = downloads[itemIndex].totalBytes, speed > 0 {
                 let remaining = max(0, total - downloads[itemIndex].downloadedBytes)
@@ -672,15 +783,64 @@ public final class DownloadManager: ObservableObject {
             let downloaders = activeDownloaders.removeValue(forKey: downloadID) ?? []
             downloaders.forEach { $0.pause() }
             downloads[itemIndex] = syncSegmentSizesFromDisk(downloads[itemIndex])
-            downloads[itemIndex].status = .failed
-            downloads[itemIndex].errorMessage = error.localizedDescription
             downloads[itemIndex].speedBytesPerSecond = 0
             downloads[itemIndex].etaSeconds = nil
             downloads[itemIndex].updatedAt = Date()
             speedSamples.removeValue(forKey: downloadID)
-            saveNow()
-            updateSleepPrevention()
-            processQueue()
+
+            let nsError = error as NSError
+            let serverIgnoredRanges = nsError.domain == "SwiftLoad.HTTP" && nsError.code == 200
+            if (error as? DownloadManagerError) == .serverDoesNotSupportResume || (serverIgnoredRanges && downloads[itemIndex].segments.contains { $0.index == segmentIndex && $0.start > 0 }) {
+                deleteTemporaryFiles(for: downloads[itemIndex])
+                downloads[itemIndex].segments = []
+                downloads[itemIndex].supportsRanges = false
+                downloads[itemIndex].downloadedBytes = 0
+                downloads[itemIndex].status = .waiting
+                downloads[itemIndex].errorMessage = "Сервер не выполняет Range-запросы. Переключено на один поток"
+                saveNow()
+                Task { @MainActor in
+                    await self.startDownload(id: downloadID)
+                }
+                return
+            }
+
+            if shouldRetry(error), (retryCounts[downloadID] ?? 0) < 5 {
+                let attempt = (retryCounts[downloadID] ?? 0) + 1
+                retryCounts[downloadID] = attempt
+                downloads[itemIndex].status = .waiting
+                downloads[itemIndex].errorMessage = "\(error.localizedDescription). Автоматический повтор \(attempt)/5"
+                saveNow()
+                scheduleRetry(downloadID: downloadID, attempt: attempt)
+            } else {
+                retryCounts.removeValue(forKey: downloadID)
+                downloads[itemIndex].status = .failed
+                downloads[itemIndex].errorMessage = error.localizedDescription
+                saveNow()
+                updateSleepPrevention()
+                processQueue()
+            }
+        }
+    }
+
+    private func cancelRetry(for id: UUID) {
+        retryTasks.removeValue(forKey: id)?.cancel()
+        retryCounts.removeValue(forKey: id)
+    }
+
+    private func shouldRetry(_ error: Error) -> Bool {
+        if error is DownloadManagerError { return false }
+        return true
+    }
+
+    private func scheduleRetry(downloadID: UUID, attempt: Int) {
+        retryTasks.removeValue(forKey: downloadID)?.cancel()
+        let delay = min(16.0, 0.5 * pow(2.0, Double(attempt - 1)))
+        retryTasks[downloadID] = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+            guard !Task.isCancelled, let self else { return }
+            retryTasks.removeValue(forKey: downloadID)
+            guard downloads.first(where: { $0.id == downloadID })?.status == .waiting else { return }
+            await startDownload(id: downloadID)
         }
     }
 
@@ -717,6 +877,15 @@ public final class DownloadManager: ObservableObject {
             downloads[failedIndex].updatedAt = Date()
         }
 
+        if settings.showNotifications,
+           let finalItem = downloads.first(where: { $0.id == id }) {
+            if finalItem.status == .completed {
+                DownloadNotifier.notifyCompletion(fileName: finalItem.fileName)
+            } else if finalItem.status == .failed {
+                DownloadNotifier.notifyCompletion(fileName: finalItem.fileName, errorMessage: finalItem.errorMessage)
+            }
+        }
+        cancelRetry(for: id)
         runTokens.removeValue(forKey: id)
         activeDownloaders.removeValue(forKey: id)
         speedSamples.removeValue(forKey: id)

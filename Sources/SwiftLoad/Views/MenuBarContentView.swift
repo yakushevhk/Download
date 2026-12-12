@@ -12,6 +12,12 @@ struct MenuBarContentView: View {
         manager.downloads.filter { $0.status.isActive || $0.status == .waiting || $0.status == .scheduled }.count
     }
 
+    private var totalSpeed: Double {
+        let total = manager.downloads.filter { $0.status == .downloading }.reduce(0) { $0 + $1.speedBytesPerSecond }
+        let limit = manager.settings.globalSpeedLimitBytesPerSecond
+        return limit > 0 ? min(total, Double(limit)) : total
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
@@ -24,6 +30,11 @@ struct MenuBarContentView: View {
                     Text(activeCount == 0 ? "Нет активных загрузок" : "Активных/в очереди: \(activeCount)")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                    if manager.settings.showMenuBarSpeed, totalSpeed > 0 {
+                        Text(ByteFormat.speed(totalSpeed))
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.blue)
+                    }
                 }
             }
 
@@ -56,6 +67,11 @@ struct MenuBarContentView: View {
                 Spacer()
                 Button("Пауза всех") { manager.pauseAll() }
                 Button("Старт всех") { manager.resumeAll() }
+            }
+            HStack {
+                Spacer()
+                Button("Выйти") { NSApp.terminate(nil) }
+                    .keyboardShortcut("q", modifiers: .command)
             }
         }
         .padding(12)

@@ -12,9 +12,11 @@
 		29DAA65C7FCF84498FD95FBD /* RemoteControlServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4740610D1D67D2DF5C080951 /* RemoteControlServer.swift */; };
 		2B60DD7CF5CF781CA266F420 /* AddDownloadView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6DE41811F1FADD2C9D6EC86C /* AddDownloadView.swift */; };
 		50E4524BDFAB4E5155C44BBE /* DownloadStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 49F3C4F4DFFBBC38076BBB60 /* DownloadStore.swift */; };
+		597AEDD71CE3303F8C6F9EA8 /* DownloadNotifier.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1360EA1324073A960A944251 /* DownloadNotifier.swift */; };
 		5F46DC1218460DD799A3AAA7 /* WebsiteCopier.swift in Sources */ = {isa = PBXBuildFile; fileRef = 539E28ADA99F0BB8D08D53F5 /* WebsiteCopier.swift */; };
 		5F471D3FE492F4810A70C4D8 /* SwiftLoadCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 781BF49AFD73AEDBB9F6A285 /* SwiftLoadCore.framework */; };
 		6E836BB9C643DDA6DA25AB9B /* SwiftLoadCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 781BF49AFD73AEDBB9F6A285 /* SwiftLoadCore.framework */; };
+		7B84FEF7923963FD42E166FF /* ProxySupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = E565E767504FD3EA7F9443ED /* ProxySupport.swift */; };
 		82D1F537AB3EB25322CD9C38 /* DownloadManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = BCE2AF53F0C09F2F8FE68FDD /* DownloadManager.swift */; };
 		8466D0219F6CD6C06BECA67B /* UtilityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 77A7F3B60B0B38EA69FB30AC /* UtilityTests.swift */; };
 		91CD2F6F69DD923DCA8CC9AA /* Utilities.swift in Sources */ = {isa = PBXBuildFile; fileRef = 71D7C779FC2E0DEFF755E264 /* Utilities.swift */; };
@@ -78,6 +80,7 @@
 
 /* Begin PBXFileReference section */
 		0EBFB3BED308CBA9BFDF3461 /* MenuBarContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarContentView.swift; sourceTree = "<group>"; };
+		1360EA1324073A960A944251 /* DownloadNotifier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DownloadNotifier.swift; sourceTree = "<group>"; };
 		1B7F1002D8E8DE47D6B10B59 /* URLProbe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = URLProbe.swift; sourceTree = "<group>"; };
 		271E4192FF13B57FBF032D01 /* ExternalToolInstaller.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExternalToolInstaller.swift; sourceTree = "<group>"; };
 		313D09E70DF1DD7273717C6F /* SwiftLoad.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = SwiftLoad.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -98,6 +101,7 @@
 		D03CC77FBEB7B7541DB842F4 /* WebsiteCopyView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebsiteCopyView.swift; sourceTree = "<group>"; };
 		D1962731D182C46523708F3C /* SegmentDownloader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SegmentDownloader.swift; sourceTree = "<group>"; };
 		DB6D92F4B6FC32C881E7AACC /* SwiftLoadCoreTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SwiftLoadCoreTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		E565E767504FD3EA7F9443ED /* ProxySupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProxySupport.swift; sourceTree = "<group>"; };
 		F2134A94B9F5259BBD8B139C /* ExternalDownloadSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExternalDownloadSupport.swift; sourceTree = "<group>"; };
 		F248602C6820EB1E21BCFC74 /* DownloadManagerIntegrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DownloadManagerIntegrationTests.swift; sourceTree = "<group>"; };
 		FF915E1AC68EBEC3EDC66594 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
@@ -167,10 +171,12 @@
 			children = (
 				42366C7ACDD2C9F6A8624834 /* BandwidthLimiter.swift */,
 				BCE2AF53F0C09F2F8FE68FDD /* DownloadManager.swift */,
+				1360EA1324073A960A944251 /* DownloadNotifier.swift */,
 				49F3C4F4DFFBBC38076BBB60 /* DownloadStore.swift */,
 				F2134A94B9F5259BBD8B139C /* ExternalDownloadSupport.swift */,
 				271E4192FF13B57FBF032D01 /* ExternalToolInstaller.swift */,
 				FF915E1AC68EBEC3EDC66594 /* Models.swift */,
+				E565E767504FD3EA7F9443ED /* ProxySupport.swift */,
 				4740610D1D67D2DF5C080951 /* RemoteControlServer.swift */,
 				D1962731D182C46523708F3C /* SegmentDownloader.swift */,
 				1B7F1002D8E8DE47D6B10B59 /* URLProbe.swift */,
@@ -329,10 +335,12 @@
 			files = (
 				07340137B4D29023580607DB /* BandwidthLimiter.swift in Sources */,
 				82D1F537AB3EB25322CD9C38 /* DownloadManager.swift in Sources */,
+				597AEDD71CE3303F8C6F9EA8 /* DownloadNotifier.swift in Sources */,
 				50E4524BDFAB4E5155C44BBE /* DownloadStore.swift in Sources */,
 				A600B16C072470C15F45852F /* ExternalDownloadSupport.swift in Sources */,
 				ACC7D3C00218AF15E2C526AC /* ExternalToolInstaller.swift in Sources */,
 				C3583C2C694CF6B8842C2824 /* Models.swift in Sources */,
+				7B84FEF7923963FD42E166FF /* ProxySupport.swift in Sources */,
 				29DAA65C7FCF84498FD95FBD /* RemoteControlServer.swift in Sources */,
 				9C4A06CADE5E4A5B401104F9 /* SegmentDownloader.swift in Sources */,
 				FDBFDDF3BA53347DB8593B97 /* URLProbe.swift in Sources */,

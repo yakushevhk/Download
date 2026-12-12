@@ -19,6 +19,8 @@ struct RootView: View {
             return manager.downloads
         case "active":
             return manager.downloads.filter { !$0.isFinished }
+        case "queued":
+            return manager.downloads.filter { $0.status == .waiting || $0.status == .scheduled }
         case "completed":
             return manager.downloads.filter { $0.status == .completed }
         case "failed":
@@ -41,6 +43,7 @@ struct RootView: View {
                 Section("Загрузки") {
                     sidebarRow("Все", systemImage: "tray.full", key: "all", count: manager.downloads.count)
                     sidebarRow("Активные", systemImage: "arrow.down.circle", key: "active", count: manager.downloads.filter { !$0.isFinished }.count)
+                    sidebarRow("В очереди", systemImage: "clock", key: "queued", count: manager.downloads.filter { $0.status == .waiting || $0.status == .scheduled }.count)
                     sidebarRow("Завершённые", systemImage: "checkmark.circle", key: "completed", count: manager.downloads.filter { $0.status == .completed }.count)
                     sidebarRow("Ошибки", systemImage: "exclamationmark.triangle", key: "failed", count: manager.downloads.filter { $0.status == .failed }.count)
                 }
@@ -83,7 +86,7 @@ struct RootView: View {
         .onReceive(NotificationCenter.default.publisher(for: .swiftLoadAddDownload)) { _ in
             showingAddDownload = true
         }
-        .onDrop(of: [.text, .url], isTargeted: nil) { providers in
+        .onDrop(of: [.text, .url, .fileURL], isTargeted: nil) { providers in
             handleDrop(providers)
             return true
         }
@@ -125,8 +128,8 @@ struct RootView: View {
                 ScrollView {
                     LazyVStack(spacing: 0) {
                         ForEach(filteredDownloads) { item in
-                            DownloadRowView(item: item)
-                                .frame(maxWidth: .infinity, minHeight: 58, alignment: .leading)
+                            DownloadRowView(item: item, compact: manager.settings.compactRows)
+                                .frame(maxWidth: .infinity, minHeight: manager.settings.compactRows ? 38 : 58, alignment: .leading)
                                 .padding(.horizontal, 12)
                                 .background(selectedIDs.contains(item.id) ? Color.accentColor.opacity(0.22) : Color.clear)
                                 .contentShape(Rectangle())
@@ -158,6 +161,8 @@ struct RootView: View {
         ToolbarItemGroup(placement: .primaryAction) {
             Menu {
                 Button("Новая загрузка…") { showingAddDownload = true }
+                    .keyboardShortcut("n", modifiers: .command)
+                Button("Добавить torrent-файл…") { chooseTorrentFile() }
                 Button("Скачать сайт…") { showingWebsiteCopy = true }
                 Divider()
                 Button("Экспортировать список…") { exportList() }
@@ -165,7 +170,6 @@ struct RootView: View {
             } label: {
                 Label("Добавить", systemImage: "plus")
             }
-            .keyboardShortcut("n", modifiers: .command)
 
             Button {
                 resumeSelected()
@@ -243,6 +247,22 @@ struct RootView: View {
         }
     }
 
+    private func chooseTorrentFile() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = UTType(filenameExtension: "torrent").map { [$0] } ?? [.data]
+        panel.allowsMultipleSelection = true
+        guard panel.runModal() == .OK else { return }
+        for url in panel.urls {
+            Task {
+                do {
+                    _ = try await manager.addTorrentFile(at: url)
+                } catch {
+                    errorMessage = error.localizedDescription
+                }
+            }
+        }
+    }
+
     private func exportList() {
         let panel = NSSavePanel()
         panel.nameFieldStringValue = "swiftload-downloads.json"
@@ -269,6 +289,16 @@ struct RootView: View {
 
     private func handleDrop(_ providers: [NSItemProvider]) {
         for provider in providers {
+            _ = provider.loadObject(ofClass: URL.self) { object, _ in
+                guard let url = object, url.isFileURL, url.pathExtension.lowercased() == "torrent" else { return }
+                Task { @MainActor in
+                    do {
+                        _ = try await manager.addTorrentFile(at: url)
+                    } catch {
+                        errorMessage = error.localizedDescription
+                    }
+                }
+            }
             _ = provider.loadObject(ofClass: String.self) { object, _ in
                 guard let text = object else { return }
                 let urls = text

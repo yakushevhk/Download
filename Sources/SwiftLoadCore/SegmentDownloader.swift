@@ -12,6 +12,7 @@ public final class SegmentDownloader: NSObject, URLSessionDataDelegate, @uncheck
     private let url: URL
     private let headers: [String: String]
     private let limiter: BandwidthLimiter
+    private let proxy: ProxySettings?
     private let progressHandler: ProgressHandler
     private let completionHandler: CompletionHandler
     private var didFinish = false
@@ -23,6 +24,7 @@ public final class SegmentDownloader: NSObject, URLSessionDataDelegate, @uncheck
         url: URL,
         headers: [String: String] = [:],
         limiter: BandwidthLimiter,
+        proxy: ProxySettings? = nil,
         progressHandler: @escaping ProgressHandler,
         completionHandler: @escaping CompletionHandler
     ) {
@@ -30,6 +32,7 @@ public final class SegmentDownloader: NSObject, URLSessionDataDelegate, @uncheck
         self.url = url
         self.headers = headers
         self.limiter = limiter
+        self.proxy = proxy
         self.progressHandler = progressHandler
         self.completionHandler = completionHandler
         super.init()
@@ -67,6 +70,7 @@ public final class SegmentDownloader: NSObject, URLSessionDataDelegate, @uncheck
             configuration.timeoutIntervalForResource = 60 * 60 * 4
             configuration.timeoutIntervalForRequest = 60
             configuration.httpMaximumConnectionsPerHost = 8
+            ProxySupport.apply(proxy, to: configuration)
             let session = URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
             let task = session.dataTask(with: request)
 
@@ -149,7 +153,7 @@ public final class SegmentDownloader: NSObject, URLSessionDataDelegate, @uncheck
                     return
                 }
             } else {
-                valid = http.statusCode == 206 || (200...299).contains(http.statusCode)
+                valid = http.statusCode == 206 || ((200...299).contains(http.statusCode) && segment.start == 0)
             }
         } else {
             valid = (200...299).contains(http.statusCode)
@@ -181,12 +185,30 @@ public final class SegmentDownloader: NSObject, URLSessionDataDelegate, @uncheck
         }
 
         do {
-            try output.write(contentsOf: data)
             lock.lock()
-            segment.downloaded += Int64(data.count)
+            let alreadyDownloaded = segment.downloaded
+            let expectedBytes = segment.expectedBytes
+            lock.unlock()
+
+            var bytesToWrite = data.count
+            if let expectedBytes {
+                let remaining = max(0, expectedBytes - alreadyDownloaded)
+                if remaining == 0 {
+                    lock.lock()
+                    let current = segment
+                    lock.unlock()
+                    finish(with: .success(current))
+                    return
+                }
+                bytesToWrite = min(bytesToWrite, Int(remaining))
+            }
+            let boundedData = bytesToWrite == data.count ? data : data.prefix(bytesToWrite)
+            try output.write(contentsOf: boundedData)
+            lock.lock()
+            segment.downloaded += Int64(boundedData.count)
             let current = segment
             lock.unlock()
-            progressHandler(Int64(data.count))
+            progressHandler(Int64(boundedData.count))
 
             if let expected = current.expectedBytes, current.downloaded >= expected {
                 task?.cancel()
