@@ -14,13 +14,14 @@ struct AddDownloadView: View {
     @State private var referrer = ""
     @State private var checksum = ""
     @State private var headersText = ""
+    @State private var perDownloadLimitKB = 0
     @State private var isAdding = false
     @State private var errorMessage: String?
 
     var body: some View {
         VStack(spacing: 0) {
             Form {
-                Section("Ссылки — по одной на строку") {
+                Section("Ссылки — по одной на строку или шаблоны [001-100]") {
                     TextEditor(text: $urlText)
                         .font(.body.monospaced())
                         .frame(height: 86)
@@ -44,6 +45,12 @@ struct AddDownloadView: View {
                         }
                     }
                     Stepper("Частей: \(parts)", value: $parts, in: 1...manager.settings.maximumParts)
+                    Picker("Лимит скорости", selection: $perDownloadLimitKB) {
+                        Text("Общий").tag(0)
+                        ForEach([256, 512, 1024, 2048, 5120, 10240], id: \.self) { value in
+                            Text("\(value) КБ/с").tag(value)
+                        }
+                    }
                     Picker("Приоритет", selection: $priority) {
                         ForEach(DownloadPriority.allCases, id: \.self) { priority in
                             Text(priority.displayName).tag(priority)
@@ -74,7 +81,7 @@ struct AddDownloadView: View {
             }
             .padding()
         }
-        .frame(width: 560, height: 510)
+        .frame(width: 560, height: 540)
         .onAppear {
             category = manager.settings.categories.last ?? "Прочее"
             parts = manager.settings.defaultParts
@@ -85,6 +92,8 @@ struct AddDownloadView: View {
         urlText
             .components(separatedBy: .newlines)
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .flatMap { BatchURLExpander.expand($0) }
             .filter { URLHelpers.isDownloadableURL($0) }
     }
 
@@ -116,7 +125,8 @@ struct AddDownloadView: View {
                         startImmediately: startImmediately,
                         referrer: URL(string: referrer),
                         headers: customHeaders,
-                        checksumSHA256: checksum.isEmpty ? nil : checksum
+                        checksumSHA256: checksum.isEmpty ? nil : checksum,
+                        speedLimitBytesPerSecond: perDownloadLimitKB > 0 ? Int64(perDownloadLimitKB * 1024) : nil
                     )
                 }
                 await MainActor.run {
@@ -137,7 +147,7 @@ struct AddDownloadView: View {
         errorMessage = nil
         Task {
             do {
-                guard let url = URL(string: urlText.trimmingCharacters(in: .whitespacesAndNewlines)) else {
+                guard let first = validURLs.first, let url = URL(string: first) else {
                     throw DownloadManagerError.invalidURL
                 }
                 var probeHeaders = customHeaders

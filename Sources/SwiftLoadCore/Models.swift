@@ -52,6 +52,65 @@ public enum DownloadPriority: Int, Codable, CaseIterable, Comparable, Sendable {
     }
 }
 
+public enum DownloadSortOrder: String, Codable, CaseIterable, Hashable, Sendable {
+    case created
+    case name
+    case size
+    case progress
+    case status
+    case priority
+
+    public var displayName: String {
+        switch self {
+        case .created: return "По дате"
+        case .name: return "По имени"
+        case .size: return "По размеру"
+        case .progress: return "По прогрессу"
+        case .status: return "По статусу"
+        case .priority: return "По приоритету"
+        }
+    }
+}
+
+public enum CompletionAction: String, Codable, CaseIterable, Hashable, Sendable {
+    case none
+    case reveal
+    case open
+
+    public var displayName: String {
+        switch self {
+        case .none: return "Ничего не делать"
+        case .reveal: return "Показать в Finder"
+        case .open: return "Открыть файл"
+        }
+    }
+}
+
+public struct DownloadStatistics: Codable, Hashable, Sendable {
+    public var totalBytesDownloaded: Int64
+    public var completedDownloads: Int
+    public var failedDownloads: Int
+    public var lastCompletedAt: Date?
+
+    public init(totalBytesDownloaded: Int64 = 0, completedDownloads: Int = 0, failedDownloads: Int = 0, lastCompletedAt: Date? = nil) {
+        self.totalBytesDownloaded = max(0, totalBytesDownloaded)
+        self.completedDownloads = max(0, completedDownloads)
+        self.failedDownloads = max(0, failedDownloads)
+        self.lastCompletedAt = lastCompletedAt
+    }
+}
+
+public struct SpeedSample: Identifiable, Hashable, Sendable {
+    public var id: Date { date }
+    public var date: Date
+    public var bytesPerSecond: Double
+
+    public init(date: Date, bytesPerSecond: Double) {
+        self.date = date
+        self.bytesPerSecond = max(0, bytesPerSecond)
+    }
+}
+
 public struct SegmentProgress: Codable, Hashable, Sendable {
     public var index: Int
     public var start: Int64
@@ -110,6 +169,8 @@ public struct DownloadItem: Identifiable, Codable, Hashable, Sendable {
     public var referrer: URL?
     public var externalProgressPercent: Double?
     public var usesCustomFileName: Bool?
+    public var speedLimitBytesPerSecond: Int64?
+    public var torrentSelectedFileIndices: [Int]?
 
     public init(
         id: UUID = UUID(),
@@ -137,7 +198,9 @@ public struct DownloadItem: Identifiable, Codable, Hashable, Sendable {
         contentType: String? = nil,
         referrer: URL? = nil,
         externalProgressPercent: Double? = nil,
-        usesCustomFileName: Bool = false
+        usesCustomFileName: Bool = false,
+        speedLimitBytesPerSecond: Int64? = nil,
+        torrentSelectedFileIndices: [Int]? = nil
     ) {
         self.id = id
         self.url = url
@@ -165,6 +228,8 @@ public struct DownloadItem: Identifiable, Codable, Hashable, Sendable {
         self.referrer = referrer
         self.externalProgressPercent = externalProgressPercent
         self.usesCustomFileName = usesCustomFileName
+        self.speedLimitBytesPerSecond = speedLimitBytesPerSecond
+        self.torrentSelectedFileIndices = torrentSelectedFileIndices
     }
 
     public var progress: Double {
@@ -311,6 +376,12 @@ public struct AppSettings: Codable, Hashable, Sendable {
     public var videoFormat: VideoDownloadFormat
     public var torrentSeedMinutes: Int
     public var autoCategorizeDownloads: Bool
+    public var completionAction: CompletionAction
+    public var sortOrder: DownloadSortOrder
+    public var sortAscending: Bool
+    public var torrentSequentialDownload: Bool
+    public var videoWriteSubtitles: Bool
+    public var videoWriteThumbnail: Bool
 
     public init(
         maxConcurrentDownloads: Int = 3,
@@ -334,7 +405,13 @@ public struct AppSettings: Codable, Hashable, Sendable {
         showNotifications: Bool = true,
         videoFormat: VideoDownloadFormat = .best,
         torrentSeedMinutes: Int = 0,
-        autoCategorizeDownloads: Bool = true
+        autoCategorizeDownloads: Bool = true,
+        completionAction: CompletionAction = .none,
+        sortOrder: DownloadSortOrder = .created,
+        sortAscending: Bool = false,
+        torrentSequentialDownload: Bool = false,
+        videoWriteSubtitles: Bool = false,
+        videoWriteThumbnail: Bool = false
     ) {
         self.maxConcurrentDownloads = max(1, maxConcurrentDownloads)
         self.defaultParts = max(1, min(defaultParts, maximumParts))
@@ -358,6 +435,12 @@ public struct AppSettings: Codable, Hashable, Sendable {
         self.videoFormat = videoFormat
         self.torrentSeedMinutes = max(0, torrentSeedMinutes)
         self.autoCategorizeDownloads = autoCategorizeDownloads
+        self.completionAction = completionAction
+        self.sortOrder = sortOrder
+        self.sortAscending = sortAscending
+        self.torrentSequentialDownload = torrentSequentialDownload
+        self.videoWriteSubtitles = videoWriteSubtitles
+        self.videoWriteThumbnail = videoWriteThumbnail
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -383,6 +466,12 @@ public struct AppSettings: Codable, Hashable, Sendable {
         case videoFormat
         case torrentSeedMinutes
         case autoCategorizeDownloads
+        case completionAction
+        case sortOrder
+        case sortAscending
+        case torrentSequentialDownload
+        case videoWriteSubtitles
+        case videoWriteThumbnail
     }
 
     public init(from decoder: Decoder) throws {
@@ -410,7 +499,13 @@ public struct AppSettings: Codable, Hashable, Sendable {
             showNotifications: try container.decodeIfPresent(Bool.self, forKey: .showNotifications) ?? defaults.showNotifications,
             videoFormat: try container.decodeIfPresent(VideoDownloadFormat.self, forKey: .videoFormat) ?? defaults.videoFormat,
             torrentSeedMinutes: try container.decodeIfPresent(Int.self, forKey: .torrentSeedMinutes) ?? defaults.torrentSeedMinutes,
-            autoCategorizeDownloads: try container.decodeIfPresent(Bool.self, forKey: .autoCategorizeDownloads) ?? defaults.autoCategorizeDownloads
+            autoCategorizeDownloads: try container.decodeIfPresent(Bool.self, forKey: .autoCategorizeDownloads) ?? defaults.autoCategorizeDownloads,
+            completionAction: try container.decodeIfPresent(CompletionAction.self, forKey: .completionAction) ?? defaults.completionAction,
+            sortOrder: try container.decodeIfPresent(DownloadSortOrder.self, forKey: .sortOrder) ?? defaults.sortOrder,
+            sortAscending: try container.decodeIfPresent(Bool.self, forKey: .sortAscending) ?? defaults.sortAscending,
+            torrentSequentialDownload: try container.decodeIfPresent(Bool.self, forKey: .torrentSequentialDownload) ?? defaults.torrentSequentialDownload,
+            videoWriteSubtitles: try container.decodeIfPresent(Bool.self, forKey: .videoWriteSubtitles) ?? defaults.videoWriteSubtitles,
+            videoWriteThumbnail: try container.decodeIfPresent(Bool.self, forKey: .videoWriteThumbnail) ?? defaults.videoWriteThumbnail
         )
     }
 
@@ -438,16 +533,37 @@ public struct AppSettings: Codable, Hashable, Sendable {
         try container.encode(videoFormat, forKey: .videoFormat)
         try container.encode(torrentSeedMinutes, forKey: .torrentSeedMinutes)
         try container.encode(autoCategorizeDownloads, forKey: .autoCategorizeDownloads)
+        try container.encode(completionAction, forKey: .completionAction)
+        try container.encode(sortOrder, forKey: .sortOrder)
+        try container.encode(sortAscending, forKey: .sortAscending)
+        try container.encode(torrentSequentialDownload, forKey: .torrentSequentialDownload)
+        try container.encode(videoWriteSubtitles, forKey: .videoWriteSubtitles)
+        try container.encode(videoWriteThumbnail, forKey: .videoWriteThumbnail)
     }
 }
 
 public struct PersistedState: Codable, Sendable {
     public var downloads: [DownloadItem]
     public var settings: AppSettings
+    public var statistics: DownloadStatistics
 
-    public init(downloads: [DownloadItem], settings: AppSettings) {
+    public init(downloads: [DownloadItem], settings: AppSettings, statistics: DownloadStatistics = DownloadStatistics()) {
         self.downloads = downloads
         self.settings = settings
+        self.statistics = statistics
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case downloads
+        case settings
+        case statistics
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        downloads = try container.decode([DownloadItem].self, forKey: .downloads)
+        settings = try container.decode(AppSettings.self, forKey: .settings)
+        statistics = try container.decodeIfPresent(DownloadStatistics.self, forKey: .statistics) ?? DownloadStatistics()
     }
 }
 

@@ -38,6 +38,17 @@ struct MenuBarContentView: View {
                 }
             }
 
+            SpeedGraphView(samples: manager.speedHistory, height: 36)
+
+            HStack {
+                Text("Всего скачано")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Text(ByteFormat.string(manager.statistics.totalBytesDownloaded))
+                    .font(.caption2.monospacedDigit())
+            }
+
             if let current = manager.downloads.first(where: { $0.status == .downloading }) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(current.fileName)

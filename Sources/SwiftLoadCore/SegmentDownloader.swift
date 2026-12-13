@@ -173,47 +173,65 @@ public final class SegmentDownloader: NSObject, URLSessionDataDelegate, @uncheck
 
     public func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
         lock.lock()
-        guard !didFinish, responseAccepted, let output else {
+        guard !didFinish, responseAccepted, output != nil else {
             lock.unlock()
             return
         }
         lock.unlock()
 
-        let throttleDelay = limiter.reserve(bytes: Int64(data.count))
-        if throttleDelay > 0 {
-            Thread.sleep(forTimeInterval: throttleDelay)
-        }
-
         do {
-            lock.lock()
-            let alreadyDownloaded = segment.downloaded
-            let expectedBytes = segment.expectedBytes
-            lock.unlock()
+            var offset = 0
+            let chunkSize = limiter.hasLimit ? min(16 * 1024, data.count) : min(256 * 1024, data.count)
+            while offset < data.count {
+                lock.lock()
+                let shouldStop = didFinish || cancelledByUser
+                let alreadyDownloaded = segment.downloaded
+                let expectedBytes = segment.expectedBytes
+                lock.unlock()
+                guard !shouldStop else { return }
 
-            var bytesToWrite = data.count
-            if let expectedBytes {
-                let remaining = max(0, expectedBytes - alreadyDownloaded)
-                if remaining == 0 {
-                    lock.lock()
-                    let current = segment
-                    lock.unlock()
+                if let expectedBytes {
+                    let remaining = max(0, expectedBytes - alreadyDownloaded)
+                    if remaining == 0 {
+                        lock.lock()
+                        let current = segment
+                        lock.unlock()
+                        finish(with: .success(current))
+                        return
+                    }
+                }
+
+                var pieceLength = min(chunkSize, data.count - offset)
+                if let expectedBytes {
+                    pieceLength = min(pieceLength, Int(max(0, expectedBytes - alreadyDownloaded)))
+                }
+                guard pieceLength > 0 else { return }
+                let piece = data.subdata(in: offset..<(offset + pieceLength))
+
+                let throttleDelay = limiter.reserve(bytes: Int64(piece.count))
+                if throttleDelay > 0 {
+                    Thread.sleep(forTimeInterval: throttleDelay)
+                }
+
+                lock.lock()
+                let stoppedWhileThrottled = didFinish || cancelledByUser
+                let currentOutput = output
+                lock.unlock()
+                guard !stoppedWhileThrottled, let currentOutput else { return }
+
+                try currentOutput.write(contentsOf: piece)
+                lock.lock()
+                segment.downloaded += Int64(piece.count)
+                let current = segment
+                lock.unlock()
+                progressHandler(Int64(piece.count))
+                offset += piece.count
+
+                if let expected = current.expectedBytes, current.downloaded >= expected {
+                    task?.cancel()
                     finish(with: .success(current))
                     return
                 }
-                bytesToWrite = min(bytesToWrite, Int(remaining))
-            }
-            let boundedData = bytesToWrite == data.count ? data : data.prefix(bytesToWrite)
-            try output.write(contentsOf: boundedData)
-            lock.lock()
-            segment.downloaded += Int64(boundedData.count)
-            let current = segment
-            lock.unlock()
-            progressHandler(Int64(boundedData.count))
-
-            if let expected = current.expectedBytes, current.downloaded >= expected {
-                task?.cancel()
-                finish(with: .success(current))
-                return
             }
         } catch {
             finish(with: .failure(error))

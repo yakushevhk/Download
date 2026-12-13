@@ -64,6 +64,11 @@ struct SettingsView: View {
                 Stepper("Максимум частей: \(manager.settings.maximumParts)", value: $manager.settings.maximumParts, in: 1...32)
                 Toggle("Не давать Mac уснуть во время загрузок", isOn: $manager.settings.preventSleepWhileDownloading)
                 Toggle("Показывать уведомления о завершении", isOn: $manager.settings.showNotifications)
+                Picker("После завершения", selection: $manager.settings.completionAction) {
+                    ForEach(CompletionAction.allCases, id: \.self) { action in
+                        Text(action.displayName).tag(action)
+                    }
+                }
                 Toggle("Следить за буфером обмена", isOn: $manager.settings.monitorClipboard)
                 Toggle("Автоматически добавлять ссылки из буфера", isOn: $manager.settings.autoAddClipboardDownloads)
                     .disabled(!manager.settings.monitorClipboard)
@@ -170,11 +175,14 @@ struct SettingsView: View {
 
             Section("Torrent и видео") {
                 Stepper("Раздавать torrent после загрузки: \(manager.settings.torrentSeedMinutes) мин", value: $manager.settings.torrentSeedMinutes, in: 0...1440)
+                Toggle("Последовательная загрузка torrent для предпросмотра", isOn: $manager.settings.torrentSequentialDownload)
                 Picker("Формат видео", selection: $manager.settings.videoFormat) {
                     ForEach(VideoDownloadFormat.allCases, id: \.self) { format in
                         Text(format.displayName).tag(format)
                     }
                 }
+                Toggle("Скачивать субтитры к видео", isOn: $manager.settings.videoWriteSubtitles)
+                Toggle("Скачивать обложку к видео", isOn: $manager.settings.videoWriteThumbnail)
                 Text("0 минут — не раздавать после завершения. Для объединения видео и аудио нужен ffmpeg.")
                     .font(.caption)
                     .foregroundStyle(.secondary)

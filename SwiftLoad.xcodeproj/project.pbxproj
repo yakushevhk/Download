@@ -9,12 +9,15 @@
 /* Begin PBXBuildFile section */
 		01C11326D5C597B0AAFA892A /* MenuBarContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0EBFB3BED308CBA9BFDF3461 /* MenuBarContentView.swift */; };
 		07340137B4D29023580607DB /* BandwidthLimiter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 42366C7ACDD2C9F6A8624834 /* BandwidthLimiter.swift */; };
+		149E6DDA6D1B52D0CBA9B8EC /* SpeedGraphView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F9B4AF6E9126ABD656EF271 /* SpeedGraphView.swift */; };
+		1F92F32AD579C100D09B6791 /* TorrentFilePickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82E3FD7F09B05A300D854D49 /* TorrentFilePickerView.swift */; };
 		29DAA65C7FCF84498FD95FBD /* RemoteControlServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4740610D1D67D2DF5C080951 /* RemoteControlServer.swift */; };
 		2B60DD7CF5CF781CA266F420 /* AddDownloadView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6DE41811F1FADD2C9D6EC86C /* AddDownloadView.swift */; };
 		50E4524BDFAB4E5155C44BBE /* DownloadStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 49F3C4F4DFFBBC38076BBB60 /* DownloadStore.swift */; };
 		597AEDD71CE3303F8C6F9EA8 /* DownloadNotifier.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1360EA1324073A960A944251 /* DownloadNotifier.swift */; };
 		5F46DC1218460DD799A3AAA7 /* WebsiteCopier.swift in Sources */ = {isa = PBXBuildFile; fileRef = 539E28ADA99F0BB8D08D53F5 /* WebsiteCopier.swift */; };
 		5F471D3FE492F4810A70C4D8 /* SwiftLoadCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 781BF49AFD73AEDBB9F6A285 /* SwiftLoadCore.framework */; };
+		61A98AC6231DEC95D23B7DD6 /* TorrentMetadata.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E5855397E1692184DFAF733 /* TorrentMetadata.swift */; };
 		6E836BB9C643DDA6DA25AB9B /* SwiftLoadCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 781BF49AFD73AEDBB9F6A285 /* SwiftLoadCore.framework */; };
 		7B84FEF7923963FD42E166FF /* ProxySupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = E565E767504FD3EA7F9443ED /* ProxySupport.swift */; };
 		82D1F537AB3EB25322CD9C38 /* DownloadManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = BCE2AF53F0C09F2F8FE68FDD /* DownloadManager.swift */; };
@@ -88,11 +91,14 @@
 		4740610D1D67D2DF5C080951 /* RemoteControlServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteControlServer.swift; sourceTree = "<group>"; };
 		49F3C4F4DFFBBC38076BBB60 /* DownloadStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DownloadStore.swift; sourceTree = "<group>"; };
 		539E28ADA99F0BB8D08D53F5 /* WebsiteCopier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebsiteCopier.swift; sourceTree = "<group>"; };
+		5E5855397E1692184DFAF733 /* TorrentMetadata.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TorrentMetadata.swift; sourceTree = "<group>"; };
 		60046DB65F3730833A034008 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		6DE41811F1FADD2C9D6EC86C /* AddDownloadView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddDownloadView.swift; sourceTree = "<group>"; };
 		71D7C779FC2E0DEFF755E264 /* Utilities.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Utilities.swift; sourceTree = "<group>"; };
 		77A7F3B60B0B38EA69FB30AC /* UtilityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UtilityTests.swift; sourceTree = "<group>"; };
 		781BF49AFD73AEDBB9F6A285 /* SwiftLoadCore.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = SwiftLoadCore.framework; sourceTree = BUILT_PRODUCTS_DIR; };
+		82E3FD7F09B05A300D854D49 /* TorrentFilePickerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TorrentFilePickerView.swift; sourceTree = "<group>"; };
+		8F9B4AF6E9126ABD656EF271 /* SpeedGraphView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeedGraphView.swift; sourceTree = "<group>"; };
 		A64995778AD025C21444F7BB /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
 		BBD7668ED968A14CF65AF79A /* SwiftLoadApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SwiftLoadApp.swift; sourceTree = "<group>"; };
 		BCE2AF53F0C09F2F8FE68FDD /* DownloadManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DownloadManager.swift; sourceTree = "<group>"; };
@@ -135,6 +141,8 @@
 				0EBFB3BED308CBA9BFDF3461 /* MenuBarContentView.swift */,
 				A64995778AD025C21444F7BB /* RootView.swift */,
 				60046DB65F3730833A034008 /* SettingsView.swift */,
+				8F9B4AF6E9126ABD656EF271 /* SpeedGraphView.swift */,
+				82E3FD7F09B05A300D854D49 /* TorrentFilePickerView.swift */,
 				D03CC77FBEB7B7541DB842F4 /* WebsiteCopyView.swift */,
 			);
 			path = Views;
@@ -179,6 +187,7 @@
 				E565E767504FD3EA7F9443ED /* ProxySupport.swift */,
 				4740610D1D67D2DF5C080951 /* RemoteControlServer.swift */,
 				D1962731D182C46523708F3C /* SegmentDownloader.swift */,
+				5E5855397E1692184DFAF733 /* TorrentMetadata.swift */,
 				1B7F1002D8E8DE47D6B10B59 /* URLProbe.swift */,
 				71D7C779FC2E0DEFF755E264 /* Utilities.swift */,
 				539E28ADA99F0BB8D08D53F5 /* WebsiteCopier.swift */,
@@ -343,6 +352,7 @@
 				7B84FEF7923963FD42E166FF /* ProxySupport.swift in Sources */,
 				29DAA65C7FCF84498FD95FBD /* RemoteControlServer.swift in Sources */,
 				9C4A06CADE5E4A5B401104F9 /* SegmentDownloader.swift in Sources */,
+				61A98AC6231DEC95D23B7DD6 /* TorrentMetadata.swift in Sources */,
 				FDBFDDF3BA53347DB8593B97 /* URLProbe.swift in Sources */,
 				91CD2F6F69DD923DCA8CC9AA /* Utilities.swift in Sources */,
 				5F46DC1218460DD799A3AAA7 /* WebsiteCopier.swift in Sources */,
@@ -358,7 +368,9 @@
 				01C11326D5C597B0AAFA892A /* MenuBarContentView.swift in Sources */,
 				E5C780D0DE6549189C8CA504 /* RootView.swift in Sources */,
 				9A999822CA4158E1F67F4B56 /* SettingsView.swift in Sources */,
+				149E6DDA6D1B52D0CBA9B8EC /* SpeedGraphView.swift in Sources */,
 				D27BF8FCEEEAAC673D396A48 /* SwiftLoadApp.swift in Sources */,
+				1F92F32AD579C100D09B6791 /* TorrentFilePickerView.swift in Sources */,
 				B614ED5DADF05A9D6C25FE07 /* WebsiteCopyView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -384,6 +396,7 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				COMBINE_HIDPI_IMAGES = YES;
+				GENERATE_INFOPLIST_FILE = YES;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
@@ -451,6 +464,7 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				COMBINE_HIDPI_IMAGES = YES;
+				GENERATE_INFOPLIST_FILE = YES;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
@@ -497,7 +511,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
@@ -515,7 +529,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				MARKETING_VERSION = 0.1.0;
+				MARKETING_VERSION = 0.2.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -561,7 +575,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -573,7 +587,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				MARKETING_VERSION = 0.1.0;
+				MARKETING_VERSION = 0.2.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -590,7 +604,6 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "-";
 				COMBINE_HIDPI_IMAGES = YES;
-				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				INFOPLIST_KEY_NSHumanReadableCopyright = MIT;
@@ -611,7 +624,6 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "-";
 				COMBINE_HIDPI_IMAGES = YES;
-				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				INFOPLIST_KEY_NSHumanReadableCopyright = MIT;

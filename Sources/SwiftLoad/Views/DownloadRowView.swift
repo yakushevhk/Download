@@ -88,6 +88,7 @@ struct DownloadRowView: View {
 }
 
 struct DownloadDetailView: View {
+    @EnvironmentObject private var manager: DownloadManager
     let item: DownloadItem
 
     var body: some View {
@@ -109,6 +110,7 @@ struct DownloadDetailView: View {
                     if let finalPath = item.finalPath {
                         detailLine("Файл", finalPath.path)
                     }
+                    detailLine("Лимит", item.speedLimitBytesPerSecond.map { ByteFormat.speed(Double($0)) } ?? "Общий")
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -138,9 +140,39 @@ struct DownloadDetailView: View {
                     }
                 }
                 .frame(width: 260)
+
+                VStack(alignment: .leading, spacing: 6) {
+                    SpeedGraphView(samples: manager.speedHistories[item.id] ?? [], height: 44)
+                    if let metadata = torrentMetadata {
+                        Text("Torrent: \(item.torrentSelectedFileIndices?.count ?? metadata.files.count)/\(metadata.files.count) файлов, \(ByteFormat.string(metadata.size(forFileIndices: item.torrentSelectedFileIndices)))")
+                            .font(.caption.weight(.semibold))
+                        ForEach(Array(metadata.files.prefix(4)), id: \.path) { file in
+                            HStack {
+                                Text(file.path)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                                Spacer()
+                                Text(ByteFormat.string(file.size))
+                            }
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                        }
+                        if metadata.files.count > 4 {
+                            Text("и ещё \(metadata.files.count - 4)")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .frame(width: 280)
             }
         }
         .padding(.vertical, 8)
+    }
+
+    private var torrentMetadata: TorrentMetadata? {
+        guard item.url.isFileURL, item.url.pathExtension.lowercased() == "torrent" else { return nil }
+        return try? TorrentMetadataParser.parse(fileAt: item.url)
     }
 
     private func detailLine(_ label: String, _ value: String) -> some View {

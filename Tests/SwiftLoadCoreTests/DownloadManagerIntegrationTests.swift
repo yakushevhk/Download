@@ -182,6 +182,80 @@ final class DownloadManagerIntegrationTests: XCTestCase {
         XCTAssertTrue(manager.item(id: id)?.destinationDirectory.path.contains("/Видео") == true)
     }
 
+    func testCompletionStatisticsAreUpdatedAndPersisted() async throws {
+        let temp = try makeTempDirectory()
+        let store = DownloadStore(stateURL: temp.appendingPathComponent("state.json"))
+        let manager = try makeManager(temp: temp, store: store)
+        let id = try await manager.addDownload(urlString: url("/small.bin").absoluteString, parts: 2, startImmediately: true)
+        try await waitUntil(timeout: 10) {
+            manager.item(id: id)?.status == .completed
+        }
+        XCTAssertEqual(manager.statistics.completedDownloads, 1)
+        XCTAssertEqual(manager.statistics.totalBytesDownloaded, 512 * 1024)
+        manager.saveNow()
+
+        let restored = DownloadManager(store: store, startRuntimeServices: false)
+        XCTAssertEqual(restored.statistics.completedDownloads, 1)
+        XCTAssertEqual(restored.statistics.totalBytesDownloaded, 512 * 1024)
+    }
+
+    func testPerDownloadSpeedLimitIsApplied() async throws {
+        let manager = try makeManager()
+        manager.settings.globalSpeedLimitBytesPerSecond = 0
+        let started = Date()
+        let id = try await manager.addDownload(
+            urlString: url("/small.bin").absoluteString,
+            parts: 1,
+            startImmediately: true,
+            speedLimitBytesPerSecond: 128 * 1024
+        )
+        var maximumObservedSpeed: Double = 0
+        let deadline = Date().addingTimeInterval(12)
+        while Date() < deadline {
+            if let current = manager.item(id: id) {
+                maximumObservedSpeed = max(maximumObservedSpeed, current.speedBytesPerSecond)
+                if current.status == .completed || current.status == .failed { break }
+            }
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        let item = try XCTUnwrap(manager.item(id: id))
+        XCTAssertEqual(item.status, .completed, item.errorMessage ?? "")
+        XCTAssertGreaterThanOrEqual(Date().timeIntervalSince(started), 3.0)
+        XCTAssertLessThan(maximumObservedSpeed, 200 * 1024, "reported live speed не должна быть сильно выше per-download limit")
+    }
+
+    func testPauseDoesNotAllowThrottledWritesAfterStop() async throws {
+        let manager = try makeManager()
+        manager.settings.globalSpeedLimitBytesPerSecond = 512 * 1024
+        let id = try await manager.addDownload(urlString: url("/file.bin").absoluteString, parts: 2, startImmediately: true)
+        try await waitUntil(timeout: 5) {
+            (manager.item(id: id)?.downloadedBytes ?? 0) > 128 * 1024
+        }
+        manager.pauseDownload(id: id)
+        try await Task.sleep(nanoseconds: 700_000_000)
+        let item = try XCTUnwrap(manager.item(id: id))
+        XCTAssertEqual(item.status, .paused)
+        let diskBytes = item.segments.reduce(Int64(0)) { partial, segment in
+            let url = SegmentDownloader.segmentFileURL(for: segment)
+            let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.int64Value ?? 0
+            return partial + size
+        }
+        XCTAssertEqual(item.downloadedBytes, diskBytes)
+    }
+
+    func testTorrentFileSelectionIsPersistedBeforeStart() async throws {
+        let manager = try makeManager()
+        let testFile = URL(fileURLWithPath: #filePath)
+        let fixture = testFile
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/big-buck-bunny.torrent")
+        let id = try await manager.addTorrentFile(at: fixture, selectedFileIndices: [2, 0], startImmediately: false)
+        XCTAssertEqual(manager.item(id: id)?.torrentSelectedFileIndices, [0, 2])
+        XCTAssertEqual(manager.item(id: id)?.totalBytes, 310_520)
+        XCTAssertEqual(manager.item(id: id)?.status, .paused)
+    }
+
     func testInvalidURLIsRejected() async throws {
         let manager = try makeManager()
         do {
@@ -480,7 +554,8 @@ final class DownloadManagerIntegrationTests: XCTestCase {
                     category: options.category ?? "Прочее",
                     parts: options.parts,
                     startImmediately: true,
-                    checksumSHA256: options.checksumSHA256
+                    checksumSHA256: options.checksumSHA256,
+                    speedLimitBytesPerSecond: options.speedLimitBytesPerSecond
                 )
             },
             listDownloads: {
@@ -495,6 +570,9 @@ final class DownloadManagerIntegrationTests: XCTestCase {
                 case "cancel": await manager.cancelDownload(id: id)
                 default: throw DownloadManagerError.invalidResponse
                 }
+            },
+            getStatistics: {
+                "{\"totalBytesDownloaded\":123,\"completedDownloads\":1,\"failedDownloads\":0,\"currentSpeedBytesPerSecond\":0,\"activeDownloads\":0}"
             }
         )
         try server.start(port: serverPort)
@@ -503,7 +581,7 @@ final class DownloadManagerIntegrationTests: XCTestCase {
         var request = URLRequest(url: URL(string: "http://127.0.0.1:\(serverPort)/downloads")!)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = Data("{\"url\":\"\(url("/small.bin").absoluteString)\",\"fileName\":\"api-small.bin\",\"category\":\"Документы\",\"parts\":2,\"checksumSHA256\":\"666cd6cac48f82f1e13d89115ebd5b916a3611b4849cc1a1420b16dc9fb11c6b\"}".utf8)
+        request.httpBody = Data("{\"url\":\"\(url("/small.bin").absoluteString)\",\"fileName\":\"api-small.bin\",\"category\":\"Документы\",\"parts\":2,\"checksumSHA256\":\"666cd6cac48f82f1e13d89115ebd5b916a3611b4849cc1a1420b16dc9fb11c6b\",\"speedLimitBytesPerSecond\":131072}".utf8)
         let (data, response) = try await URLSession.shared.data(for: request)
         XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
         XCTAssertTrue(String(data: data, encoding: .utf8)?.contains("\"ok\":true") == true)
@@ -519,6 +597,11 @@ final class DownloadManagerIntegrationTests: XCTestCase {
         XCTAssertEqual(decoded.first?.fileName, "api-small.bin")
         XCTAssertEqual(decoded.first?.category, "Документы")
         XCTAssertEqual(decoded.first?.checksumSHA256, "666cd6cac48f82f1e13d89115ebd5b916a3611b4849cc1a1420b16dc9fb11c6b")
+        XCTAssertEqual(decoded.first?.speedLimitBytesPerSecond, 131072)
+
+        let (statsData, statsResponse) = try await URLSession.shared.data(from: URL(string: "http://127.0.0.1:\(serverPort)/stats")!)
+        XCTAssertEqual((statsResponse as? HTTPURLResponse)?.statusCode, 200)
+        XCTAssertTrue(String(data: statsData, encoding: .utf8)?.contains("\"totalBytesDownloaded\":123") == true)
 
         let id = try XCTUnwrap(decoded.first?.id)
         var pause = URLRequest(url: URL(string: "http://127.0.0.1:\(serverPort)/downloads/\(id.uuidString)/pause")!)

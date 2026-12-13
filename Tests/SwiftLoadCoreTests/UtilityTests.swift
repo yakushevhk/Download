@@ -57,6 +57,49 @@ final class UtilityTests: XCTestCase {
         XCTAssertEqual(settings.remoteControlPort, 46123)
     }
 
+    func testBatchURLExpanderSupportsPaddingStepsAndDescendingRanges() {
+        XCTAssertEqual(
+            BatchURLExpander.expand("https://example.com/file[001-003].zip"),
+            ["https://example.com/file001.zip", "https://example.com/file002.zip", "https://example.com/file003.zip"]
+        )
+        XCTAssertEqual(
+            BatchURLExpander.expand("https://example.com/file[1-5:2].bin"),
+            ["https://example.com/file1.bin", "https://example.com/file3.bin", "https://example.com/file5.bin"]
+        )
+        XCTAssertEqual(
+            BatchURLExpander.expand("https://example.com/file[3-1].bin"),
+            ["https://example.com/file3.bin", "https://example.com/file2.bin", "https://example.com/file1.bin"]
+        )
+    }
+
+    func testTorrentMetadataParserReadsFixture() throws {
+        let testFile = URL(fileURLWithPath: #filePath)
+        let fixture = testFile
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/big-buck-bunny.torrent")
+        let metadata = try TorrentMetadataParser.parse(fileAt: fixture)
+        XCTAssertEqual(metadata.name, "Big Buck Bunny")
+        XCTAssertEqual(metadata.files.count, 3)
+        XCTAssertEqual(metadata.totalSize, 276445467)
+        XCTAssertTrue(metadata.files.contains { $0.path == "Big Buck Bunny.mp4" && $0.size == 276134947 })
+        XCTAssertEqual(metadata.size(forFileIndices: [0, 2]), 310_520)
+        XCTAssertEqual(metadata.size(forFileIndices: nil), 276_445_467)
+    }
+
+    func testNestedBandwidthLimiterUsesStricterPerDownloadLimit() {
+        let parent = BandwidthLimiter(limitBytesPerSecond: 2000)
+        let child = BandwidthLimiter(limitBytesPerSecond: 500, parent: parent)
+        XCTAssertGreaterThan(child.reserve(bytes: 500), 0.9)
+    }
+
+    func testPersistedStateDecodeMissingStatisticsUsesDefaults() throws {
+        let json = "{\"downloads\":[],\"settings\":{}}"
+        let state = try JSONDecoder().decode(PersistedState.self, from: Data(json.utf8))
+        XCTAssertEqual(state.statistics.completedDownloads, 0)
+        XCTAssertEqual(state.statistics.totalBytesDownloaded, 0)
+    }
+
     func testMagnetURLAndDisplayName() {
         let magnet = "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=ubuntu.iso"
         XCTAssertTrue(URLHelpers.isDownloadableURL(magnet))
@@ -68,11 +111,13 @@ final class UtilityTests: XCTestCase {
         XCTAssertEqual(aria?.percent, 25)
         XCTAssertEqual(aria?.totalBytes, 6 * 1024 * 1024)
         XCTAssertEqual(aria?.downloadedBytes, Int64(1.5 * 1024 * 1024))
+        XCTAssertEqual(aria?.speedBytesPerSecond, 2 * 1024 * 1024)
 
         let ytdlp = ExternalOutputParser.parseProgress("[download]  42.5% of   10.00MiB at  1.00MiB/s ETA 00:05")
         XCTAssertEqual(ytdlp?.percent, 42.5)
         XCTAssertEqual(ytdlp?.totalBytes, 10 * 1024 * 1024)
         XCTAssertEqual(ytdlp?.downloadedBytes, Int64(Double(10 * 1024 * 1024) * 0.425))
+        XCTAssertEqual(ytdlp?.speedBytesPerSecond, 1024 * 1024)
 
         XCTAssertEqual(ExternalOutputParser.parseFinalPath("Download complete: /tmp/file.iso"), "/tmp/file.iso")
         XCTAssertEqual(ExternalOutputParser.parseFinalPath("[download] Destination: /tmp/video.mp4"), "/tmp/video.mp4")

@@ -1,32 +1,114 @@
 const statusNode = document.getElementById("status");
+const statsNode = document.getElementById("stats");
+const apiPortNode = document.getElementById("api-port");
 const interceptNode = document.getElementById("intercept");
+const extensionsNode = document.getElementById("extensions");
+const minSizeNode = document.getElementById("min-size");
+const mediaNode = document.getElementById("media");
 const sendPageButton = document.getElementById("send-page");
+const pauseAllButton = document.getElementById("pause-all");
+const resumeAllButton = document.getElementById("resume-all");
+
+const DEFAULT_SETTINGS = {
+  apiPort: 46123,
+  interceptDownloads: false,
+  interceptExtensions: "zip,rar,7z,tar,gz,xz,bz2,iso,dmg,pkg,exe,msi,mp3,flac,wav,mp4,mkv,avi,mov,webm,pdf,epub,doc,docx,xls,xlsx,ppt,pptx",
+  minSizeMB: 0,
+  interceptMedia: true
+};
+
+function apiPort() {
+  return Math.min(65535, Math.max(1024, Number(apiPortNode.value) || 46123));
+}
 
 async function ping() {
   try {
-    const response = await fetch("http://127.0.0.1:46123/ping");
+    const response = await fetch(`http://127.0.0.1:${apiPort()}/ping`);
     if (!response.ok) throw new Error();
     statusNode.textContent = "SwiftLoad запущен";
     statusNode.className = "ok";
+    loadStats();
   } catch (_) {
     statusNode.textContent = "SwiftLoad не отвечает";
     statusNode.className = "bad";
   }
 }
 
-async function loadSettings() {
-  const settings = await chrome.storage.local.get({ interceptDownloads: false });
-  interceptNode.checked = settings.interceptDownloads;
+function formatBytes(bytes) {
+  const units = ["Б", "КБ", "МБ", "ГБ", "ТБ"];
+  let value = Number(bytes) || 0;
+  let index = 0;
+  while (value >= 1024 && index < units.length - 1) {
+    value /= 1024;
+    index += 1;
+  }
+  return `${value.toFixed(value >= 100 || index === 0 ? 0 : 1)} ${units[index]}`;
 }
 
-interceptNode.addEventListener("change", async () => {
-  await chrome.storage.local.set({ interceptDownloads: interceptNode.checked });
+async function loadStats() {
+  try {
+    const response = await fetch(`http://127.0.0.1:${apiPort()}/stats`);
+    if (!response.ok) throw new Error();
+    const stats = await response.json();
+    statsNode.textContent = `Скачано: ${formatBytes(stats.totalBytesDownloaded)} · активных: ${stats.activeDownloads} · ошибок: ${stats.failedDownloads}`;
+  } catch (_) {
+    statsNode.textContent = "";
+  }
+}
+
+async function loadSettings() {
+  const settings = await chrome.storage.local.get(DEFAULT_SETTINGS);
+  apiPortNode.value = settings.apiPort;
+  interceptNode.checked = settings.interceptDownloads;
+  extensionsNode.value = settings.interceptExtensions;
+  minSizeNode.value = settings.minSizeMB;
+  mediaNode.checked = settings.interceptMedia;
+}
+
+async function saveSettings() {
+  await chrome.storage.local.set({
+    apiPort: apiPort(),
+    interceptDownloads: interceptNode.checked,
+    interceptExtensions: extensionsNode.value,
+    minSizeMB: Math.max(0, Number(minSizeNode.value) || 0),
+    interceptMedia: mediaNode.checked
+  });
+}
+
+for (const node of [interceptNode, mediaNode]) {
+  node.addEventListener("change", saveSettings);
+}
+for (const node of [extensionsNode, minSizeNode]) {
+  node.addEventListener("input", saveSettings);
+}
+apiPortNode.addEventListener("input", async () => {
+  await saveSettings();
+  ping();
 });
+
+async function performMassAction(action, statuses, label) {
+  try {
+    const response = await fetch(`http://127.0.0.1:${apiPort()}/downloads`);
+    if (!response.ok) throw new Error();
+    const downloads = await response.json();
+    const targets = downloads.filter((item) => statuses.includes(item.status));
+    await Promise.all(targets.map((item) => fetch(`http://127.0.0.1:${apiPort()}/downloads/${item.id}/${action}`, { method: "POST" })));
+    statusNode.textContent = `${label}: ${targets.length}`;
+    statusNode.className = "ok";
+    setTimeout(ping, 700);
+  } catch (_) {
+    statusNode.textContent = "SwiftLoad не отвечает";
+    statusNode.className = "bad";
+  }
+}
+
+pauseAllButton.addEventListener("click", () => performMassAction("pause", ["downloading", "merging", "verifying"], "Поставлено на паузу"));
+resumeAllButton.addEventListener("click", () => performMassAction("resume", ["waiting", "scheduled", "paused", "failed"], "Запущено"));
 
 sendPageButton.addEventListener("click", async () => {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!tab?.url) return;
-  await fetch("http://127.0.0.1:46123/downloads", {
+  await fetch(`http://127.0.0.1:${apiPort()}/downloads`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ url: tab.url, referrer: tab.url })

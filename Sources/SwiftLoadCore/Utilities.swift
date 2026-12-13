@@ -97,6 +97,22 @@ public enum URLHelpers {
         return candidate
     }
 
+    public static func recursiveFileSize(at url: URL) -> Int64 {
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) else { return 0 }
+        if !isDirectory.boolValue {
+            return Int64((try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.int64Value ?? 0)
+        }
+        guard let enumerator = FileManager.default.enumerator(at: url, includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey], options: [.skipsHiddenFiles]) else { return 0 }
+        var total: Int64 = 0
+        for case let fileURL as URL in enumerator {
+            guard let values = try? fileURL.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
+                  values.isRegularFile == true else { continue }
+            total += Int64(values.fileSize ?? 0)
+        }
+        return total
+    }
+
     public static func sha256(fileAt url: URL) throws -> String {
         let handle = try FileHandle(forReadingFrom: url)
         defer { try? handle.close() }
@@ -111,6 +127,70 @@ public enum URLHelpers {
 
     public static func ensureDirectory(_ url: URL) throws {
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+    }
+}
+
+public enum BatchURLExpander {
+    public static let maximumExpandedURLs = 5000
+
+    public static func expand(_ input: String, maximum: Int = maximumExpandedURLs) -> [String] {
+        var results = [input.trimmingCharacters(in: .whitespacesAndNewlines)]
+        var position = 0
+        while position < results.count {
+            let current = results[position]
+            guard let expansion = expandFirstRange(in: current) else {
+                position += 1
+                continue
+            }
+            results.remove(at: position)
+            for value in expansion.reversed() {
+                results.insert(value, at: position)
+            }
+            if results.count > maximum {
+                return Array(results.prefix(maximum))
+            }
+        }
+        return Array(results.prefix(maximum))
+    }
+
+    public static func containsRangePattern(_ input: String) -> Bool {
+        expandFirstRange(in: input) != nil
+    }
+
+    private static func expandFirstRange(in input: String) -> [String]? {
+        guard let regex = try? NSRegularExpression(pattern: #"\[(-?\d+)-(-?\d+)(?::(\d+))?\]"#) else { return nil }
+        let range = NSRange(input.startIndex..<input.endIndex, in: input)
+        guard let match = regex.firstMatch(in: input, range: range),
+              let tokenRange = Range(match.range(at: 0), in: input),
+              let startRange = Range(match.range(at: 1), in: input),
+              let endRange = Range(match.range(at: 2), in: input),
+              let start = Int(input[startRange]),
+              let end = Int(input[endRange]) else { return nil }
+        let actualStep: Int
+        if match.range(at: 3).location != NSNotFound,
+           let stepRange = Range(match.range(at: 3), in: input),
+           let parsed = Int(input[stepRange]), parsed > 0 {
+            actualStep = parsed
+        } else {
+            actualStep = 1
+        }
+
+        let width = max(String(input[startRange]).count, String(input[endRange]).count)
+        let direction = start <= end ? 1 : -1
+        var values: [String] = []
+        var number = start
+        while direction > 0 ? number <= end : number >= end {
+            let formatted: String
+            if width > 1 && number >= 0 {
+                formatted = String(format: "%0\(width)d", number)
+            } else {
+                formatted = String(number)
+            }
+            values.append(input.replacingCharacters(in: tokenRange, with: formatted))
+            if values.count >= maximumExpandedURLs { break }
+            number += direction * actualStep
+        }
+        return values
     }
 }
 

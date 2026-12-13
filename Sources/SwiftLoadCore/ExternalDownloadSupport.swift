@@ -49,7 +49,7 @@ public enum VideoPageDetector {
 }
 
 public enum ExternalDownloadLauncher {
-    public static func launch(kind: ExternalDownloadKind, url: URL, destination: URL, fileName: String? = nil, proxy: ProxySettings? = nil, videoFormat: VideoDownloadFormat = .best, torrentSeedMinutes: Int = 0) throws -> (process: Process, output: Pipe) {
+    public static func launch(kind: ExternalDownloadKind, url: URL, destination: URL, fileName: String? = nil, proxy: ProxySettings? = nil, videoFormat: VideoDownloadFormat = .best, torrentSeedMinutes: Int = 0, torrentSequentialDownload: Bool = false, videoWriteSubtitles: Bool = false, videoWriteThumbnail: Bool = false, torrentSelectedFileIndices: [Int]? = nil) throws -> (process: Process, output: Pipe) {
         try URLHelpers.ensureDirectory(destination)
         let process = Process()
         let pipe = Pipe()
@@ -72,18 +72,36 @@ public enum ExternalDownloadLauncher {
                 "--enable-peer-exchange=true",
                 torrentSource
             ]
+            var torrentOptions: [String] = []
+            if torrentSequentialDownload {
+                torrentOptions.append("--stream-piece-selector=inorder")
+            }
+            if let torrentSelectedFileIndices, !torrentSelectedFileIndices.isEmpty {
+                let selection = torrentSelectedFileIndices.map { String($0 + 1) }.joined(separator: ",")
+                torrentOptions.append("--select-file=\(selection)")
+            }
+            if !torrentOptions.isEmpty {
+                process.arguments?.insert(contentsOf: torrentOptions, at: max(0, (process.arguments?.count ?? 1) - 1))
+            }
         case .video:
             guard let binary = ExternalToolLocator.locate("yt-dlp") else {
                 throw ExternalToolError.missingTool(name: "yt-dlp", installHint: "brew install yt-dlp")
             }
             process.executableURL = URL(fileURLWithPath: binary)
-            process.arguments = [
+            var arguments = [
                 "--newline",
                 "--no-playlist",
                 "-f", videoFormat.ytDlpFormat,
-                "-o", destination.appendingPathComponent("%(title)s.%(ext)s").path,
-                url.absoluteString
+                "-o", destination.appendingPathComponent("%(title)s.%(ext)s").path
             ]
+            if videoWriteSubtitles {
+                arguments.append(contentsOf: ["--write-subs", "--write-auto-subs", "--sub-langs", "all,-live_chat"])
+            }
+            if videoWriteThumbnail {
+                arguments.append("--write-thumbnail")
+            }
+            arguments.append(url.absoluteString)
+            process.arguments = arguments
         case .ftp:
             guard let binary = ExternalToolLocator.locate("curl") else {
                 throw ExternalToolError.missingTool(name: "curl", installHint: "curl входит в macOS")
@@ -144,11 +162,13 @@ public struct ExternalProgress: Equatable, Sendable {
     public var percent: Double
     public var totalBytes: Int64?
     public var downloadedBytes: Int64?
+    public var speedBytesPerSecond: Double?
 
-    public init(percent: Double, totalBytes: Int64?, downloadedBytes: Int64?) {
+    public init(percent: Double, totalBytes: Int64?, downloadedBytes: Int64?, speedBytesPerSecond: Double? = nil) {
         self.percent = percent
         self.totalBytes = totalBytes
         self.downloadedBytes = downloadedBytes
+        self.speedBytesPerSecond = speedBytesPerSecond
     }
 }
 
@@ -157,14 +177,14 @@ public enum ExternalOutputParser {
         if let groups = match(pattern: #"([0-9]+(?:\.[0-9]+)?)(B|KiB|MiB|GiB)\/([0-9]+(?:\.[0-9]+)?)(B|KiB|MiB|GiB)\((\d+)%\)"#, in: line), groups.count >= 6 {
             let downloaded = byteCount(value: groups[1], unit: groups[2])
             let total = byteCount(value: groups[3], unit: groups[4])
-            return ExternalProgress(percent: Double(groups[5]) ?? 0, totalBytes: total, downloadedBytes: downloaded)
+            return ExternalProgress(percent: Double(groups[5]) ?? 0, totalBytes: total, downloadedBytes: downloaded, speedBytesPerSecond: parseSpeed(line))
         }
 
         if let groups = match(pattern: #"\[download\]\s+([0-9]+(?:\.[0-9]+)?)%\s+of\s+~?\s*([0-9]+(?:\.[0-9]+)?)(B|KiB|MiB|GiB)"#, in: line), groups.count >= 4 {
             let percent = Double(groups[1]) ?? 0
             let total = byteCount(value: groups[2], unit: groups[3])
             let downloaded = total.map { Int64(Double($0) * percent / 100.0) }
-            return ExternalProgress(percent: percent, totalBytes: total, downloadedBytes: downloaded)
+            return ExternalProgress(percent: percent, totalBytes: total, downloadedBytes: downloaded, speedBytesPerSecond: parseSpeed(line))
         }
 
         return nil
@@ -194,6 +214,18 @@ public enum ExternalOutputParser {
             groups.append(String(line[swiftRange]))
         }
         return groups
+    }
+
+    private static func parseSpeed(_ line: String) -> Double? {
+        if let groups = match(pattern: #"DL:([0-9]+(?:\.[0-9]+)?)(B|KiB|MiB|GiB)"#, in: line), groups.count >= 3,
+           let bytes = byteCount(value: groups[1], unit: groups[2]) {
+            return Double(bytes)
+        }
+        if let groups = match(pattern: #"\sat\s+([0-9]+(?:\.[0-9]+)?)(B|KiB|MiB|GiB)/s"#, in: line), groups.count >= 3,
+           let bytes = byteCount(value: groups[1], unit: groups[2]) {
+            return Double(bytes)
+        }
+        return nil
     }
 
     private static func byteCount(value: String, unit: String) -> Int64? {

@@ -8,14 +8,16 @@ public struct RemoteDownloadOptions: Sendable {
     public var category: String?
     public var parts: Int?
     public var checksumSHA256: String?
+    public var speedLimitBytesPerSecond: Int64?
 
-    public init(url: String, referrer: String? = nil, fileName: String? = nil, category: String? = nil, parts: Int? = nil, checksumSHA256: String? = nil) {
+    public init(url: String, referrer: String? = nil, fileName: String? = nil, category: String? = nil, parts: Int? = nil, checksumSHA256: String? = nil, speedLimitBytesPerSecond: Int64? = nil) {
         self.url = url
         self.referrer = referrer
         self.fileName = fileName
         self.category = category
         self.parts = parts
         self.checksumSHA256 = checksumSHA256
+        self.speedLimitBytesPerSecond = speedLimitBytesPerSecond
     }
 }
 
@@ -23,22 +25,26 @@ public final class RemoteControlServer: @unchecked Sendable {
     public typealias AddDownloadHandler = @Sendable (RemoteDownloadOptions) async throws -> UUID
     public typealias ListDownloadsHandler = @Sendable () async throws -> String
     public typealias DownloadActionHandler = @Sendable (UUID, String) async throws -> Void
+    public typealias StatisticsHandler = @Sendable () async throws -> String
 
     private let queue = DispatchQueue(label: "SwiftLoad.RemoteControl")
     private var listener: NWListener?
     private let addDownload: AddDownloadHandler
     private let listDownloads: ListDownloadsHandler?
     private let performAction: DownloadActionHandler?
+    private let getStatistics: StatisticsHandler?
     private(set) public var port: Int?
 
     public init(
         addDownload: @escaping AddDownloadHandler,
         listDownloads: ListDownloadsHandler? = nil,
-        performAction: DownloadActionHandler? = nil
+        performAction: DownloadActionHandler? = nil,
+        getStatistics: StatisticsHandler? = nil
     ) {
         self.addDownload = addDownload
         self.listDownloads = listDownloads
         self.performAction = performAction
+        self.getStatistics = getStatistics
     }
 
     public func start(port: UInt16) throws {
@@ -124,6 +130,15 @@ public final class RemoteControlServer: @unchecked Sendable {
             return
         }
 
+        if request.method == "GET", request.path == "/stats", let getStatistics {
+            do {
+                send(connection: connection, status: 200, body: try await getStatistics())
+            } catch {
+                send(connection: connection, status: 500, body: "{\"error\":\"\(escapeJSON(error.localizedDescription))\"}")
+            }
+            return
+        }
+
         if request.method == "GET", request.path == "/downloads", let listDownloads {
             do {
                 send(connection: connection, status: 200, body: try await listDownloads())
@@ -167,7 +182,8 @@ public final class RemoteControlServer: @unchecked Sendable {
                 fileName: object["fileName"] as? String,
                 category: object["category"] as? String,
                 parts: object["parts"] as? Int,
-                checksumSHA256: object["checksumSHA256"] as? String
+                checksumSHA256: object["checksumSHA256"] as? String,
+                speedLimitBytesPerSecond: (object["speedLimitBytesPerSecond"] as? NSNumber)?.int64Value ?? (object["speedLimitBytesPerSecond"] as? Int64)
             )
             let id = try await addDownload(options)
             send(connection: connection, status: 200, body: "{\"ok\":true,\"id\":\"\(id.uuidString)\"}")

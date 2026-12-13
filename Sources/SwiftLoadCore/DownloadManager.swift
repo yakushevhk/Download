@@ -17,10 +17,14 @@ public final class DownloadManager: ObservableObject {
         }
     }
     @Published public private(set) var clipboardCandidate: URL?
+    @Published public private(set) var statistics: DownloadStatistics
+    @Published public private(set) var speedHistory: [SpeedSample] = []
+    @Published public private(set) var speedHistories: [UUID: [SpeedSample]] = [:]
 
     public let store: DownloadStore
     private let limiter: BandwidthLimiter
     private var activeDownloaders: [UUID: [SegmentDownloader]] = [:]
+    private var activeDownloadLimiters: [UUID: BandwidthLimiter] = [:]
     private var externalProcesses: [UUID: Process] = [:]
     private var externalOutputBuffers: [UUID: String] = [:]
     private var externalOutputLogs: [UUID: String] = [:]
@@ -28,6 +32,7 @@ public final class DownloadManager: ObservableObject {
     private var runTokens: [UUID: UUID] = [:]
     private var startingDownloads: Set<UUID> = []
     private var speedSamples: [UUID: [(date: Date, bytes: Int64)]] = [:]
+    private var rateWindows: [UUID: (startedAt: Date, startingBytes: Int64)] = [:]
     private var retryCounts: [UUID: Int] = [:]
     private var retryTasks: [UUID: Task<Void, Never>] = [:]
     private var runtimeTimer: Timer?
@@ -42,6 +47,7 @@ public final class DownloadManager: ObservableObject {
         let state = store.load()
         self.settings = state.settings
         self.limiter = BandwidthLimiter(limitBytesPerSecond: state.settings.globalSpeedLimitBytesPerSecond)
+        self.statistics = state.statistics
         self.downloads = []
         self.downloads = normalizeAfterLaunch(state.downloads)
         applyAppearancePreference()
@@ -96,7 +102,8 @@ public final class DownloadManager: ObservableObject {
                     parts: options.parts,
                     startImmediately: true,
                     referrer: referrer,
-                    checksumSHA256: options.checksumSHA256
+                    checksumSHA256: options.checksumSHA256,
+                    speedLimitBytesPerSecond: options.speedLimitBytesPerSecond
                 )
             },
             listDownloads: { [weak self] in
@@ -114,6 +121,21 @@ public final class DownloadManager: ObservableObject {
                 case "restart": await self.restartDownload(id: id)
                 default: throw DownloadManagerError.invalidResponse
                 }
+            },
+            getStatistics: { [weak self] in
+                guard let self else { throw DownloadManagerError.cancelled }
+                let stats = await self.statistics
+                let speed = await self.totalSpeedBytesPerSecond
+                let active = await self.downloads.filter { $0.status.isActive }.count
+                let object: [String: Any] = [
+                    "totalBytesDownloaded": stats.totalBytesDownloaded,
+                    "completedDownloads": stats.completedDownloads,
+                    "failedDownloads": stats.failedDownloads,
+                    "currentSpeedBytesPerSecond": speed,
+                    "activeDownloads": active
+                ]
+                let data = try JSONSerialization.data(withJSONObject: object)
+                return String(data: data, encoding: .utf8) ?? "{}"
             }
         )
         try? server.start(port: UInt16(clamping: settings.remoteControlPort))
@@ -140,6 +162,31 @@ public final class DownloadManager: ObservableObject {
         checkClipboard()
         processQueue()
         updateSleepPrevention()
+        recordSpeedSample()
+    }
+
+    public var totalSpeedBytesPerSecond: Double {
+        downloads.filter { $0.status == .downloading }.reduce(0) { $0 + $1.speedBytesPerSecond }
+    }
+
+    private func appendSpeedSample(_ bytesPerSecond: Double, for id: UUID, at date: Date = Date()) {
+        var samples = speedHistories[id] ?? []
+        let sample = SpeedSample(date: date, bytesPerSecond: bytesPerSecond)
+        if let last = samples.last, date.timeIntervalSince(last.date) < 1 {
+            samples[samples.count - 1] = SpeedSample(date: last.date, bytesPerSecond: bytesPerSecond)
+        } else {
+            samples.append(sample)
+        }
+        speedHistories[id] = samples.filter { date.timeIntervalSince($0.date) <= 180 }
+    }
+
+    private func recordSpeedSample() {
+        let now = Date()
+        speedHistory.append(SpeedSample(date: now, bytesPerSecond: totalSpeedBytesPerSecond))
+        speedHistory = speedHistory.filter { now.timeIntervalSince($0.date) <= 180 }
+        for (id, samples) in speedHistories {
+            speedHistories[id] = samples.filter { now.timeIntervalSince($0.date) <= 180 }
+        }
     }
 
     // MARK: - Adding and metadata
@@ -155,6 +202,7 @@ public final class DownloadManager: ObservableObject {
         referrer: URL? = nil,
         headers: [String: String] = [:],
         checksumSHA256: String? = nil,
+        speedLimitBytesPerSecond: Int64? = nil,
         probeMetadata: Bool = true
     ) async throws -> UUID {
         let trimmed = urlString.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -176,7 +224,8 @@ public final class DownloadManager: ObservableObject {
             customHeaders: headers,
             checksumSHA256: checksumSHA256?.lowercased(),
             referrer: referrer,
-            usesCustomFileName: requestedFileName?.isEmpty == false
+            usesCustomFileName: requestedFileName?.isEmpty == false,
+            speedLimitBytesPerSecond: speedLimitBytesPerSecond
         )
         if !startImmediately {
             item.status = .paused
@@ -199,7 +248,7 @@ public final class DownloadManager: ObservableObject {
     }
 
     @discardableResult
-    public func addTorrentFile(at sourceURL: URL, category: String = "Прочее", priority: DownloadPriority = .normal, startImmediately: Bool = true) async throws -> UUID {
+    public func addTorrentFile(at sourceURL: URL, category: String = "Прочее", priority: DownloadPriority = .normal, selectedFileIndices: [Int]? = nil, startImmediately: Bool = true) async throws -> UUID {
         guard sourceURL.isFileURL,
               sourceURL.pathExtension.lowercased() == "torrent",
               FileManager.default.fileExists(atPath: sourceURL.path) else {
@@ -217,13 +266,17 @@ public final class DownloadManager: ObservableObject {
 
         let destination = destinationDirectory(for: category)
         try URLHelpers.ensureDirectory(destination)
+        let sortedSelection = selectedFileIndices?.sorted()
+        let torrentPayloadBytes = try? TorrentMetadataParser.parse(fileAt: storedURL).size(forFileIndices: sortedSelection)
         var item = DownloadItem(
             id: id,
             url: storedURL,
             fileName: URLHelpers.sanitizedFileName(sourceURL.deletingPathExtension().lastPathComponent),
             destinationDirectory: destination,
             category: category,
-            priority: priority
+            priority: priority,
+            totalBytes: torrentPayloadBytes,
+            torrentSelectedFileIndices: sortedSelection
         )
         if !startImmediately {
             item.status = .paused
@@ -358,7 +411,10 @@ public final class DownloadManager: ObservableObject {
         let token = UUID()
         runTokens[id] = token
         speedSamples[id] = []
+        rateWindows[id] = (startedAt: Date(), startingBytes: item.downloadedBytes)
 
+        let effectiveLimiter = BandwidthLimiter(limitBytesPerSecond: item.speedLimitBytesPerSecond ?? 0, parent: limiter)
+        activeDownloadLimiters[id] = effectiveLimiter
         var downloaders: [SegmentDownloader] = []
         for segment in item.segments where !segment.isComplete {
             var requestHeaders = item.customHeaders
@@ -369,7 +425,7 @@ public final class DownloadManager: ObservableObject {
                 segment: segment,
                 url: item.url,
                 headers: requestHeaders,
-                limiter: limiter,
+                limiter: effectiveLimiter,
                 proxy: settings.proxy,
                 progressHandler: { [weak self] delta in
                     Task { @MainActor in
@@ -408,6 +464,8 @@ public final class DownloadManager: ObservableObject {
         downloads[index].etaSeconds = nil
         downloads[index].updatedAt = Date()
         speedSamples.removeValue(forKey: id)
+        rateWindows.removeValue(forKey: id)
+        activeDownloadLimiters.removeValue(forKey: id)
         saveNow()
         updateSleepPrevention()
         processQueue()
@@ -426,6 +484,8 @@ public final class DownloadManager: ObservableObject {
         downloads[index].etaSeconds = nil
         downloads[index].updatedAt = Date()
         speedSamples.removeValue(forKey: id)
+        rateWindows.removeValue(forKey: id)
+        activeDownloadLimiters.removeValue(forKey: id)
         saveNow()
         updateSleepPrevention()
         processQueue()
@@ -444,6 +504,8 @@ public final class DownloadManager: ObservableObject {
             }
             downloads.remove(at: index)
             speedSamples.removeValue(forKey: id)
+            rateWindows.removeValue(forKey: id)
+            activeDownloadLimiters.removeValue(forKey: id)
             saveNow()
             updateSleepPrevention()
         }
@@ -501,6 +563,28 @@ public final class DownloadManager: ObservableObject {
         persistSoon()
     }
 
+    public func setSpeedLimit(bytesPerSecond: Int64?, for id: UUID) {
+        guard let index = downloads.firstIndex(where: { $0.id == id }) else { return }
+        if let bytesPerSecond, bytesPerSecond > 0 {
+            downloads[index].speedLimitBytesPerSecond = bytesPerSecond
+        } else {
+            downloads[index].speedLimitBytesPerSecond = nil
+        }
+        downloads[index].updatedAt = Date()
+        activeDownloadLimiters[id]?.setLimit(downloads[index].speedLimitBytesPerSecond ?? 0)
+        persistSoon()
+    }
+
+    public func clearFinished(statuses: Set<DownloadStatus>) {
+        let ids = downloads.filter { statuses.contains($0.status) }.map(\.id)
+        ids.forEach { removeDownload(id: $0) }
+    }
+
+    public func resetStatistics() {
+        statistics = DownloadStatistics()
+        saveNow()
+    }
+
     private func externalKind(for url: URL) -> ExternalDownloadKind? {
         if url.scheme?.lowercased() == "magnet" { return .magnet }
         if url.isFileURL, url.pathExtension.lowercased() == "torrent" { return .magnet }
@@ -527,7 +611,7 @@ public final class DownloadManager: ObservableObject {
         externalFinalPaths.removeValue(forKey: id)
 
         do {
-            let (process, pipe) = try ExternalDownloadLauncher.launch(kind: kind, url: item.url, destination: item.destinationDirectory, fileName: item.fileName, proxy: settings.proxy, videoFormat: settings.videoFormat, torrentSeedMinutes: settings.torrentSeedMinutes)
+            let (process, pipe) = try ExternalDownloadLauncher.launch(kind: kind, url: item.url, destination: item.destinationDirectory, fileName: item.fileName, proxy: settings.proxy, videoFormat: settings.videoFormat, torrentSeedMinutes: settings.torrentSeedMinutes, torrentSequentialDownload: settings.torrentSequentialDownload, videoWriteSubtitles: settings.videoWriteSubtitles, videoWriteThumbnail: settings.videoWriteThumbnail, torrentSelectedFileIndices: item.torrentSelectedFileIndices)
             externalProcesses[id] = process
             pipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
                 let data = handle.availableData
@@ -572,7 +656,8 @@ public final class DownloadManager: ObservableObject {
         for rawLine in lines {
             let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
             if let progress = ExternalOutputParser.parseProgress(line) {
-                if let total = progress.totalBytes {
+                if let total = progress.totalBytes,
+                   !(downloads[index].url.pathExtension.lowercased() == "torrent" && downloads[index].totalBytes != nil) {
                     downloads[index].totalBytes = total
                 }
                 if let downloaded = progress.downloadedBytes {
@@ -581,6 +666,13 @@ public final class DownloadManager: ObservableObject {
                     downloads[index].downloadedBytes = Int64(Double(total) * progress.percent / 100.0)
                 }
                 downloads[index].progressExternally(percent: progress.percent)
+                if let speed = progress.speedBytesPerSecond {
+                    downloads[index].speedBytesPerSecond = speed
+                    appendSpeedSample(speed, for: downloadID)
+                    if let total = downloads[index].totalBytes, speed > 0 {
+                        downloads[index].etaSeconds = Double(max(0, total - downloads[index].downloadedBytes)) / speed
+                    }
+                }
                 downloads[index].updatedAt = Date()
             }
             if let path = ExternalOutputParser.parseFinalPath(line) {
@@ -588,6 +680,22 @@ public final class DownloadManager: ObservableObject {
             }
         }
         persistSoon()
+    }
+
+    private func removeUnselectedTorrentFiles(for item: DownloadItem) {
+        guard item.url.pathExtension.lowercased() == "torrent",
+              let selectedIndices = item.torrentSelectedFileIndices,
+              let finalPath = item.finalPath,
+              let metadata = try? TorrentMetadataParser.parse(fileAt: item.url) else { return }
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: finalPath.path, isDirectory: &isDirectory), isDirectory.boolValue else { return }
+        let rootPath = finalPath.standardizedFileURL.path
+        for (index, file) in metadata.files.enumerated() where !selectedIndices.contains(index) {
+            let candidate = finalPath.appendingPathComponent(file.path).standardizedFileURL
+            let candidatePath = candidate.path
+            guard candidatePath == rootPath || candidatePath.hasPrefix(rootPath + "/") else { continue }
+            try? FileManager.default.removeItem(at: candidate)
+        }
     }
 
     private func handleExternalTermination(downloadID: UUID, token: UUID, exitCode: Int32) {
@@ -608,14 +716,19 @@ public final class DownloadManager: ObservableObject {
                     downloads[index].finalPath = expectedPath
                 }
             }
-            if let finalPath = downloads[index].finalPath,
-               let size = (try? FileManager.default.attributesOfItem(atPath: finalPath.path)[.size] as? NSNumber)?.int64Value {
-                downloads[index].totalBytes = size
-                downloads[index].downloadedBytes = size
+            removeUnselectedTorrentFiles(for: downloads[index])
+            if let finalPath = downloads[index].finalPath {
+                let size = URLHelpers.recursiveFileSize(at: finalPath)
+                if size > 0 {
+                    downloads[index].totalBytes = size
+                    downloads[index].downloadedBytes = size
+                }
             } else if downloads[index].totalBytes == nil {
                 downloads[index].totalBytes = downloads[index].downloadedBytes
             }
             downloads[index].progressExternally(percent: 100)
+            recordTerminalStatistics(for: downloads[index])
+            performCompletionAction(for: downloads[index])
         } else {
             downloads[index].status = .failed
             let outputTail = (externalOutputLogs[downloadID] ?? "")
@@ -625,6 +738,7 @@ public final class DownloadManager: ObservableObject {
                 .suffix(3)
                 .joined(separator: " ")
             downloads[index].errorMessage = outputTail.isEmpty ? "Внешний загрузчик завершился с кодом \(exitCode)" : outputTail
+            recordTerminalStatistics(for: downloads[index])
         }
         downloads[index].speedBytesPerSecond = 0
         downloads[index].etaSeconds = nil
@@ -743,14 +857,20 @@ public final class DownloadManager: ObservableObject {
         samples.append((date: now, bytes: delta))
         samples = samples.filter { now.timeIntervalSince($0.date) <= 5 }
         speedSamples[downloadID] = samples
-        let totalDelta = samples.reduce(Int64(0)) { $0 + $1.bytes }
-        if let first = samples.first {
-            let elapsed = max(0.1, now.timeIntervalSince(first.date))
-            var speed = Double(totalDelta) / elapsed
+        if rateWindows[downloadID] == nil {
+            rateWindows[downloadID] = (startedAt: now, startingBytes: downloads[itemIndex].downloadedBytes - delta)
+        }
+        if let window = rateWindows[downloadID] {
+            let elapsed = max(0.1, now.timeIntervalSince(window.startedAt))
+            var speed = Double(max(0, downloads[itemIndex].downloadedBytes - window.startingBytes)) / elapsed
             if settings.globalSpeedLimitBytesPerSecond > 0 {
                 speed = min(speed, Double(settings.globalSpeedLimitBytesPerSecond))
             }
+            if let perDownloadLimit = downloads[itemIndex].speedLimitBytesPerSecond, perDownloadLimit > 0 {
+                speed = min(speed, Double(perDownloadLimit))
+            }
             downloads[itemIndex].speedBytesPerSecond = speed
+            appendSpeedSample(speed, for: downloadID, at: now)
             if let total = downloads[itemIndex].totalBytes, speed > 0 {
                 let remaining = max(0, total - downloads[itemIndex].downloadedBytes)
                 downloads[itemIndex].etaSeconds = Double(remaining) / speed
@@ -787,6 +907,8 @@ public final class DownloadManager: ObservableObject {
             downloads[itemIndex].etaSeconds = nil
             downloads[itemIndex].updatedAt = Date()
             speedSamples.removeValue(forKey: downloadID)
+            rateWindows.removeValue(forKey: downloadID)
+            activeDownloadLimiters.removeValue(forKey: downloadID)
 
             let nsError = error as NSError
             let serverIgnoredRanges = nsError.domain == "SwiftLoad.HTTP" && nsError.code == 200
@@ -815,6 +937,7 @@ public final class DownloadManager: ObservableObject {
                 retryCounts.removeValue(forKey: downloadID)
                 downloads[itemIndex].status = .failed
                 downloads[itemIndex].errorMessage = error.localizedDescription
+                recordTerminalStatistics(for: downloads[itemIndex])
                 saveNow()
                 updateSleepPrevention()
                 processQueue()
@@ -870,11 +993,14 @@ public final class DownloadManager: ObservableObject {
             downloads[completedIndex].errorMessage = nil
             downloads[completedIndex].downloadedBytes = downloads[completedIndex].totalBytes ?? downloads[completedIndex].downloadedBytes
             downloads[completedIndex].progressIfNeededAfterCompletion()
+            recordTerminalStatistics(for: downloads[completedIndex])
+            performCompletionAction(for: downloads[completedIndex])
         } catch {
             guard let failedIndex = downloads.firstIndex(where: { $0.id == id }) else { return }
             downloads[failedIndex].status = .failed
             downloads[failedIndex].errorMessage = error.localizedDescription
             downloads[failedIndex].updatedAt = Date()
+            recordTerminalStatistics(for: downloads[failedIndex])
         }
 
         if settings.showNotifications,
@@ -889,6 +1015,8 @@ public final class DownloadManager: ObservableObject {
         runTokens.removeValue(forKey: id)
         activeDownloaders.removeValue(forKey: id)
         speedSamples.removeValue(forKey: id)
+        rateWindows.removeValue(forKey: id)
+        activeDownloadLimiters.removeValue(forKey: id)
         saveNow()
         updateSleepPrevention()
         processQueue()
@@ -992,11 +1120,11 @@ public final class DownloadManager: ObservableObject {
 
     public func saveNow() {
         saveWorkItem?.cancel()
-        store.save(PersistedState(downloads: downloads, settings: settings))
+        store.save(PersistedState(downloads: downloads, settings: settings, statistics: statistics))
     }
 
     public func exportState(to url: URL) throws {
-        try AtomicJSONStore.write(PersistedState(downloads: downloads, settings: settings), to: url)
+        try AtomicJSONStore.write(PersistedState(downloads: downloads, settings: settings, statistics: statistics), to: url)
     }
 
     @discardableResult
@@ -1004,6 +1132,8 @@ public final class DownloadManager: ObservableObject {
         let imported = try AtomicJSONStore.read(PersistedState.self, from: url)
         if replaceExisting {
             downloads = normalizeAfterLaunch(imported.downloads)
+            settings = imported.settings
+            statistics = imported.statistics
             persistSoon()
             return downloads.count
         }
@@ -1028,6 +1158,30 @@ public final class DownloadManager: ObservableObject {
                 downloads[index].etaSeconds = nil
             }
         }
+    }
+
+    private func recordTerminalStatistics(for item: DownloadItem) {
+        if item.status == .completed {
+            statistics.completedDownloads += 1
+            statistics.totalBytesDownloaded += max(0, item.totalBytes ?? item.downloadedBytes)
+            statistics.lastCompletedAt = Date()
+        } else if item.status == .failed {
+            statistics.failedDownloads += 1
+        }
+    }
+
+    private func performCompletionAction(for item: DownloadItem) {
+        #if canImport(AppKit)
+        guard item.status == .completed, let finalPath = item.finalPath else { return }
+        switch settings.completionAction {
+        case .none:
+            return
+        case .reveal:
+            NSWorkspace.shared.activateFileViewerSelecting([finalPath])
+        case .open:
+            NSWorkspace.shared.open(finalPath)
+        }
+        #endif
     }
 
     private func updateSleepPrevention() {
