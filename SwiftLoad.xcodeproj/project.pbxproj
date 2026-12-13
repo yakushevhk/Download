@@ -9,7 +9,9 @@
 /* Begin PBXBuildFile section */
 		01C11326D5C597B0AAFA892A /* MenuBarContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0EBFB3BED308CBA9BFDF3461 /* MenuBarContentView.swift */; };
 		07340137B4D29023580607DB /* BandwidthLimiter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 42366C7ACDD2C9F6A8624834 /* BandwidthLimiter.swift */; };
+		09B74D8705B660D121173AAF /* MediaStreamingServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE84C5F4B2DF6F0E6CF6BAD1 /* MediaStreamingServer.swift */; };
 		149E6DDA6D1B52D0CBA9B8EC /* SpeedGraphView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F9B4AF6E9126ABD656EF271 /* SpeedGraphView.swift */; };
+		1E7BE3CED23C29D2D13DDC45 /* StreamingPlayerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = ECAEF12FF20149656CAE00B0 /* StreamingPlayerView.swift */; };
 		1F92F32AD579C100D09B6791 /* TorrentFilePickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82E3FD7F09B05A300D854D49 /* TorrentFilePickerView.swift */; };
 		29DAA65C7FCF84498FD95FBD /* RemoteControlServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4740610D1D67D2DF5C080951 /* RemoteControlServer.swift */; };
 		2B60DD7CF5CF781CA266F420 /* AddDownloadView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6DE41811F1FADD2C9D6EC86C /* AddDownloadView.swift */; };
@@ -100,6 +102,7 @@
 		82E3FD7F09B05A300D854D49 /* TorrentFilePickerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TorrentFilePickerView.swift; sourceTree = "<group>"; };
 		8F9B4AF6E9126ABD656EF271 /* SpeedGraphView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeedGraphView.swift; sourceTree = "<group>"; };
 		A64995778AD025C21444F7BB /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
+		AE84C5F4B2DF6F0E6CF6BAD1 /* MediaStreamingServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaStreamingServer.swift; sourceTree = "<group>"; };
 		BBD7668ED968A14CF65AF79A /* SwiftLoadApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SwiftLoadApp.swift; sourceTree = "<group>"; };
 		BCE2AF53F0C09F2F8FE68FDD /* DownloadManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DownloadManager.swift; sourceTree = "<group>"; };
 		C7AEF640CB3A0A1A1D7794DC /* DownloadRowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DownloadRowView.swift; sourceTree = "<group>"; };
@@ -108,6 +111,7 @@
 		D1962731D182C46523708F3C /* SegmentDownloader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SegmentDownloader.swift; sourceTree = "<group>"; };
 		DB6D92F4B6FC32C881E7AACC /* SwiftLoadCoreTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SwiftLoadCoreTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		E565E767504FD3EA7F9443ED /* ProxySupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProxySupport.swift; sourceTree = "<group>"; };
+		ECAEF12FF20149656CAE00B0 /* StreamingPlayerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamingPlayerView.swift; sourceTree = "<group>"; };
 		F2134A94B9F5259BBD8B139C /* ExternalDownloadSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExternalDownloadSupport.swift; sourceTree = "<group>"; };
 		F248602C6820EB1E21BCFC74 /* DownloadManagerIntegrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DownloadManagerIntegrationTests.swift; sourceTree = "<group>"; };
 		FF915E1AC68EBEC3EDC66594 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
@@ -142,6 +146,7 @@
 				A64995778AD025C21444F7BB /* RootView.swift */,
 				60046DB65F3730833A034008 /* SettingsView.swift */,
 				8F9B4AF6E9126ABD656EF271 /* SpeedGraphView.swift */,
+				ECAEF12FF20149656CAE00B0 /* StreamingPlayerView.swift */,
 				82E3FD7F09B05A300D854D49 /* TorrentFilePickerView.swift */,
 				D03CC77FBEB7B7541DB842F4 /* WebsiteCopyView.swift */,
 			);
@@ -183,6 +188,7 @@
 				49F3C4F4DFFBBC38076BBB60 /* DownloadStore.swift */,
 				F2134A94B9F5259BBD8B139C /* ExternalDownloadSupport.swift */,
 				271E4192FF13B57FBF032D01 /* ExternalToolInstaller.swift */,
+				AE84C5F4B2DF6F0E6CF6BAD1 /* MediaStreamingServer.swift */,
 				FF915E1AC68EBEC3EDC66594 /* Models.swift */,
 				E565E767504FD3EA7F9443ED /* ProxySupport.swift */,
 				4740610D1D67D2DF5C080951 /* RemoteControlServer.swift */,
@@ -235,6 +241,7 @@
 				B3DA1D2DB7A10CAAE376F164 /* Resources */,
 				6535056E9B720C683B23A03A /* Frameworks */,
 				D044909CCDDC3A1338F11582 /* Embed Frameworks */,
+				B433336A122569B6B2B465C1 /* Copy WebTorrent bridge */,
 			);
 			buildRules = (
 			);
@@ -328,6 +335,27 @@
 		};
 /* End PBXResourcesBuildPhase section */
 
+/* Begin PBXShellScriptBuildPhase section */
+		B433336A122569B6B2B465C1 /* Copy WebTorrent bridge */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Copy WebTorrent bridge";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "set -e\nBRIDGE_SRC=\"$SRCROOT/Resources/WebTorrentBridge\"\nBRIDGE_DST=\"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/WebTorrentBridge\"\nmkdir -p \"$BRIDGE_DST\"\ncp \"$BRIDGE_SRC/helper.mjs\" \"$BRIDGE_SRC/package.json\" \"$BRIDGE_DST/\"\nif [ ! -d \"$BRIDGE_DST/node_modules/webtorrent\" ]; then\n  tar -xzf \"$BRIDGE_SRC/webtorrent-node_modules.tar.gz\" -C \"$BRIDGE_DST\"\nfi\n";
+		};
+/* End PBXShellScriptBuildPhase section */
+
 /* Begin PBXSourcesBuildPhase section */
 		276B489E770E529E84D59437 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
@@ -348,6 +376,7 @@
 				50E4524BDFAB4E5155C44BBE /* DownloadStore.swift in Sources */,
 				A600B16C072470C15F45852F /* ExternalDownloadSupport.swift in Sources */,
 				ACC7D3C00218AF15E2C526AC /* ExternalToolInstaller.swift in Sources */,
+				09B74D8705B660D121173AAF /* MediaStreamingServer.swift in Sources */,
 				C3583C2C694CF6B8842C2824 /* Models.swift in Sources */,
 				7B84FEF7923963FD42E166FF /* ProxySupport.swift in Sources */,
 				29DAA65C7FCF84498FD95FBD /* RemoteControlServer.swift in Sources */,
@@ -369,6 +398,7 @@
 				E5C780D0DE6549189C8CA504 /* RootView.swift in Sources */,
 				9A999822CA4158E1F67F4B56 /* SettingsView.swift in Sources */,
 				149E6DDA6D1B52D0CBA9B8EC /* SpeedGraphView.swift in Sources */,
+				1E7BE3CED23C29D2D13DDC45 /* StreamingPlayerView.swift in Sources */,
 				D27BF8FCEEEAAC673D396A48 /* SwiftLoadApp.swift in Sources */,
 				1F92F32AD579C100D09B6791 /* TorrentFilePickerView.swift in Sources */,
 				B614ED5DADF05A9D6C25FE07 /* WebsiteCopyView.swift in Sources */,

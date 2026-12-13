@@ -10,6 +10,7 @@ struct TorrentFilePickerView: View {
     @State private var selectedIndices = Set<Int>()
     @State private var errorMessage: String?
     @State private var isAdding = false
+    @State private var speedLimitKB = 0
 
     private var selectedBytes: Int64 {
         guard let metadata else { return 0 }
@@ -73,6 +74,14 @@ struct TorrentFilePickerView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()
+                Picker("Лимит", selection: $speedLimitKB) {
+                    Text("Без лимита").tag(0)
+                    ForEach([256, 512, 1024, 2048, 5120, 10240], id: \.self) { value in
+                        Text("\(value) КБ/с").tag(value)
+                    }
+                }
+                .pickerStyle(.menu)
+                .frame(width: 150)
                 Button("Отмена") { dismiss() }
                     .keyboardShortcut(.cancelAction)
                 Button("Добавить torrent") { add() }
@@ -114,7 +123,12 @@ struct TorrentFilePickerView: View {
         isAdding = true
         Task {
             do {
-                _ = try await manager.addTorrentFile(at: sourceURL, selectedFileIndices: Array(selectedIndices), startImmediately: true)
+                _ = try await manager.addTorrentFile(
+                    at: sourceURL,
+                    selectedFileIndices: Array(selectedIndices),
+                    speedLimitBytesPerSecond: speedLimitKB > 0 ? Int64(speedLimitKB * 1024) : nil,
+                    startImmediately: true
+                )
                 await MainActor.run { dismiss() }
             } catch {
                 await MainActor.run {

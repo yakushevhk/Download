@@ -90,6 +90,7 @@ struct DownloadRowView: View {
 struct DownloadDetailView: View {
     @EnvironmentObject private var manager: DownloadManager
     let item: DownloadItem
+    var onStream: (() -> Void)? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -97,6 +98,11 @@ struct DownloadDetailView: View {
                 Text("Детали")
                     .font(.headline)
                 Spacer()
+                if manager.canStream(item), let onStream {
+                    Button("Смотреть", action: onStream)
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                }
                 if let contentType = item.contentType {
                     Text(contentType)
                         .font(.caption)

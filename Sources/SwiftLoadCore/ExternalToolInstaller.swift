@@ -3,11 +3,13 @@ import Foundation
 public enum ExternalToolInstaller {
     public enum Tool: String, CaseIterable, Sendable {
         case aria2
+        case node
         case ytDlp = "yt-dlp"
 
         public var executable: String {
             switch self {
             case .aria2: return "aria2c"
+            case .node: return "node"
             case .ytDlp: return "yt-dlp"
             }
         }

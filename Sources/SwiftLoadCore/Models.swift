@@ -409,7 +409,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
         completionAction: CompletionAction = .none,
         sortOrder: DownloadSortOrder = .created,
         sortAscending: Bool = false,
-        torrentSequentialDownload: Bool = false,
+        torrentSequentialDownload: Bool = true,
         videoWriteSubtitles: Bool = false,
         videoWriteThumbnail: Bool = false
     ) {

@@ -1,0 +1,350 @@
+import path from 'node:path'
+import WebTorrent from 'webtorrent'
+
+const [
+  torrentId,
+  outputDirectory,
+  selectedArgument = '',
+  downloadLimitArgument = '0',
+  seedMinutesArgument = '0',
+  sequentialArgument = '1'
+] = process.argv.slice(2)
+
+if (!torrentId || !outputDirectory) {
+  console.error('usage: node helper.mjs <torrent-id> <output-directory> [selected-indexes] [download-limit] [seed-minutes] [sequential]')
+  process.exit(2)
+}
+
+const selectedIndexes = new Set(
+  selectedArgument
+    .split(',')
+    .map(value => Number(value.trim()))
+    .filter(value => Number.isInteger(value) && value >= 0)
+)
+const hasSelection = selectedArgument.trim().length > 0
+const downloadLimit = Number(downloadLimitArgument)
+const seedMinutes = Math.max(0, Number(seedMinutesArgument) || 0)
+const sequentialDownloads = sequentialArgument !== '0'
+const clientOptions = {}
+if (Number.isFinite(downloadLimit) && downloadLimit > 0) {
+  clientOptions.downloadLimit = Math.floor(downloadLimit)
+}
+
+const client = new WebTorrent(clientOptions)
+
+let stdinBuffer = ''
+process.stdin.setEncoding('utf8')
+process.stdin.on('data', chunk => {
+  stdinBuffer += chunk
+  let newlineIndex = stdinBuffer.indexOf('\n')
+  while (newlineIndex !== -1) {
+    const line = stdinBuffer.slice(0, newlineIndex).trim()
+    stdinBuffer = stdinBuffer.slice(newlineIndex + 1)
+    newlineIndex = stdinBuffer.indexOf('\n')
+    if (!line) continue
+    try {
+      const command = JSON.parse(line)
+      if (command.type === 'setDownloadLimit') {
+        const rate = Number(command.rate)
+        client.throttleDownload(Number.isFinite(rate) && rate > 0 ? rate : -1)
+      }
+    } catch {
+      // Ignore malformed control input.
+    }
+  }
+})
+
+let finished = false
+let progressTimer = null
+
+function log(payload) {
+  console.log(JSON.stringify(payload))
+}
+
+function fail(error) {
+  log({ type: 'error', message: String(error?.message || error) })
+  process.exit(2)
+}
+
+client.on('error', fail)
+
+const torrent = client.add(torrentId, { path: outputDirectory, deselect: true })
+torrent.on('error', fail)
+
+function isMediaFile(name) {
+  return /\.(mp4|m4v|mov|mkv|avi|webm|mpg|mpeg|mp3|m4a|aac|flac|wav|ogg|opus)$/i.test(name)
+}
+
+torrent.on('ready', () => {
+  const selectedFiles = torrent.files.filter((_, index) => !hasSelection || selectedIndexes.has(index))
+  const activeFiles = selectedFiles.length > 0 ? selectedFiles : torrent.files
+  const selectedTotal = activeFiles.reduce((total, file) => total + file.length, 0)
+
+  torrent.files.forEach((file, index) => {
+    if (hasSelection && !selectedIndexes.has(index)) file.deselect()
+  })
+
+  const finalPath = path.join(outputDirectory, torrent.name)
+  log({ type: 'finalPath', path: finalPath })
+
+  const playbackFile = activeFiles
+    .filter(file => isMediaFile(file.name))
+    .sort((a, b) => b.length - a.length)[0] || activeFiles[0]
+  const sequentialPlayback = sequentialDownloads && playbackFile &&
+    isMediaFile(playbackFile.name) &&
+    playbackFile.length > torrent.pieceLength * 8
+
+  activeFiles.forEach(file => {
+    if (!sequentialPlayback || file !== playbackFile) file.select()
+  })
+
+  let selectionFrom = null
+  let selectionTo = null
+  let boostFrom = null
+  let boostTo = null
+  let nextPiece = sequentialPlayback ? playbackFile._startPiece : 0
+  const minimumSequentialWindowPieces = 64
+
+  function sequentialWindowPieces() {
+    const piecesForTwoSeconds = Math.ceil(Math.max(1, torrent.downloadSpeed) * 2 / torrent.pieceLength)
+    return Math.max(minimumSequentialWindowPieces, piecesForTwoSeconds)
+  }
+
+  let playbackBoostFrom = null
+  let playbackBoostTo = null
+  let playbackNextPiece = null
+  let activeStreamingIterators = 0
+
+  function clearPlaybackBoost() {
+    if (playbackBoostFrom !== null) torrent._deselect(playbackBoostFrom, playbackBoostTo, true)
+    playbackBoostFrom = null
+    playbackBoostTo = null
+    playbackNextPiece = null
+  }
+
+  function updatePlaybackBoost() {
+    if (!sequentialPlayback || playbackNextPiece === null) return
+    const endPiece = playbackFile._endPiece
+    while (playbackNextPiece <= endPiece && torrent.bitfield.get(playbackNextPiece)) {
+      playbackNextPiece += 1
+    }
+    if (playbackNextPiece > endPiece) {
+      clearPlaybackBoost()
+      return
+    }
+    const to = Math.min(playbackNextPiece + 11, endPiece)
+    if (playbackBoostFrom !== playbackNextPiece || playbackBoostTo !== to) {
+      if (playbackBoostFrom !== null) torrent._deselect(playbackBoostFrom, playbackBoostTo, true)
+      torrent._select(playbackNextPiece, to, 30, null, true)
+      torrent.critical(playbackNextPiece, to)
+      playbackBoostFrom = playbackNextPiece
+      playbackBoostTo = to
+    }
+  }
+
+  function noteStreamingRequest(event) {
+    if (!sequentialPlayback) return
+    if (event?.iterator?.once) {
+      activeStreamingIterators += 1
+      event.iterator.once('return', () => {
+        activeStreamingIterators = Math.max(0, activeStreamingIterators - 1)
+        if (activeStreamingIterators === 0) clearPlaybackBoost()
+      })
+    }
+    const rangeHeader = event?.req?.headers?.range
+    const match = /^bytes=(\d+)-/i.exec(rangeHeader || '')
+    const startByte = match ? Number(match[1]) : 0
+    if (!Number.isFinite(startByte)) return
+    const piece = Math.floor((startByte + playbackFile.offset) / torrent.pieceLength)
+    if (piece <= nextPiece + 4) return
+    if (playbackNextPiece !== null && playbackBoostFrom !== null &&
+      piece >= playbackNextPiece && piece <= playbackBoostTo + 1) return
+    playbackNextPiece = Math.min(piece, playbackFile._endPiece)
+    updatePlaybackBoost()
+  }
+
+  playbackFile?.on?.('iterator', noteStreamingRequest)
+
+  let stuckPiece = null
+  let stuckMissing = null
+  let stuckSeconds = 0
+
+  function cancelPieceRequests(pieceIndex) {
+    for (const wire of torrent.wires) {
+      for (const request of [...wire.requests]) {
+        if (request.piece === pieceIndex) {
+          wire.cancel(request.piece, request.offset, request.length)
+        }
+      }
+    }
+  }
+
+  function cancelFarRequests() {
+    if (!sequentialPlayback) return
+    const backgroundWindow = playbackBoostFrom === null ? sequentialWindowPieces() + 1 : -1
+    const maxPiece = Math.min(nextPiece + backgroundWindow, playbackFile._endPiece)
+    for (const wire of torrent.wires) {
+      for (const request of [...wire.requests]) {
+        const inPlaybackBoost = playbackBoostFrom !== null &&
+          request.piece >= playbackBoostFrom && request.piece <= playbackBoostTo + 9
+        if (request.piece > maxPiece && !inPlaybackBoost) {
+          wire.cancel(request.piece, request.offset, request.length)
+        }
+      }
+    }
+  }
+
+  let playbackStuckPiece = null
+  let playbackStuckMissing = null
+  let playbackStuckSeconds = 0
+
+  function rescuePlaybackStuckPiece() {
+    if (playbackNextPiece === null || playbackNextPiece > playbackFile._endPiece) return
+    const piece = torrent.pieces[playbackNextPiece]
+    if (!piece || torrent.bitfield.get(playbackNextPiece)) {
+      playbackStuckPiece = null
+      playbackStuckMissing = null
+      playbackStuckSeconds = 0
+      return
+    }
+
+    if (playbackStuckPiece !== playbackNextPiece || playbackStuckMissing === null || piece.missing < playbackStuckMissing) {
+      playbackStuckPiece = playbackNextPiece
+      playbackStuckMissing = piece.missing
+      playbackStuckSeconds = 0
+      return
+    }
+
+    playbackStuckSeconds += 1
+    if (playbackStuckSeconds < 16) return
+
+    log({ type: 'playbackWatchdog', piece: playbackNextPiece, missing: piece.missing })
+    cancelPieceRequests(playbackNextPiece)
+    torrent._select(playbackNextPiece, Math.min(playbackNextPiece + 2, playbackFile._endPiece), 40, null, true)
+    torrent.critical(playbackNextPiece, Math.min(playbackNextPiece + 2, playbackFile._endPiece))
+    playbackStuckSeconds = 0
+  }
+
+  function rescueStuckPiece() {
+    if (!sequentialPlayback || nextPiece > playbackFile._endPiece || playbackBoostFrom !== null) return
+    const piece = torrent.pieces[nextPiece]
+    if (!piece || torrent.bitfield.get(nextPiece)) {
+      stuckPiece = null
+      stuckMissing = null
+      stuckSeconds = 0
+      return
+    }
+
+    if (stuckPiece !== nextPiece || stuckMissing === null || piece.missing < stuckMissing) {
+      stuckPiece = nextPiece
+      stuckMissing = piece.missing
+      stuckSeconds = 0
+      return
+    }
+
+    stuckSeconds += 1
+    if (stuckSeconds < 8) return
+
+    log({ type: 'watchdog', piece: nextPiece, missing: piece.missing })
+    cancelPieceRequests(nextPiece)
+    torrent._select(nextPiece, Math.min(nextPiece + 1, playbackFile._endPiece), 20, null, true)
+    torrent.critical(nextPiece, Math.min(nextPiece + 1, playbackFile._endPiece))
+    stuckSeconds = 0
+  }
+
+  function updateSequentialSelection() {
+    if (!sequentialPlayback) return
+    const endPiece = playbackFile._endPiece
+    if (playbackBoostFrom !== null) {
+      if (selectionFrom !== null) torrent.deselect(selectionFrom, selectionTo)
+      if (boostFrom !== null) torrent._deselect(boostFrom, boostTo, true)
+      selectionFrom = null
+      selectionTo = null
+      boostFrom = null
+      boostTo = null
+      return
+    }
+    while (nextPiece <= endPiece && torrent.bitfield.get(nextPiece)) {
+      nextPiece += 1
+    }
+    if (nextPiece > endPiece) {
+      if (selectionFrom !== null) torrent.deselect(selectionFrom, selectionTo)
+      if (boostFrom !== null) torrent._deselect(boostFrom, boostTo, true)
+      selectionFrom = null
+      selectionTo = null
+      boostFrom = null
+      boostTo = null
+      return
+    }
+    const to = Math.min(nextPiece + sequentialWindowPieces() - 1, endPiece)
+    if (selectionFrom !== nextPiece || selectionTo !== to) {
+      if (selectionFrom !== null) torrent.deselect(selectionFrom, selectionTo)
+      torrent.select(nextPiece, to, 0)
+      selectionFrom = nextPiece
+      selectionTo = to
+    }
+
+    const priorityTo = Math.min(nextPiece + 1, endPiece)
+    if (playbackBoostFrom !== null) {
+      if (boostFrom !== null) torrent._deselect(boostFrom, boostTo, true)
+      boostFrom = null
+      boostTo = null
+    } else if (boostFrom !== nextPiece || boostTo !== priorityTo) {
+      if (boostFrom !== null) torrent._deselect(boostFrom, boostTo, true)
+      torrent._select(nextPiece, priorityTo, 10, null, true)
+      torrent.critical(nextPiece, priorityTo)
+      boostFrom = nextPiece
+      boostTo = priorityTo
+    }
+  }
+  updateSequentialSelection()
+
+  const server = client.createServer()
+  server.listen(0, '127.0.0.1', () => {
+    const address = server.address()
+    if (playbackFile && address && typeof address === 'object') {
+      log({ type: 'stream', url: `http://127.0.0.1:${address.port}${playbackFile.streamURL}` })
+    }
+  })
+
+  function selectedDownloaded() {
+    return Math.min(selectedTotal, activeFiles.reduce((total, file) => total + file.downloaded, 0))
+  }
+
+  function emitProgress() {
+    const downloaded = selectedDownloaded()
+    log({
+      type: 'progress',
+      downloaded,
+      total: selectedTotal,
+      speed: torrent.downloadSpeed,
+      progress: selectedTotal > 0 ? downloaded / selectedTotal : 0
+    })
+  }
+
+  function completeIfSelectedFilesDone() {
+    if (finished || !activeFiles.every(file => file.done)) return
+    finished = true
+    if (progressTimer) clearInterval(progressTimer)
+    emitProgress()
+    log({ type: 'done', path: finalPath })
+    if (seedMinutes <= 0) {
+      process.exit(0)
+    }
+    setTimeout(() => process.exit(0), seedMinutes * 60_000)
+  }
+
+  let progressTick = 0
+  progressTimer = setInterval(() => {
+    updateSequentialSelection()
+    updatePlaybackBoost()
+    cancelFarRequests()
+    rescuePlaybackStuckPiece()
+    rescueStuckPiece()
+    progressTick = (progressTick + 1) % 4
+    if (progressTick === 0) emitProgress()
+    completeIfSelectedFilesDone()
+  }, 250)
+  progressTimer.unref?.()
+  emitProgress()
+})

@@ -256,6 +256,72 @@ final class DownloadManagerIntegrationTests: XCTestCase {
         XCTAssertEqual(manager.item(id: id)?.status, .paused)
     }
 
+    func testWebTorrentStreamingProvidesHeaderDuringActiveDownload() async throws {
+        try XCTSkipUnless(ExternalToolLocator.locate("node") != nil, "node не установлен")
+        let testFile = URL(fileURLWithPath: #filePath)
+        let repoRoot = testFile.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let fixture = repoRoot.appendingPathComponent("Tests/Fixtures/big-buck-bunny.torrent")
+        let manager = try makeManager()
+        let id = try await manager.addTorrentFile(
+            at: fixture,
+            selectedFileIndices: [1],
+            speedLimitBytesPerSecond: 256 * 1024,
+            startImmediately: true
+        )
+        defer {
+            manager.cancelDownload(id: id)
+        }
+
+        var streamURL: URL?
+        try await waitUntil(timeout: 20) {
+            streamURL = manager.streamingURL(for: id)
+            return streamURL != nil || manager.item(id: id)?.status == .failed
+        }
+        let url = try XCTUnwrap(streamURL)
+        XCTAssertEqual(manager.item(id: id)?.status, .downloading)
+
+        var request = URLRequest(url: url)
+        request.setValue("bytes=0-99", forHTTPHeaderField: "Range")
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let statusCode = (response as? HTTPURLResponse)?.statusCode
+        XCTAssertTrue(statusCode == 200 || statusCode == 206)
+        XCTAssertGreaterThanOrEqual(data.count, 20)
+        XCTAssertEqual(String(data: data[4..<8], encoding: .ascii), "ftyp")
+
+        var continuousRequest = URLRequest(url: url)
+        continuousRequest.setValue("bytes=0-1048575", forHTTPHeaderField: "Range")
+        continuousRequest.timeoutInterval = 20
+        let (continuousData, continuousResponse) = try await URLSession.shared.data(for: continuousRequest)
+        XCTAssertTrue((continuousResponse as? HTTPURLResponse)?.statusCode == 206)
+        XCTAssertEqual(continuousData.count, 1_048_576)
+        XCTAssertEqual(manager.item(id: id)?.status, .downloading)
+
+        var seekRequest = URLRequest(url: url)
+        seekRequest.setValue("bytes=100000000-100999999", forHTTPHeaderField: "Range")
+        seekRequest.timeoutInterval = 20
+        let (seekData, seekResponse) = try await URLSession.shared.data(for: seekRequest)
+        XCTAssertTrue((seekResponse as? HTTPURLResponse)?.statusCode == 206)
+        XCTAssertEqual(seekData.count, 1_000_000)
+        XCTAssertEqual(manager.item(id: id)?.status, .downloading)
+    }
+
+    func testTorrentPlaybackFilePrefersLargestSelectedVideo() async throws {
+        let manager = try makeManager()
+        let testFile = URL(fileURLWithPath: #filePath)
+        let fixture = testFile
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/big-buck-bunny.torrent")
+        let id = try await manager.addTorrentFile(at: fixture, selectedFileIndices: [0, 1, 2], startImmediately: false)
+        let item = try XCTUnwrap(manager.item(id: id))
+        let root = item.destinationDirectory.appendingPathComponent("Big Buck Bunny", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let video = root.appendingPathComponent("Big Buck Bunny.mp4")
+        try Data(repeating: 7, count: 1024).write(to: video)
+        XCTAssertEqual(manager.playbackFileURL(for: item)?.path, video.path)
+        XCTAssertNotNil(manager.streamingURL(for: id))
+    }
+
     func testInvalidURLIsRejected() async throws {
         let manager = try makeManager()
         do {

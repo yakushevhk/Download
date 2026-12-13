@@ -27,6 +27,17 @@ targets:
       - path: Sources/SwiftLoad
     dependencies:
       - target: SwiftLoadCore
+    postbuildScripts:
+      - name: Copy WebTorrent bridge
+        script: |
+          set -e
+          BRIDGE_SRC="$SRCROOT/Resources/WebTorrentBridge"
+          BRIDGE_DST="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/WebTorrentBridge"
+          mkdir -p "$BRIDGE_DST"
+          cp "$BRIDGE_SRC/helper.mjs" "$BRIDGE_SRC/package.json" "$BRIDGE_DST/"
+          if [ ! -d "$BRIDGE_DST/node_modules/webtorrent" ]; then
+            tar -xzf "$BRIDGE_SRC/webtorrent-node_modules.tar.gz" -C "$BRIDGE_DST"
+          fi
     settings:
       PRODUCT_BUNDLE_IDENTIFIER: com.yakushev.swiftload
       GENERATE_INFOPLIST_FILE: YES

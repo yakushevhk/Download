@@ -106,6 +106,61 @@ final class UtilityTests: XCTestCase {
         XCTAssertEqual(URLHelpers.fileName(from: URL(string: magnet)!), "ubuntu.iso")
     }
 
+    func testMediaStreamingServerSupportsRangesSuffixesAndHead() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("SwiftLoadMediaTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let file = directory.appendingPathComponent("movie.mp4")
+        let bytes = Data((0..<4096).map { UInt8($0 % 251) })
+        try bytes.write(to: file)
+
+        let id = UUID()
+        let registry = MediaFileRegistry()
+        registry.set(file, for: id)
+        let server = MediaStreamingServer(fileResolver: { registry.url(for: $0) })
+        try server.start(port: 47321)
+        defer { server.stop() }
+        let base = try XCTUnwrap(server.streamingURL(for: id))
+        let session = URLSession(configuration: .ephemeral)
+
+        var rangeRequest = URLRequest(url: base)
+        rangeRequest.setValue("bytes=10-19", forHTTPHeaderField: "Range")
+        let (rangeData, rangeResponse) = try await session.data(for: rangeRequest)
+        let rangeHTTP = try XCTUnwrap(rangeResponse as? HTTPURLResponse)
+        XCTAssertEqual(rangeHTTP.statusCode, 206)
+        XCTAssertEqual(rangeHTTP.value(forHTTPHeaderField: "Content-Range"), "bytes 10-19/4096")
+        XCTAssertEqual(rangeHTTP.value(forHTTPHeaderField: "Content-Type"), "video/mp4")
+        XCTAssertEqual(rangeData, bytes.subdata(in: 10..<20))
+
+        var suffixRequest = URLRequest(url: base)
+        suffixRequest.setValue("bytes=-16", forHTTPHeaderField: "Range")
+        let (suffixData, suffixResponse) = try await session.data(for: suffixRequest)
+        XCTAssertEqual((suffixResponse as? HTTPURLResponse)?.statusCode, 206)
+        XCTAssertEqual(suffixData.count, 16)
+        XCTAssertEqual(suffixData, bytes.suffix(16))
+
+        var headRequest = URLRequest(url: base)
+        headRequest.httpMethod = "HEAD"
+        let (headData, headResponse) = try await session.data(for: headRequest)
+        let headHTTP = try XCTUnwrap(headResponse as? HTTPURLResponse)
+        XCTAssertEqual(headHTTP.statusCode, 200)
+        XCTAssertEqual(headHTTP.value(forHTTPHeaderField: "Content-Length"), "4096")
+        XCTAssertEqual(headHTTP.value(forHTTPHeaderField: "Accept-Ranges"), "bytes")
+        XCTAssertTrue(headData.isEmpty)
+
+        var invalidRequest = URLRequest(url: base)
+        invalidRequest.setValue("bytes=99999-", forHTTPHeaderField: "Range")
+        let (_, invalidResponse) = try await session.data(for: invalidRequest)
+        XCTAssertEqual((invalidResponse as? HTTPURLResponse)?.statusCode, 416)
+    }
+
+    func testVideoStreamResolverReturnsPlayableURL() async throws {
+        try XCTSkipUnless(ExternalToolInstaller.isInstalled(.ytDlp), "yt-dlp не установлен")
+        let url = URL(string: "https://archive.org/download/dicksonfilmtwo/DicksonFilm_Low.mov")!
+        let resolved = try await VideoStreamResolver.resolve(url: url)
+        XCTAssertTrue(resolved.scheme == "http" || resolved.scheme == "https")
+        XCTAssertFalse(resolved.absoluteString.isEmpty)
+    }
+
     func testExternalOutputParsing() {
         let aria = ExternalOutputParser.parseProgress("[#abc123 1.5MiB/6.0MiB(25%) CN:4 DL:2.0MiB]")
         XCTAssertEqual(aria?.percent, 25)
@@ -121,5 +176,14 @@ final class UtilityTests: XCTestCase {
 
         XCTAssertEqual(ExternalOutputParser.parseFinalPath("Download complete: /tmp/file.iso"), "/tmp/file.iso")
         XCTAssertEqual(ExternalOutputParser.parseFinalPath("[download] Destination: /tmp/video.mp4"), "/tmp/video.mp4")
+
+        let bridgeProgress = ExternalOutputParser.parseProgress(#"{"type":"progress","downloaded":1024,"total":2048,"speed":512,"progress":0.5}"#)
+        XCTAssertEqual(bridgeProgress?.percent, 50)
+        XCTAssertEqual(bridgeProgress?.totalBytes, 2048)
+        XCTAssertEqual(bridgeProgress?.downloadedBytes, 1024)
+        XCTAssertEqual(bridgeProgress?.speedBytesPerSecond, 512)
+        XCTAssertEqual(ExternalOutputParser.parseStreamURL(#"{"type":"stream","url":"http://127.0.0.1:8000/webtorrent/hash/file.mp4"}"#)?.absoluteString, "http://127.0.0.1:8000/webtorrent/hash/file.mp4")
+        XCTAssertEqual(ExternalOutputParser.parseFinalPath(#"{"type":"finalPath","path":"/tmp/Torrent"}"#), "/tmp/Torrent")
+        XCTAssertTrue(ExternalOutputParser.parseDone(#"{"type":"done","path":"/tmp/Torrent"}"#))
     }
 }

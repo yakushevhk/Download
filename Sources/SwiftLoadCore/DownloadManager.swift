@@ -12,6 +12,9 @@ public final class DownloadManager: ObservableObject {
             limiter.setLimit(settings.globalSpeedLimitBytesPerSecond)
             applyAppearancePreference()
             configureRemoteControlServer()
+            for item in downloads where externalProcesses[item.id] != nil {
+                sendExternalRateLimit(for: item)
+            }
             persistSoon()
             timerTick()
         }
@@ -29,6 +32,8 @@ public final class DownloadManager: ObservableObject {
     private var externalOutputBuffers: [UUID: String] = [:]
     private var externalOutputLogs: [UUID: String] = [:]
     private var externalFinalPaths: [UUID: URL] = [:]
+    private var externalStreamingURLs: [UUID: URL] = [:]
+    private var externalControlInputs: [UUID: Pipe] = [:]
     private var runTokens: [UUID: UUID] = [:]
     private var startingDownloads: Set<UUID> = []
     private var speedSamples: [UUID: [(date: Date, bytes: Int64)]] = [:]
@@ -41,6 +46,8 @@ public final class DownloadManager: ObservableObject {
     private var lastPasteboardChangeCount = -1
     private var lastClipboardString: String?
     private var remoteControlServer: RemoteControlServer?
+    private var mediaStreamingServer: MediaStreamingServer?
+    private let mediaFileRegistry = MediaFileRegistry()
 
     public init(store: DownloadStore = DownloadStore(), startRuntimeServices: Bool = true) {
         self.store = store
@@ -169,6 +176,131 @@ public final class DownloadManager: ObservableObject {
         downloads.filter { $0.status == .downloading }.reduce(0) { $0 + $1.speedBytesPerSecond }
     }
 
+    private static let mediaExtensions: Set<String> = [
+        "mp4", "m4v", "mov", "mkv", "avi", "webm", "mpg", "mpeg",
+        "mp3", "m4a", "aac", "flac", "wav", "ogg", "opus"
+    ]
+
+    public func canStream(_ item: DownloadItem) -> Bool {
+        let kind = externalKind(for: item.url)
+        if kind == .magnet || kind == .video { return true }
+        if Self.mediaExtensions.contains(item.url.pathExtension.lowercased()) { return true }
+        if let finalPath = item.finalPath, Self.mediaExtensions.contains(finalPath.pathExtension.lowercased()) { return true }
+        return false
+    }
+
+    public func streamingURL(for id: UUID) -> URL? {
+        if let item = downloads.first(where: { $0.id == id }),
+           item.status == .downloading,
+           let url = externalStreamingURLs[id] {
+            return url
+        }
+        guard let item = downloads.first(where: { $0.id == id }),
+              let fileURL = playbackFileURL(for: item),
+              let server = ensureMediaStreamingServer() else { return nil }
+        mediaFileRegistry.set(fileURL, for: id)
+        return server.streamingURL(for: id)
+    }
+
+    public func playbackFileURL(for item: DownloadItem) -> URL? {
+        if let finalPath = item.finalPath {
+            var isDirectory: ObjCBool = false
+            if FileManager.default.fileExists(atPath: finalPath.path, isDirectory: &isDirectory) {
+                if !isDirectory.boolValue, Self.mediaExtensions.contains(finalPath.pathExtension.lowercased()) {
+                    return finalPath
+                }
+                if isDirectory.boolValue, let torrentCandidate = torrentPlaybackFile(for: item, rootOverride: finalPath, requireExists: true) {
+                    return torrentCandidate
+                }
+                if isDirectory.boolValue, let media = largestMediaFile(in: finalPath) {
+                    return media
+                }
+            }
+        }
+
+        if item.url.isFileURL, item.url.pathExtension.lowercased() == "torrent",
+           let candidate = torrentPlaybackFile(for: item, rootOverride: nil, requireExists: true) {
+            return candidate
+        }
+
+        guard externalKind(for: item.url) == .magnet || externalKind(for: item.url) == .video else { return nil }
+        return recentlyModifiedMediaFile(in: item.destinationDirectory, since: item.startedAt ?? item.createdAt)
+    }
+
+    private func torrentPlaybackFile(for item: DownloadItem, rootOverride: URL?, requireExists: Bool) -> URL? {
+        guard item.url.isFileURL,
+              let metadata = try? TorrentMetadataParser.parse(fileAt: item.url) else { return nil }
+        let selected = item.torrentSelectedFileIndices.map(Set.init)
+        let candidates = metadata.files.enumerated()
+            .filter { index, file in
+                (selected?.contains(index) ?? true) && Self.mediaExtensions.contains(URL(fileURLWithPath: file.path).pathExtension.lowercased())
+            }
+            .sorted { $0.element.size > $1.element.size }
+        guard !candidates.isEmpty else { return nil }
+        let roots = [rootOverride, item.destinationDirectory.appendingPathComponent(metadata.name, isDirectory: true), item.destinationDirectory].compactMap { $0 }
+        for (_, file) in candidates {
+            for root in roots {
+                let candidate = root.appendingPathComponent(file.path)
+                if !requireExists || FileManager.default.fileExists(atPath: candidate.path) {
+                    return candidate
+                }
+            }
+        }
+        return nil
+    }
+
+    private func largestMediaFile(in root: URL) -> URL? {
+        guard let enumerator = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey], options: [.skipsHiddenFiles]) else { return nil }
+        var best: (url: URL, size: Int)?
+        for case let url as URL in enumerator {
+            guard Self.mediaExtensions.contains(url.pathExtension.lowercased()),
+                  let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
+                  values.isRegularFile == true else { continue }
+            let size = values.fileSize ?? 0
+            if size > (best?.size ?? -1) {
+                best = (url, size)
+            }
+        }
+        return best?.url
+    }
+
+    private func recentlyModifiedMediaFile(in root: URL, since date: Date) -> URL? {
+        guard let enumerator = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey, .contentModificationDateKey], options: [.skipsHiddenFiles]) else { return nil }
+        var best: (url: URL, size: Int, modified: Date)?
+        let cutoff = date.addingTimeInterval(-15)
+        for case let url as URL in enumerator {
+            guard Self.mediaExtensions.contains(url.pathExtension.lowercased()),
+                  let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey, .contentModificationDateKey]),
+                  values.isRegularFile == true,
+                  let modified = values.contentModificationDate,
+                  modified >= cutoff else { continue }
+            let size = values.fileSize ?? 0
+            if size > (best?.size ?? -1) {
+                best = (url, size, modified)
+            }
+        }
+        return best?.url
+    }
+
+    private func ensureMediaStreamingServer() -> MediaStreamingServer? {
+        if mediaStreamingServer == nil {
+            mediaStreamingServer = MediaStreamingServer(fileResolver: { [mediaFileRegistry] id in
+                mediaFileRegistry.url(for: id)
+            })
+        }
+        guard let server = mediaStreamingServer else { return nil }
+        if server.port != nil { return server }
+        for candidatePort in UInt16(46124)...UInt16(46134) {
+            do {
+                try server.start(port: candidatePort)
+                return server
+            } catch {
+                continue
+            }
+        }
+        return nil
+    }
+
     private func appendSpeedSample(_ bytesPerSecond: Double, for id: UUID, at date: Date = Date()) {
         var samples = speedHistories[id] ?? []
         let sample = SpeedSample(date: date, bytesPerSecond: bytesPerSecond)
@@ -248,7 +380,7 @@ public final class DownloadManager: ObservableObject {
     }
 
     @discardableResult
-    public func addTorrentFile(at sourceURL: URL, category: String = "Прочее", priority: DownloadPriority = .normal, selectedFileIndices: [Int]? = nil, startImmediately: Bool = true) async throws -> UUID {
+    public func addTorrentFile(at sourceURL: URL, category: String = "Прочее", priority: DownloadPriority = .normal, selectedFileIndices: [Int]? = nil, speedLimitBytesPerSecond: Int64? = nil, startImmediately: Bool = true) async throws -> UUID {
         guard sourceURL.isFileURL,
               sourceURL.pathExtension.lowercased() == "torrent",
               FileManager.default.fileExists(atPath: sourceURL.path) else {
@@ -276,6 +408,7 @@ public final class DownloadManager: ObservableObject {
             category: category,
             priority: priority,
             totalBytes: torrentPayloadBytes,
+            speedLimitBytesPerSecond: speedLimitBytesPerSecond,
             torrentSelectedFileIndices: sortedSelection
         )
         if !startImmediately {
@@ -572,7 +705,22 @@ public final class DownloadManager: ObservableObject {
         }
         downloads[index].updatedAt = Date()
         activeDownloadLimiters[id]?.setLimit(downloads[index].speedLimitBytesPerSecond ?? 0)
+        sendExternalRateLimit(for: downloads[index])
         persistSoon()
+    }
+
+    private func sendExternalRateLimit(for item: DownloadItem) {
+        guard let input = externalControlInputs[item.id] else { return }
+        let rate: Int64
+        if let perDownloadLimit = item.speedLimitBytesPerSecond, perDownloadLimit > 0 {
+            rate = perDownloadLimit
+        } else if settings.globalSpeedLimitBytesPerSecond > 0 {
+            rate = settings.globalSpeedLimitBytesPerSecond
+        } else {
+            rate = -1
+        }
+        guard let data = "{\"type\":\"setDownloadLimit\",\"rate\":\(rate)}\n".data(using: .utf8) else { return }
+        try? input.fileHandleForWriting.write(contentsOf: data)
     }
 
     public func clearFinished(statuses: Set<DownloadStatus>) {
@@ -611,8 +759,17 @@ public final class DownloadManager: ObservableObject {
         externalFinalPaths.removeValue(forKey: id)
 
         do {
-            let (process, pipe) = try ExternalDownloadLauncher.launch(kind: kind, url: item.url, destination: item.destinationDirectory, fileName: item.fileName, proxy: settings.proxy, videoFormat: settings.videoFormat, torrentSeedMinutes: settings.torrentSeedMinutes, torrentSequentialDownload: settings.torrentSequentialDownload, videoWriteSubtitles: settings.videoWriteSubtitles, videoWriteThumbnail: settings.videoWriteThumbnail, torrentSelectedFileIndices: item.torrentSelectedFileIndices)
+            let externalRateLimit: Int64?
+            if let perDownloadLimit = item.speedLimitBytesPerSecond, perDownloadLimit > 0 {
+                externalRateLimit = perDownloadLimit
+            } else if settings.globalSpeedLimitBytesPerSecond > 0 {
+                externalRateLimit = settings.globalSpeedLimitBytesPerSecond
+            } else {
+                externalRateLimit = nil
+            }
+            let (process, pipe, controlInput) = try ExternalDownloadLauncher.launch(kind: kind, url: item.url, destination: item.destinationDirectory, fileName: item.fileName, proxy: settings.proxy, videoFormat: settings.videoFormat, torrentSeedMinutes: settings.torrentSeedMinutes, torrentSequentialDownload: settings.torrentSequentialDownload, videoWriteSubtitles: settings.videoWriteSubtitles, videoWriteThumbnail: settings.videoWriteThumbnail, torrentSelectedFileIndices: item.torrentSelectedFileIndices, rateLimitBytesPerSecond: externalRateLimit)
             externalProcesses[id] = process
+            externalControlInputs[id] = controlInput
             pipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
                 let data = handle.availableData
                 guard !data.isEmpty, let text = String(data: data, encoding: .utf8) else { return }
@@ -678,6 +835,12 @@ public final class DownloadManager: ObservableObject {
             if let path = ExternalOutputParser.parseFinalPath(line) {
                 externalFinalPaths[downloadID] = URL(fileURLWithPath: path)
             }
+            if let streamURL = ExternalOutputParser.parseStreamURL(line) {
+                externalStreamingURLs[downloadID] = streamURL
+            }
+            if ExternalOutputParser.parseDone(line) {
+                completeExternalDownload(downloadID: downloadID)
+            }
         }
         persistSoon()
     }
@@ -698,6 +861,46 @@ public final class DownloadManager: ObservableObject {
         }
     }
 
+    private func completeExternalDownload(downloadID: UUID) {
+        guard let index = downloads.firstIndex(where: { $0.id == downloadID }),
+              downloads[index].status != .completed else { return }
+        downloads[index].status = .completed
+        downloads[index].completedAt = Date()
+        downloads[index].errorMessage = nil
+        if let parsedPath = externalFinalPaths[downloadID] {
+            downloads[index].finalPath = parsedPath
+        } else {
+            let expectedPath = downloads[index].destinationDirectory.appendingPathComponent(downloads[index].fileName)
+            if FileManager.default.fileExists(atPath: expectedPath.path) {
+                downloads[index].finalPath = expectedPath
+            }
+        }
+        removeUnselectedTorrentFiles(for: downloads[index])
+        if let finalPath = downloads[index].finalPath {
+            let size = URLHelpers.recursiveFileSize(at: finalPath)
+            if size > 0 {
+                downloads[index].totalBytes = size
+                downloads[index].downloadedBytes = size
+            }
+        } else if downloads[index].totalBytes == nil {
+            downloads[index].totalBytes = downloads[index].downloadedBytes
+        }
+        downloads[index].progressExternally(percent: 100)
+        downloads[index].speedBytesPerSecond = 0
+        downloads[index].etaSeconds = nil
+        downloads[index].updatedAt = Date()
+        recordTerminalStatistics(for: downloads[index])
+        performCompletionAction(for: downloads[index])
+        if settings.showNotifications {
+            DownloadNotifier.notifyCompletion(fileName: downloads[index].fileName)
+        }
+        externalOutputBuffers.removeValue(forKey: downloadID)
+        externalOutputLogs.removeValue(forKey: downloadID)
+        externalFinalPaths.removeValue(forKey: downloadID)
+        saveNow()
+        updateSleepPrevention()
+    }
+
     private func handleExternalTermination(downloadID: UUID, token: UUID, exitCode: Int32) {
         guard runTokens[downloadID] == token,
               let index = downloads.firstIndex(where: { $0.id == downloadID }) else { return }
@@ -705,31 +908,8 @@ public final class DownloadManager: ObservableObject {
         runTokens.removeValue(forKey: downloadID)
 
         if exitCode == 0 {
-            downloads[index].status = .completed
-            downloads[index].completedAt = Date()
-            downloads[index].errorMessage = nil
-            if let parsedPath = externalFinalPaths[downloadID] {
-                downloads[index].finalPath = parsedPath
-            } else {
-                let expectedPath = downloads[index].destinationDirectory.appendingPathComponent(downloads[index].fileName)
-                if FileManager.default.fileExists(atPath: expectedPath.path) {
-                    downloads[index].finalPath = expectedPath
-                }
-            }
-            removeUnselectedTorrentFiles(for: downloads[index])
-            if let finalPath = downloads[index].finalPath {
-                let size = URLHelpers.recursiveFileSize(at: finalPath)
-                if size > 0 {
-                    downloads[index].totalBytes = size
-                    downloads[index].downloadedBytes = size
-                }
-            } else if downloads[index].totalBytes == nil {
-                downloads[index].totalBytes = downloads[index].downloadedBytes
-            }
-            downloads[index].progressExternally(percent: 100)
-            recordTerminalStatistics(for: downloads[index])
-            performCompletionAction(for: downloads[index])
-        } else {
+            completeExternalDownload(downloadID: downloadID)
+        } else if downloads[index].status != .completed {
             downloads[index].status = .failed
             let outputTail = (externalOutputLogs[downloadID] ?? "")
                 .split(separator: "\n")
@@ -738,21 +918,21 @@ public final class DownloadManager: ObservableObject {
                 .suffix(3)
                 .joined(separator: " ")
             downloads[index].errorMessage = outputTail.isEmpty ? "Внешний загрузчик завершился с кодом \(exitCode)" : outputTail
+            downloads[index].speedBytesPerSecond = 0
+            downloads[index].etaSeconds = nil
+            downloads[index].updatedAt = Date()
             recordTerminalStatistics(for: downloads[index])
-        }
-        downloads[index].speedBytesPerSecond = 0
-        downloads[index].etaSeconds = nil
-        downloads[index].updatedAt = Date()
-        if settings.showNotifications {
-            if downloads[index].status == .completed {
-                DownloadNotifier.notifyCompletion(fileName: downloads[index].fileName)
-            } else if downloads[index].status == .failed {
+            if settings.showNotifications {
                 DownloadNotifier.notifyCompletion(fileName: downloads[index].fileName, errorMessage: downloads[index].errorMessage)
             }
         }
         externalOutputBuffers.removeValue(forKey: downloadID)
         externalOutputLogs.removeValue(forKey: downloadID)
         externalFinalPaths.removeValue(forKey: downloadID)
+        externalStreamingURLs.removeValue(forKey: downloadID)
+        if let input = externalControlInputs.removeValue(forKey: downloadID) {
+            try? input.fileHandleForWriting.close()
+        }
         saveNow()
         updateSleepPrevention()
         processQueue()
@@ -763,6 +943,10 @@ public final class DownloadManager: ObservableObject {
         externalOutputBuffers.removeValue(forKey: id)
         externalOutputLogs.removeValue(forKey: id)
         externalFinalPaths.removeValue(forKey: id)
+        externalStreamingURLs.removeValue(forKey: id)
+        if let input = externalControlInputs.removeValue(forKey: id) {
+            try? input.fileHandleForWriting.close()
+        }
     }
 
     private func markScheduled(_ id: UUID) {
@@ -1081,6 +1265,10 @@ public final class DownloadManager: ObservableObject {
               string != lastClipboardString,
               URLHelpers.isDownloadableURL(string),
               let url = URL(string: string) else { return }
+        let host = url.host?.lowercased()
+        let isOwnLocalService = (host == "127.0.0.1" || host == "localhost" || host == "::1") &&
+            (url.path.hasPrefix("/stream/") || url.path.hasPrefix("/webtorrent/") || url.port == settings.remoteControlPort || url.port == mediaStreamingServer?.port)
+        guard !isOwnLocalService else { return }
         lastClipboardString = string
         guard !downloads.contains(where: { $0.url.absoluteString == url.absoluteString }) else { return }
         clipboardCandidate = url

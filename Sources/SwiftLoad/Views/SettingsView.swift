@@ -175,7 +175,7 @@ struct SettingsView: View {
 
             Section("Torrent и видео") {
                 Stepper("Раздавать torrent после загрузки: \(manager.settings.torrentSeedMinutes) мин", value: $manager.settings.torrentSeedMinutes, in: 0...1440)
-                Toggle("Последовательная загрузка torrent для предпросмотра", isOn: $manager.settings.torrentSequentialDownload)
+                Toggle("Приоритет начала файлов для потокового предпросмотра", isOn: $manager.settings.torrentSequentialDownload)
                 Picker("Формат видео", selection: $manager.settings.videoFormat) {
                     ForEach(VideoDownloadFormat.allCases, id: \.self) { format in
                         Text(format.displayName).tag(format)
@@ -189,7 +189,8 @@ struct SettingsView: View {
             }
 
             Section("Внешние загрузчики") {
-                toolRow(.aria2, description: "Magnet и torrent-загрузки")
+                toolRow(.node, description: "WebTorrent cinema mode и потоковое воспроизведение torrent")
+                toolRow(.aria2, description: "Резервный magnet/torrent-загрузчик")
                 toolRow(.ytDlp, description: "Видео с YouTube, Vimeo, TikTok и других сайтов")
                 if let installMessage {
                     Text(installMessage)

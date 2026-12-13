@@ -14,6 +14,7 @@ struct RootView: View {
     @State private var errorMessage: String?
     @State private var searchText = ""
     @State private var pendingTorrentURL: URL?
+    @State private var streamingItem: DownloadItem?
 
     private var filteredDownloads: [DownloadItem] {
         switch sidebarSelection ?? "all" {
@@ -98,7 +99,7 @@ struct RootView: View {
                 downloadsList
                 if let selected = visibleDownloads.first(where: { selectedIDs.contains($0.id) }) {
                     Divider()
-                    DownloadDetailView(item: selected)
+                    DownloadDetailView(item: selected, onStream: { streamingItem = selected })
                         .frame(height: 205)
                         .padding(.horizontal)
                 }
@@ -111,6 +112,10 @@ struct RootView: View {
             }
             .sheet(isPresented: $showingWebsiteCopy) {
                 WebsiteCopyView()
+                    .environmentObject(manager)
+            }
+            .sheet(item: $streamingItem) { item in
+                StreamingPlayerView(item: item)
                     .environmentObject(manager)
             }
             .sheet(isPresented: Binding(get: { pendingTorrentURL != nil }, set: { if !$0 { pendingTorrentURL = nil } })) {
@@ -283,6 +288,9 @@ struct RootView: View {
         if item.status == .failed {
             Button("Повторить") { Task { await manager.startDownload(id: item.id) } }
             Button("Начать заново") { manager.restartDownload(id: item.id) }
+        }
+        if manager.canStream(item) {
+            Button("Смотреть поток") { streamingItem = item }
         }
         if let finalPath = item.finalPath {
             Button("Показать в Finder") {

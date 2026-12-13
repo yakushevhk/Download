@@ -49,39 +49,100 @@ public enum VideoPageDetector {
 }
 
 public enum ExternalDownloadLauncher {
-    public static func launch(kind: ExternalDownloadKind, url: URL, destination: URL, fileName: String? = nil, proxy: ProxySettings? = nil, videoFormat: VideoDownloadFormat = .best, torrentSeedMinutes: Int = 0, torrentSequentialDownload: Bool = false, videoWriteSubtitles: Bool = false, videoWriteThumbnail: Bool = false, torrentSelectedFileIndices: [Int]? = nil) throws -> (process: Process, output: Pipe) {
+    private static func preparedWebTorrentBridge() -> URL? {
+        let fileManager = FileManager.default
+        var candidates: [URL] = []
+        if let override = ProcessInfo.processInfo.environment["SWIFTLOAD_WEBTORRENT_BRIDGE"] {
+            candidates.append(URL(fileURLWithPath: override))
+        }
+        if let resources = Bundle.main.resourceURL {
+            candidates.append(resources.appendingPathComponent("WebTorrentBridge", isDirectory: true))
+        }
+        let sourceRoot = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+        candidates.append(sourceRoot.appendingPathComponent("Resources/WebTorrentBridge", isDirectory: true))
+
+        for candidate in candidates {
+            let helper = candidate.appendingPathComponent("helper.mjs")
+            guard fileManager.fileExists(atPath: helper.path) else { continue }
+            let webtorrentModule = candidate.appendingPathComponent("node_modules/webtorrent")
+            if fileManager.fileExists(atPath: webtorrentModule.path) {
+                return candidate
+            }
+            let archive = candidate.appendingPathComponent("webtorrent-node_modules.tar.gz")
+            guard fileManager.fileExists(atPath: archive.path),
+                  fileManager.isWritableFile(atPath: candidate.path) else { continue }
+            let extraction = Process()
+            extraction.executableURL = URL(fileURLWithPath: "/usr/bin/tar")
+            extraction.arguments = ["-xzf", archive.path, "-C", candidate.path]
+            try? extraction.run()
+            extraction.waitUntilExit()
+            if extraction.terminationStatus == 0, fileManager.fileExists(atPath: webtorrentModule.path) {
+                return candidate
+            }
+        }
+        return nil
+    }
+
+    public static func launch(kind: ExternalDownloadKind, url: URL, destination: URL, fileName: String? = nil, proxy: ProxySettings? = nil, videoFormat: VideoDownloadFormat = .best, torrentSeedMinutes: Int = 0, torrentSequentialDownload: Bool = false, videoWriteSubtitles: Bool = false, videoWriteThumbnail: Bool = false, torrentSelectedFileIndices: [Int]? = nil, rateLimitBytesPerSecond: Int64? = nil) throws -> (process: Process, output: Pipe, input: Pipe?) {
         try URLHelpers.ensureDirectory(destination)
         let process = Process()
         let pipe = Pipe()
 
+        var usesWebTorrentBridge = false
+        var controlInput: Pipe?
         switch kind {
         case .magnet:
-            guard let binary = ExternalToolLocator.locate("aria2c") else {
-                throw ExternalToolError.missingTool(name: "aria2c", installHint: "brew install aria2")
-            }
-            process.executableURL = URL(fileURLWithPath: binary)
             let torrentSource = url.isFileURL ? url.path : MagnetUtilities.magnetWithDefaultTrackers(url).absoluteString
-            process.arguments = [
-                "--dir", destination.path,
-                "--seed-time=\(max(0, torrentSeedMinutes))",
-                "--summary-interval=1",
-                "--console-log-level=notice",
-                "--enable-color=false",
-                "--enable-dht=true",
-                "--bt-enable-lpd=true",
-                "--enable-peer-exchange=true",
-                torrentSource
-            ]
-            var torrentOptions: [String] = []
-            if torrentSequentialDownload {
-                torrentOptions.append("--stream-piece-selector=inorder")
-            }
-            if let torrentSelectedFileIndices, !torrentSelectedFileIndices.isEmpty {
-                let selection = torrentSelectedFileIndices.map { String($0 + 1) }.joined(separator: ",")
-                torrentOptions.append("--select-file=\(selection)")
-            }
-            if !torrentOptions.isEmpty {
-                process.arguments?.insert(contentsOf: torrentOptions, at: max(0, (process.arguments?.count ?? 1) - 1))
+            if let binary = ExternalToolLocator.locate("node"),
+               let bridge = preparedWebTorrentBridge() {
+                usesWebTorrentBridge = true
+                process.executableURL = URL(fileURLWithPath: binary)
+                let input = Pipe()
+                process.standardInput = input
+                controlInput = input
+                let selection = torrentSelectedFileIndices?.map(String.init).joined(separator: ",") ?? ""
+                process.arguments = [
+                    bridge.appendingPathComponent("helper.mjs").path,
+                    torrentSource,
+                    destination.path,
+                    selection,
+                    String(max(0, rateLimitBytesPerSecond ?? 0)),
+                    String(max(0, torrentSeedMinutes)),
+                    torrentSequentialDownload ? "1" : "0"
+                ]
+            } else {
+                guard let binary = ExternalToolLocator.locate("aria2c") else {
+                    throw ExternalToolError.missingTool(name: "node или aria2c", installHint: "brew install node aria2")
+                }
+                process.executableURL = URL(fileURLWithPath: binary)
+                process.arguments = [
+                    "--dir", destination.path,
+                    "--seed-time=\(max(0, torrentSeedMinutes))",
+                    "--summary-interval=1",
+                    "--console-log-level=notice",
+                    "--enable-color=false",
+                    "--enable-dht=true",
+                    "--bt-enable-lpd=true",
+                    "--enable-peer-exchange=true",
+                    torrentSource
+                ]
+                var torrentOptions: [String] = []
+                if torrentSequentialDownload {
+                    torrentOptions.append("--bt-prioritize-piece=head=4M,tail=4M")
+                }
+                if let torrentSelectedFileIndices, !torrentSelectedFileIndices.isEmpty {
+                    let selection = torrentSelectedFileIndices.map { String($0 + 1) }.joined(separator: ",")
+                    torrentOptions.append("--select-file=\(selection)")
+                }
+                if let rateLimitBytesPerSecond, rateLimitBytesPerSecond > 0 {
+                    torrentOptions.append("--max-overall-download-limit=\(rateLimitBytesPerSecond)")
+                }
+                if !torrentOptions.isEmpty {
+                    process.arguments?.insert(contentsOf: torrentOptions, at: max(0, (process.arguments?.count ?? 1) - 1))
+                }
             }
         case .video:
             guard let binary = ExternalToolLocator.locate("yt-dlp") else {
@@ -91,6 +152,7 @@ public enum ExternalDownloadLauncher {
             var arguments = [
                 "--newline",
                 "--no-playlist",
+                "--ignore-errors",
                 "-f", videoFormat.ytDlpFormat,
                 "-o", destination.appendingPathComponent("%(title)s.%(ext)s").path
             ]
@@ -100,6 +162,9 @@ public enum ExternalDownloadLauncher {
             if videoWriteThumbnail {
                 arguments.append("--write-thumbnail")
             }
+            if let rateLimitBytesPerSecond, rateLimitBytesPerSecond > 0 {
+                arguments.append(contentsOf: ["--limit-rate", "\(rateLimitBytesPerSecond)"])
+            }
             arguments.append(url.absoluteString)
             process.arguments = arguments
         case .ftp:
@@ -108,17 +173,21 @@ public enum ExternalDownloadLauncher {
             }
             process.executableURL = URL(fileURLWithPath: binary)
             let outputName = URLHelpers.sanitizedFileName(fileName ?? URLHelpers.fileName(from: url))
-            process.arguments = [
+            var arguments = [
                 "--fail",
                 "--silent",
                 "--show-error",
                 "--continue-at", "-",
-                "--output", destination.appendingPathComponent(outputName).path,
-                url.absoluteString
+                "--output", destination.appendingPathComponent(outputName).path
             ]
+            if let rateLimitBytesPerSecond, rateLimitBytesPerSecond > 0 {
+                arguments.append(contentsOf: ["--limit-rate", "\(rateLimitBytesPerSecond)"])
+            }
+            arguments.append(url.absoluteString)
+            process.arguments = arguments
         }
 
-        if let proxyURL = ProxySupport.commandLineURL(proxy) {
+        if let proxyURL = ProxySupport.commandLineURL(proxy), !(kind == .magnet && usesWebTorrentBridge) {
             let arguments: [String]
             switch kind {
             case .magnet: arguments = ["--all-proxy", proxyURL]
@@ -134,7 +203,51 @@ public enum ExternalDownloadLauncher {
         } catch {
             throw ExternalToolError.launchFailed(error.localizedDescription)
         }
-        return (process, pipe)
+        return (process, pipe, controlInput)
+    }
+}
+
+public enum VideoStreamResolverError: LocalizedError {
+    case missingTool
+    case noStreamURL
+
+    public var errorDescription: String? {
+        switch self {
+        case .missingTool: return "yt-dlp не установлен"
+        case .noStreamURL: return "Не удалось получить прямую ссылку для потока"
+        }
+    }
+}
+
+public enum VideoStreamResolver {
+    public static func resolve(url: URL, proxy: ProxySettings? = nil) async throws -> URL {
+        try await Task.detached(priority: .utility) {
+            guard let binary = ExternalToolLocator.locate("yt-dlp") else { throw VideoStreamResolverError.missingTool }
+            let process = Process()
+            let output = Pipe()
+            process.executableURL = URL(fileURLWithPath: binary)
+            var arguments = [
+                "--no-playlist",
+                "-f", "best[ext=mp4][vcodec!=none][acodec!=none]/best[vcodec!=none][acodec!=none]/best",
+                "-g",
+                url.absoluteString
+            ]
+            if let proxyURL = ProxySupport.commandLineURL(proxy) {
+                arguments.insert(contentsOf: ["--proxy", proxyURL], at: 0)
+            }
+            process.arguments = arguments
+            process.standardOutput = output
+            process.standardError = output
+            try process.run()
+            process.waitUntilExit()
+            let text = String(data: output.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+            guard process.terminationStatus == 0,
+                  let line = text.split(separator: "\n").map(String.init).first(where: { $0.hasPrefix("http://") || $0.hasPrefix("https://") }),
+                  let streamURL = URL(string: line) else {
+                throw VideoStreamResolverError.noStreamURL
+            }
+            return streamURL
+        }.value
     }
 }
 
@@ -143,7 +256,11 @@ public enum MagnetUtilities {
         "udp://tracker.opentrackr.org:1337/announce",
         "udp://tracker.openbittorrent.com:6969/announce",
         "udp://tracker.torrent.eu.org:451/announce",
-        "udp://open.stealth.si:80/announce"
+        "udp://open.stealth.si:80/announce",
+        "udp://explodie.org:6969/announce",
+        "wss://tracker.openwebtorrent.com",
+        "wss://tracker.btorrent.xyz",
+        "wss://tracker.fastcast.nz"
     ]
 
     public static func magnetWithDefaultTrackers(_ url: URL) -> URL {
@@ -173,7 +290,26 @@ public struct ExternalProgress: Equatable, Sendable {
 }
 
 public enum ExternalOutputParser {
+    private struct BridgeEvent: Decodable {
+        let type: String
+        let downloaded: Int64?
+        let total: Int64?
+        let speed: Double?
+        let progress: Double?
+        let path: String?
+        let url: String?
+    }
+
+    private static func bridgeEvent(_ line: String) -> BridgeEvent? {
+        guard line.hasPrefix("{"), let data = line.data(using: .utf8) else { return nil }
+        return try? JSONDecoder().decode(BridgeEvent.self, from: data)
+    }
+
     public static func parseProgress(_ line: String) -> ExternalProgress? {
+        if let event = bridgeEvent(line), event.type == "progress" {
+            let percent = min(100, max(0, (event.progress ?? 0) * 100))
+            return ExternalProgress(percent: percent, totalBytes: event.total, downloadedBytes: event.downloaded, speedBytesPerSecond: event.speed)
+        }
         if let groups = match(pattern: #"([0-9]+(?:\.[0-9]+)?)(B|KiB|MiB|GiB)\/([0-9]+(?:\.[0-9]+)?)(B|KiB|MiB|GiB)\((\d+)%\)"#, in: line), groups.count >= 6 {
             let downloaded = byteCount(value: groups[1], unit: groups[2])
             let total = byteCount(value: groups[3], unit: groups[4])
@@ -191,6 +327,9 @@ public enum ExternalOutputParser {
     }
 
     public static func parseFinalPath(_ line: String) -> String? {
+        if let event = bridgeEvent(line), event.type == "finalPath" || event.type == "done" {
+            return event.path
+        }
         if let groups = match(pattern: #"Download complete:\s*(.+)$"#, in: line), groups.count >= 2 {
             return groups[1].trimmingCharacters(in: .whitespacesAndNewlines)
         }
@@ -201,6 +340,15 @@ public enum ExternalOutputParser {
             return groups[1]
         }
         return nil
+    }
+
+    public static func parseStreamURL(_ line: String) -> URL? {
+        guard let event = bridgeEvent(line), event.type == "stream", let url = event.url else { return nil }
+        return URL(string: url)
+    }
+
+    public static func parseDone(_ line: String) -> Bool {
+        bridgeEvent(line)?.type == "done"
     }
 
     private static func match(pattern: String, in line: String) -> [String]? {
