@@ -447,6 +447,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
     public var videoWriteSubtitles: Bool
     public var videoWriteThumbnail: Bool
     public var httpUserAgent: String
+    public var maxNetworkRetries: Int
     public var torrentNetwork: TorrentNetworkSettings
 
     public init(
@@ -479,6 +480,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
         videoWriteSubtitles: Bool = false,
         videoWriteThumbnail: Bool = false,
         httpUserAgent: String = NetworkClientIdentity.defaultUserAgent,
+        maxNetworkRetries: Int = 8,
         torrentNetwork: TorrentNetworkSettings = TorrentNetworkSettings()
     ) {
         self.maxConcurrentDownloads = max(1, maxConcurrentDownloads)
@@ -510,6 +512,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
         self.videoWriteSubtitles = videoWriteSubtitles
         self.videoWriteThumbnail = videoWriteThumbnail
         self.httpUserAgent = NetworkClientIdentity.effectiveUserAgent(httpUserAgent)
+        self.maxNetworkRetries = max(0, min(20, maxNetworkRetries))
         self.torrentNetwork = torrentNetwork
     }
 
@@ -543,6 +546,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
         case videoWriteSubtitles
         case videoWriteThumbnail
         case httpUserAgent
+        case maxNetworkRetries
         case torrentNetwork
     }
 
@@ -579,6 +583,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
             videoWriteSubtitles: try container.decodeIfPresent(Bool.self, forKey: .videoWriteSubtitles) ?? defaults.videoWriteSubtitles,
             videoWriteThumbnail: try container.decodeIfPresent(Bool.self, forKey: .videoWriteThumbnail) ?? defaults.videoWriteThumbnail,
             httpUserAgent: try container.decodeIfPresent(String.self, forKey: .httpUserAgent) ?? defaults.httpUserAgent,
+            maxNetworkRetries: try container.decodeIfPresent(Int.self, forKey: .maxNetworkRetries) ?? defaults.maxNetworkRetries,
             torrentNetwork: try container.decodeIfPresent(TorrentNetworkSettings.self, forKey: .torrentNetwork) ?? defaults.torrentNetwork
         )
     }
@@ -614,6 +619,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
         try container.encode(videoWriteSubtitles, forKey: .videoWriteSubtitles)
         try container.encode(videoWriteThumbnail, forKey: .videoWriteThumbnail)
         try container.encode(httpUserAgent, forKey: .httpUserAgent)
+        try container.encode(maxNetworkRetries, forKey: .maxNetworkRetries)
         try container.encode(torrentNetwork, forKey: .torrentNetwork)
     }
 }

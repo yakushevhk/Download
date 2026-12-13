@@ -56,6 +56,21 @@ final class UtilityTests: XCTestCase {
         ])
     }
 
+    func testDroppedURLParserExtractsLinksFromHTMLAndURIList() {
+        XCTAssertEqual(
+            DroppedURLParser.downloadableURLs(in: "<a href=\"http://example.com/about.html\">About</a>"),
+            ["http://example.com/about.html"]
+        )
+        XCTAssertEqual(
+            DroppedURLParser.downloadableURLs(in: "# comment\nhttp://example.com/file.zip\nhttp://example.com/file.zip"),
+            ["http://example.com/file.zip"]
+        )
+        XCTAssertEqual(
+            DroppedURLParser.downloadableURLs(in: "download <https://example.com/a(1).zip>."),
+            ["https://example.com/a(1).zip"]
+        )
+    }
+
     func testScheduleWindow() throws {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(secondsFromGMT: 0)!
@@ -95,6 +110,9 @@ final class UtilityTests: XCTestCase {
         XCTAssertFalse(settings.compactRows)
         XCTAssertTrue(settings.showMenuBarSpeed)
         XCTAssertEqual(settings.remoteControlPort, 46123)
+        XCTAssertEqual(settings.maxNetworkRetries, 8)
+        XCTAssertEqual(AppSettings(maxNetworkRetries: 99).maxNetworkRetries, 20)
+        XCTAssertEqual(AppSettings(maxNetworkRetries: -2).maxNetworkRetries, 0)
     }
 
     func testBatchURLExpanderSupportsPaddingStepsAndDescendingRanges() {

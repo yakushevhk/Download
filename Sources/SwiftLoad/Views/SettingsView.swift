@@ -119,6 +119,10 @@ struct SettingsView: View {
             }
 
             Section("HTTP") {
+                Stepper("Автоматических повторов сети: \(manager.settings.maxNetworkRetries)", value: $manager.settings.maxNetworkRetries, in: 0...20)
+                Text("0 — сразу считать временный сбой ошибкой; части файла всё равно сохраняются для ручной докачки.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                 TextField("User-Agent", text: $manager.settings.httpUserAgent)
                     .textFieldStyle(.roundedBorder)
                 HStack {

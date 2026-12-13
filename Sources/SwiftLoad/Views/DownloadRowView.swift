@@ -1,9 +1,13 @@
 import SwiftUI
 import SwiftLoadCore
+import AppKit
 
 struct DownloadRowView: View {
+    @EnvironmentObject private var manager: DownloadManager
     let item: DownloadItem
     var compact: Bool = false
+    var isSelected: Bool = false
+    @State private var isHovering = false
 
     var body: some View {
         HStack(spacing: 12) {
@@ -24,9 +28,14 @@ struct DownloadRowView: View {
                         .font(.headline)
                         .lineLimit(1)
                     Spacer()
-                    Text(item.status.displayName)
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(statusColor)
+                    Group {
+                        if showsQuickActions {
+                            quickActions
+                        } else {
+                            statusBadge
+                        }
+                    }
+                    .frame(width: compact ? 82 : 92, alignment: .trailing)
                 }
 
                 ProgressView(value: item.progress)
@@ -35,6 +44,8 @@ struct DownloadRowView: View {
 
                 HStack(spacing: 12) {
                     Text("\(ByteFormat.string(item.downloadedBytes)) / \(ByteFormat.string(item.totalBytes))")
+                    Text(ByteFormat.percent(item.progress))
+                        .monospacedDigit()
                     Text(ByteFormat.speed(item.speedBytesPerSecond))
                     Text("ETA \(ByteFormat.duration(item.etaSeconds))")
                     if !compact {
@@ -69,6 +80,66 @@ struct DownloadRowView: View {
             }
         }
         .padding(.vertical, compact ? 2 : 6)
+        .onHover { isHovering = $0 }
+    }
+
+    private var showsQuickActions: Bool {
+        (isHovering || isSelected) && hasQuickActions
+    }
+
+    private var hasQuickActions: Bool {
+        item.status.canStart || item.status == .downloading || item.status == .failed || item.finalPath != nil
+    }
+
+    private var statusBadge: some View {
+        Text(item.status.displayName)
+            .font(.caption2.weight(.semibold))
+            .foregroundStyle(statusColor)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 2)
+            .background(statusColor.opacity(0.12), in: Capsule())
+            .overlay(Capsule().stroke(statusColor.opacity(0.16), lineWidth: 1))
+    }
+
+    private var quickActions: some View {
+        HStack(spacing: 4) {
+            if item.status.canStart && item.status != .failed {
+                quickActionButton(systemImage: "play.fill", help: "Старт/продолжить") {
+                    Task { await manager.startDownload(id: item.id) }
+                }
+            }
+            if item.status == .downloading {
+                quickActionButton(systemImage: "pause.fill", help: "Пауза") {
+                    manager.pauseDownload(id: item.id)
+                }
+            }
+            if item.status == .failed {
+                quickActionButton(systemImage: "arrow.clockwise", help: "Повторить") {
+                    Task { await manager.startDownload(id: item.id) }
+                }
+            }
+            if let finalPath = item.finalPath, item.status == .completed {
+                quickActionButton(systemImage: "folder", help: "Показать в Finder") {
+                    NSWorkspace.shared.activateFileViewerSelecting([finalPath])
+                }
+            }
+        }
+        .padding(.horizontal, 5)
+        .padding(.vertical, 3)
+        .background(.regularMaterial, in: Capsule())
+        .overlay(Capsule().stroke(Color.primary.opacity(0.08), lineWidth: 1))
+    }
+
+    private func quickActionButton(systemImage: String, help: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: compact ? 9 : 10, weight: .semibold))
+                .frame(width: compact ? 20 : 22, height: compact ? 18 : 20)
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.primary)
+        .help(help)
+        .accessibilityLabel(help)
     }
 
     private var statusIcon: String {

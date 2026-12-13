@@ -81,16 +81,50 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   }
 });
 
+function cancelBrowserDownload(id) {
+  return new Promise((resolve) => chrome.downloads.cancel(id, resolve));
+}
+
+function eraseBrowserDownload(id) {
+  return new Promise((resolve) => chrome.downloads.erase({ id }, resolve));
+}
+
+const restartedDownloadURLs = new Map();
+
+function restartBrowserDownload(url) {
+  return new Promise((resolve, reject) => {
+    chrome.downloads.download({ url, saveAs: false }, (downloadId) => {
+      if (chrome.runtime.lastError || downloadId === undefined) {
+        reject(new Error(chrome.runtime.lastError?.message || "browser restart failed"));
+      } else {
+        resolve(downloadId);
+      }
+    });
+  });
+}
+
 chrome.downloads.onCreated.addListener(async (item) => {
+  const restartedAt = restartedDownloadURLs.get(item.url) || 0;
+  if (restartedAt && Date.now() - restartedAt < 10_000) {
+    restartedDownloadURLs.delete(item.url);
+    return;
+  }
   const settings = await getSettings();
   if (!settings.interceptDownloads || !shouldIntercept(item, settings)) return;
+
+  await cancelBrowserDownload(item.id);
   try {
     await sendToSwiftLoad(item.url, item.referrer);
-    chrome.downloads.cancel(item.id);
-    chrome.downloads.erase({ id: item.id });
+    await eraseBrowserDownload(item.id);
     flashBadge("↓", "#1c62b9");
   } catch (_) {
     flashBadge("!", "#b3261e", 1800);
-    // If SwiftLoad is not running, keep the normal browser download.
+    try {
+      await eraseBrowserDownload(item.id);
+      restartedDownloadURLs.set(item.url, Date.now());
+      await restartBrowserDownload(item.url);
+    } catch (_) {
+      // Keep the extension quiet if Chrome cannot restart the original URL.
+    }
   }
 });

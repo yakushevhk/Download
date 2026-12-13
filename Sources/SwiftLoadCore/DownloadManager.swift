@@ -1350,11 +1350,12 @@ public final class DownloadManager: ObservableObject {
                 return
             }
 
-            if shouldRetry(error), (retryCounts[downloadID] ?? 0) < 8 {
+            let maxRetries = settings.maxNetworkRetries
+            if shouldRetry(error), (retryCounts[downloadID] ?? 0) < maxRetries {
                 let attempt = (retryCounts[downloadID] ?? 0) + 1
                 retryCounts[downloadID] = attempt
                 downloads[itemIndex].status = .waiting
-                downloads[itemIndex].errorMessage = "\(error.localizedDescription). Автоматический повтор \(attempt)/8"
+                downloads[itemIndex].errorMessage = "\(error.localizedDescription). Автоматический повтор \(attempt)/\(maxRetries)"
                 saveNow()
                 scheduleRetry(downloadID: downloadID, attempt: attempt)
             } else {

@@ -17,6 +17,7 @@ struct AddDownloadView: View {
     @State private var perDownloadLimitKB = 0
     @State private var isAdding = false
     @State private var errorMessage: String?
+    @State private var probeMessage: String?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -60,6 +61,21 @@ struct AddDownloadView: View {
                 }
             }
             .formStyle(.grouped)
+
+            HStack {
+                Text("валидных ссылок: \(validURLs.count)")
+                    .font(.caption)
+                    .foregroundStyle(validURLs.isEmpty ? Color.secondary : Color.green)
+                if let probeMessage {
+                    Text(probeMessage)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                Spacer()
+            }
+            .padding(.horizontal)
+            .padding(.top, 4)
 
             if let errorMessage {
                 Text(errorMessage)
@@ -145,6 +161,7 @@ struct AddDownloadView: View {
     private func probe() {
         isAdding = true
         errorMessage = nil
+        probeMessage = nil
         Task {
             do {
                 guard let first = validURLs.first, let url = URL(string: first) else {
@@ -157,6 +174,9 @@ struct AddDownloadView: View {
                 let probe = try await URLProber.probe(url: url, headers: probeHeaders, proxy: manager.settings.proxy)
                 await MainActor.run {
                     fileName = probe.suggestedFileName
+                    let size = probe.totalBytes.map { ByteFormat.string($0) } ?? "размер неизвестен"
+                    let range = probe.supportsRanges ? "докачка/части поддерживаются" : "один поток"
+                    probeMessage = "\(size) · \(range)"
                     errorMessage = nil
                     isAdding = false
                 }

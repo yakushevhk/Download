@@ -597,6 +597,22 @@ final class DownloadManagerIntegrationTests: XCTestCase {
         }
     }
 
+    func testRemoveCompletedPreservesOrDeletesOutputDependingOnFlag() async throws {
+        for deleteFile in [false, true] {
+            let manager = try makeManager()
+            let id = try await manager.addDownload(urlString: url("/small.bin").absoluteString, parts: 1, startImmediately: true)
+            try await waitUntil(timeout: 10) {
+                manager.item(id: id)?.status == .completed
+            }
+            let finalPath = try XCTUnwrap(manager.item(id: id)?.finalPath)
+            XCTAssertTrue(FileManager.default.fileExists(atPath: finalPath.path))
+
+            manager.removeDownload(id: id, deleteFile: deleteFile)
+            XCTAssertNil(manager.item(id: id))
+            XCTAssertEqual(FileManager.default.fileExists(atPath: finalPath.path), !deleteFile)
+        }
+    }
+
     func testPermanentHTTPFailureDoesNotEnterRetryLoop() async throws {
         let manager = try makeManager()
         let id = try await manager.addDownload(urlString: url("/missing.bin").absoluteString, parts: 1, startImmediately: true)
@@ -604,6 +620,17 @@ final class DownloadManagerIntegrationTests: XCTestCase {
             manager.item(id: id)?.status == .failed
         }
         XCTAssertEqual(manager.item(id: id)?.errorMessage, "HTTP 404")
+    }
+
+    func testZeroConfiguredNetworkRetriesFailsTransientDownloadImmediately() async throws {
+        let manager = try makeManager()
+        manager.settings.maxNetworkRetries = 0
+        let id = try await manager.addDownload(urlString: url("/flaky.bin").absoluteString, parts: 1, startImmediately: true)
+        try await waitUntil(timeout: 5) {
+            manager.item(id: id)?.status == .failed
+        }
+        XCTAssertFalse(manager.item(id: id)?.errorMessage?.contains("Автоматический повтор") == true)
+        XCTAssertGreaterThan(manager.item(id: id)?.downloadedBytes ?? 0, 0)
     }
 
     func testServerOutageHonorsRetryBackoffInsteadOfQueueRestartLoop() async throws {

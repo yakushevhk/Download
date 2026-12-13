@@ -58,6 +58,26 @@ public enum ClipboardURLParser {
     }
 }
 
+public enum DroppedURLParser {
+    public static func downloadableURLs(in text: String) -> [String] {
+        let direct = ClipboardURLParser.downloadableURLs(in: text)
+        guard direct.isEmpty else { return direct }
+
+        let pattern = #"(?i)(?:https?|ftp)://[^\s<>\"']+|magnet:\?[^\s<>\"']+"#
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
+        let range = NSRange(text.startIndex..<text.endIndex, in: text)
+        var seen = Set<String>()
+        return regex.matches(in: text, range: range).compactMap { match in
+            guard let matchRange = Range(match.range, in: text) else { return nil }
+            var candidate = String(text[matchRange])
+            while let last = candidate.last, ",.;)]}".contains(last) {
+                candidate.removeLast()
+            }
+            return URLHelpers.isDownloadableURL(candidate) && seen.insert(candidate).inserted ? candidate : nil
+        }
+    }
+}
+
 public enum URLHelpers {
     public static func isDownloadableURL(_ string: String) -> Bool {
         guard let url = URL(string: string.trimmingCharacters(in: .whitespacesAndNewlines)),

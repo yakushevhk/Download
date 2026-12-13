@@ -17,7 +17,7 @@ SwiftLoad keeps download state on disk and updates it while downloads progress. 
 
 ## Network interruption
 
-- Temporary network failures are retried automatically up to 8 times with exponential backoff, covering roughly a minute of intermittent connectivity.
+- Temporary network failures are retried automatically with exponential backoff. The retry count is configurable from 0 to 20 in **Settings → Network → HTTP** and defaults to 8, covering roughly a minute of intermittent connectivity at the default value.
 - Permanent HTTP failures such as `401`, `403`, `404`, `410` and `416` do not enter a retry loop.
 - If automatic retries are exhausted, the download becomes **failed**, but partial segment data is preserved. Use **Resume**/`⌘R` after the network or server is available again.
 

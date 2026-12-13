@@ -2,6 +2,28 @@
 
 All notable changes to SwiftLoad are documented here. The format is inspired by [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.6.2] - 2026-12-13
+
+### Added
+
+- Polished native list UI with capsule status badges, hover/selection quick actions and exact percent/speed metadata in rows.
+- Aggregate active-transfer bar with circular overall progress, active count, current total speed and remaining bytes.
+- Configurable automatic network retry count from 0 to 20 attempts in Settings; the default remains 8.
+- Add Download now shows the number of valid URLs and probe results with file size plus range/resume support.
+- Drag-and-drop now handles browser file-download links, selected text, URI lists, HTML link representations, multiple payloads and duplicate URLs more robustly.
+
+### Fixed
+
+- Dragging browser file links or plain selected URL text into the app reliably creates exactly one download; `.torrent` drop behavior is preserved.
+- Browser-download interception now cancels the browser transfer before handoff, reducing small-file races, and restarts one normal browser download if SwiftLoad is unavailable instead of loop-canceling.
+- Destructive delete-file action now asks for explicit confirmation before removing both the list entry and the output file.
+- Search focus is released when selecting rows; the first Escape clears search text and the second removes keyboard focus.
+- Browser extension JavaScript and manifest are validated as part of the test script.
+
+### Notes
+
+- Some browsers do not expose any loadable URL representation when dragging an ordinary webpage link. Use the extension context-menu handoff for those links; browser file-download links, copied URLs and selected URL text are supported by drag-and-drop.
+
 ## [0.6.1] - 2026-12-13
 
 ### Added

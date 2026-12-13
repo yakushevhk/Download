@@ -5,6 +5,16 @@ import SwiftLoadCore
 import AppKit
 #endif
 
+private actor DropIngestor {
+    private var claimed = Set<String>()
+
+    func claim(_ value: String) -> Bool {
+        guard !claimed.contains(value) else { return false }
+        claimed.insert(value)
+        return true
+    }
+}
+
 private struct SearchFocusModifier: ViewModifier {
     var focused: FocusState<Bool>.Binding
 
@@ -31,11 +41,37 @@ struct RootView: View {
     @State private var streamingItem: DownloadItem?
     @State private var previewItem: DownloadItem?
     @State private var refreshLinkItem: DownloadItem?
+    @State private var diskDeleteItem: DownloadItem?
     @State private var detailsVisible = true
     @State private var showingShortcuts = false
     @FocusState private var searchFocused: Bool
     @State private var keyMonitor: Any?
     @State private var commandObservers: [NSObjectProtocol] = []
+
+    private static var dropContentTypes: [UTType] {
+        var types: [UTType] = [.url, .fileURL, .html, .text, .plainText, .utf8PlainText]
+        types += [
+            UTType(mimeType: "text/uri-list"),
+            UTType(mimeType: "text/html")
+        ].compactMap { $0 }
+        return types
+    }
+
+    private static var droppedTextTypeIdentifiers: [String] {
+        [
+            UTType(mimeType: "text/uri-list")?.identifier,
+            UTType(mimeType: "text/html")?.identifier,
+            "text/uri-list",
+            "public.html",
+            "text/html",
+            UTType.utf8PlainText.identifier,
+            UTType.plainText.identifier,
+            UTType.text.identifier,
+            "public.utf8-plain-text",
+            "public.plain-text",
+            "public.text"
+        ].compactMap { $0 }
+    }
 
     private var filteredDownloads: [DownloadItem] {
         switch sidebarSelection ?? "all" {
@@ -120,12 +156,13 @@ struct RootView: View {
                 if let clipboardURL = manager.clipboardCandidate {
                     clipboardBanner(clipboardURL)
                 }
+                activeTransferBanner
                 downloadsList
                 statusBar
                 if detailsVisible, let selected = visibleDownloads.first(where: { selectedIDs.contains($0.id) }) {
                     Divider()
                     DownloadDetailView(item: selected, onStream: { streamingItem = selected }, onPreview: { previewItem = selected }, onRefreshLink: { refreshLinkItem = selected })
-                        .frame(height: 292)
+                        .frame(height: 318)
                         .padding(.horizontal)
                 }
             }
@@ -170,6 +207,20 @@ struct RootView: View {
             } message: {
                 Text(errorMessage ?? "")
             }
+            .confirmationDialog("Удалить файл с диска?", isPresented: Binding(get: { diskDeleteItem != nil }, set: { if !$0 { diskDeleteItem = nil } })) {
+                if let item = diskDeleteItem {
+                    Button("Удалить файл и запись", role: .destructive) {
+                        manager.removeDownload(id: item.id, deleteFile: true)
+                        selectedIDs.remove(item.id)
+                        diskDeleteItem = nil
+                    }
+                }
+                Button("Отмена", role: .cancel) { diskDeleteItem = nil }
+            } message: {
+                if let item = diskDeleteItem {
+                    Text("«\(item.fileName)» будет удалён вместе с файлом на диске. Это действие нельзя отменить.")
+                }
+            }
         }
         .onAppear {
             installCommandObservers()
@@ -179,7 +230,7 @@ struct RootView: View {
             removeCommandObservers()
             removeKeyboardMonitor()
         }
-        .onDrop(of: [.text, .url, .fileURL], isTargeted: nil) { providers in
+        .onDrop(of: Self.dropContentTypes, isTargeted: nil) { providers in
             handleDrop(providers)
             return true
         }
@@ -204,6 +255,75 @@ struct RootView: View {
         case "Документы": return "doc.text"
         case "Архивы": return "archivebox"
         default: return "folder"
+        }
+    }
+
+    private var activeTransferItems: [DownloadItem] {
+        manager.downloads.filter { $0.status.isActive }
+    }
+
+    private var activeTransferProgress: Double {
+        let items = activeTransferItems
+        let sized = items.filter { ($0.totalBytes ?? 0) > 0 }
+        guard !sized.isEmpty else {
+            guard !items.isEmpty else { return 0 }
+            return items.reduce(0) { $0 + $1.progress } / Double(items.count)
+        }
+        let total = sized.reduce(Int64(0)) { $0 + ($1.totalBytes ?? 0) }
+        let downloaded = sized.reduce(Int64(0)) { $0 + min($1.downloadedBytes, $1.totalBytes ?? $1.downloadedBytes) }
+        guard total > 0 else { return 0 }
+        return min(1, Double(downloaded) / Double(total))
+    }
+
+    private var activeTransferRemainingBytes: Int64? {
+        let sized = activeTransferItems.filter { ($0.totalBytes ?? 0) > 0 }
+        guard !sized.isEmpty else { return nil }
+        let total = sized.reduce(Int64(0)) { $0 + ($1.totalBytes ?? 0) }
+        let downloaded = sized.reduce(Int64(0)) { $0 + min($1.downloadedBytes, $1.totalBytes ?? $1.downloadedBytes) }
+        return max(0, total - downloaded)
+    }
+
+    private var activeTransferBanner: some View {
+        Group {
+            if !activeTransferItems.isEmpty {
+                HStack(spacing: 12) {
+                    ZStack {
+                        Circle()
+                            .stroke(Color.secondary.opacity(0.18), lineWidth: 4)
+                        Circle()
+                            .trim(from: 0, to: CGFloat(activeTransferProgress))
+                            .stroke(Color.blue, style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                            .rotationEffect(.degrees(-90))
+                        Text(ByteFormat.percent(activeTransferProgress))
+                            .font(.system(size: 9, weight: .semibold).monospacedDigit())
+                    }
+                    .frame(width: 38, height: 38)
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Активная передача")
+                            .font(.caption.weight(.semibold))
+                        Text("Активно: \(activeTransferItems.count) · \(ByteFormat.speed(manager.totalSpeedBytesPerSecond))")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    if let remaining = activeTransferRemainingBytes {
+                        VStack(alignment: .trailing, spacing: 2) {
+                            Text("Осталось")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                            Text(ByteFormat.string(remaining))
+                                .font(.caption.monospacedDigit().weight(.medium))
+                        }
+                    }
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 7)
+                .background(.bar)
+                .overlay(alignment: .bottom) {
+                    Divider()
+                }
+            }
         }
     }
 
@@ -240,13 +360,14 @@ struct RootView: View {
                 ScrollView {
                     LazyVStack(spacing: 0) {
                         ForEach(visibleDownloads) { item in
-                            DownloadRowView(item: item, compact: manager.settings.compactRows)
+                            DownloadRowView(item: item, compact: manager.settings.compactRows, isSelected: selectedIDs.contains(item.id))
                                 .id("\(item.id.uuidString)-\(manager.settings.compactRows)")
                                 .frame(maxWidth: .infinity, minHeight: manager.settings.compactRows ? 38 : 58, alignment: .leading)
                                 .padding(.horizontal, 12)
                                 .background(selectedIDs.contains(item.id) ? Color.accentColor.opacity(0.22) : Color.clear)
                                 .contentShape(Rectangle())
                                 .onTapGesture(count: 2) {
+                                    releaseSearchFocus()
                                     selectedIDs = [item.id]
                                     if manager.canStream(item) {
                                         streamingItem = item
@@ -255,6 +376,7 @@ struct RootView: View {
                                     }
                                 }
                                 .onTapGesture {
+                                    releaseSearchFocus()
                                     if NSEvent.modifierFlags.contains(.command) {
                                         if selectedIDs.contains(item.id) {
                                             selectedIDs.remove(item.id)
@@ -415,7 +537,7 @@ struct RootView: View {
         }
         Button("Удалить из списка", role: .destructive) { manager.removeDownload(id: item.id) }
         if item.finalPath != nil {
-            Button("Удалить из списка и с диска", role: .destructive) { manager.removeDownload(id: item.id, deleteFile: true) }
+            Button("Удалить из списка и с диска…", role: .destructive) { diskDeleteItem = item }
         }
     }
 
@@ -531,9 +653,17 @@ struct RootView: View {
     private func installKeyboardMonitor() {
         guard keyMonitor == nil else { return }
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            guard !event.isARepeat, !Self.isEditingText else { return event }
             if NSApp.keyWindow?.isSheet == true { return event }
             let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
+            if event.keyCode == 53, flags.isEmpty, searchFocused {
+                if searchText.isEmpty {
+                    releaseSearchFocus()
+                } else {
+                    searchText = ""
+                }
+                return nil
+            }
+            guard !event.isARepeat, !Self.isEditingText else { return event }
             if flags == .command {
                 switch event.keyCode {
                 case 0 where !visibleDownloads.isEmpty:
@@ -601,6 +731,13 @@ struct RootView: View {
             guard let window = NSApp.keyWindow,
                   let searchField = Self.findSearchField(in: window.contentView) else { return }
             window.makeFirstResponder(searchField)
+        }
+    }
+
+    private func releaseSearchFocus() {
+        searchFocused = false
+        if Self.isEditingText {
+            NSApp.keyWindow?.makeFirstResponder(nil)
         }
     }
 
@@ -679,35 +816,108 @@ struct RootView: View {
     }
 
     private func handleDrop(_ providers: [NSItemProvider]) {
+        let ingestor = DropIngestor()
         for provider in providers {
-            _ = provider.loadObject(ofClass: URL.self) { object, _ in
-                guard let url = object, url.isFileURL, url.pathExtension.lowercased() == "torrent" else { return }
-                Task { @MainActor in
-                    if pendingTorrentURL == nil {
-                        pendingTorrentURL = url
-                    } else {
-                        do {
-                            _ = try await manager.addTorrentFile(at: url)
-                        } catch {
-                            errorMessage = error.localizedDescription
-                        }
-                    }
-                }
+            loadDroppedURL(from: provider, ingestor: ingestor)
+            loadDroppedText(from: provider, ingestor: ingestor)
+        }
+    }
+
+    private func loadDroppedURL(from provider: NSItemProvider, ingestor: DropIngestor) {
+        let identifiers = [UTType.url.identifier, UTType.fileURL.identifier]
+        guard let identifier = identifiers.first(where: { provider.hasItemConformingToTypeIdentifier($0) }) else { return }
+        provider.loadItem(forTypeIdentifier: identifier, options: nil) { item, _ in
+            let url: URL?
+            switch item {
+            case let value as URL:
+                url = value
+            case let value as String:
+                url = URL(string: value)
+            case let value as Data:
+                url = URL(string: String(decoding: value, as: UTF8.self))
+            default:
+                url = nil
             }
-            _ = provider.loadObject(ofClass: String.self) { object, _ in
-                guard let text = object else { return }
-                let urls = text
-                    .components(separatedBy: .newlines)
-                    .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-                    .filter { URLHelpers.isDownloadableURL($0) }
-                guard !urls.isEmpty else { return }
-                Task { @MainActor in
-                    for url in urls {
-                        _ = try? await manager.addDownload(urlString: url, startImmediately: true)
-                    }
-                }
+            guard let url else { return }
+            Task { @MainActor in
+                await handleDroppedURL(url, ingestor: ingestor)
             }
         }
+    }
+
+    private func loadDroppedText(from provider: NSItemProvider, ingestor: DropIngestor) {
+        let identifiers = Self.droppedTextTypeIdentifiers
+        var candidates: [String] = []
+        for identifier in identifiers + provider.registeredTypeIdentifiers where !candidates.contains(identifier) {
+            if identifiers.contains(identifier) {
+                guard provider.hasItemConformingToTypeIdentifier(identifier) else { continue }
+            }
+            candidates.append(identifier)
+        }
+        for identifier in candidates {
+            provider.loadItem(forTypeIdentifier: identifier, options: nil) { item, _ in
+                if item == nil {
+                    provider.loadDataRepresentation(forTypeIdentifier: identifier) { data, _ in
+                        if let data {
+                            processDroppedRepresentation(data, ingestor: ingestor)
+                        }
+                    }
+                    return
+                }
+                processDroppedRepresentation(item, ingestor: ingestor)
+            }
+        }
+    }
+
+    private func processDroppedRepresentation(_ item: Any?, ingestor: DropIngestor) {
+        let text: String?
+        switch item {
+        case let value as String:
+            text = value
+        case let value as Data:
+            text = String(data: value, encoding: .utf8) ?? String(data: value, encoding: .utf16)
+        case let value as NSAttributedString:
+            text = value.string
+        case let value as URL:
+            text = value.absoluteString
+        default:
+            text = nil
+        }
+        guard let text else { return }
+        let urls = DroppedURLParser.downloadableURLs(in: text)
+        guard !urls.isEmpty else { return }
+        Task { @MainActor in
+            for url in urls {
+                await addDroppedDownload(url, ingestor: ingestor)
+            }
+        }
+    }
+
+    @MainActor
+    private func handleDroppedURL(_ url: URL, ingestor: DropIngestor) async {
+        if url.isFileURL, url.pathExtension.lowercased() == "torrent" {
+            guard await ingestor.claim(url.standardizedFileURL.path) else { return }
+            if pendingTorrentURL == nil {
+                pendingTorrentURL = url
+            } else {
+                do {
+                    _ = try await manager.addTorrentFile(at: url)
+                } catch {
+                    errorMessage = error.localizedDescription
+                }
+            }
+            return
+        }
+
+        let candidate = url.absoluteString
+        guard URLHelpers.isDownloadableURL(candidate) else { return }
+        await addDroppedDownload(candidate, ingestor: ingestor)
+    }
+
+    @MainActor
+    private func addDroppedDownload(_ url: String, ingestor: DropIngestor) async {
+        guard await ingestor.claim(url) else { return }
+        _ = try? await manager.addDownload(urlString: url, startImmediately: true)
     }
 
     private func clipboardBanner(_ url: URL) -> some View {
