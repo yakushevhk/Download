@@ -84,7 +84,18 @@ APPLESCRIPT
 fi
 sync
 
-hdiutil detach "$VOLUME" -quiet
+DETACHED=0
+for attempt in 1 2 3 4 5; do
+  if hdiutil detach "$VOLUME" -quiet; then
+    DETACHED=1
+    break
+  fi
+  sleep 1
+done
+if [ "$DETACHED" != "1" ]; then
+  echo "failed to detach temporary DMG after 5 attempts" >&2
+  exit 1
+fi
 MOUNTED=0
 hdiutil convert "$RW_DMG" -format UDZO -imagekey zlib-level=9 -o "$DMG" >/dev/null
 rm -f "$RW_DMG"
