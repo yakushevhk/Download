@@ -1,11 +1,27 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640">
+  <defs>
+    <clipPath id="screenClip">
+      <rect x="518" y="82" width="708" height="466" rx="18"/>
+    </clipPath>
+  </defs>
   <rect width="1280" height="640" fill="#F4F8FF"/>
-  <rect x="0" y="0" width="1280" height="10" fill="#007AFF"/>
-  <image href="SwiftLoadIcon.png" x="104" y="150" width="340" height="340"/>
-  <text x="500" y="225" font-family="Helvetica Neue, Arial, sans-serif" font-size="76" font-weight="700" fill="#10233F">SwiftLoad</text>
-  <text x="503" y="285" font-family="Helvetica Neue, Arial, sans-serif" font-size="34" font-weight="500" fill="#29415F">Native macOS download manager</text>
-  <text x="503" y="345" font-family="Helvetica Neue, Arial, sans-serif" font-size="25" font-weight="400" fill="#526985">HTTP segments · Torrents · Cinema streaming</text>
-  <text x="503" y="385" font-family="Helvetica Neue, Arial, sans-serif" font-size="25" font-weight="400" fill="#526985">Browser integration · Open Source</text>
-  <rect x="503" y="425" width="270" height="54" rx="27" fill="#007AFF"/>
-  <text x="535" y="461" font-family="Helvetica Neue, Arial, sans-serif" font-size="24" font-weight="600" fill="#FFFFFF">Download for Mac</text>
+  <rect x="0" y="0" width="1280" height="8" fill="#007AFF"/>
+
+  <image href="SwiftLoadIcon.png" x="58" y="76" width="132" height="132"/>
+  <text x="208" y="132" font-family="Helvetica Neue, Arial, sans-serif" font-size="55" font-weight="700" fill="#10233F">SwiftLoad</text>
+  <text x="210" y="172" font-family="Helvetica Neue, Arial, sans-serif" font-size="18" font-weight="500" fill="#29415F">Native macOS download manager</text>
+  <line x1="58" y1="242" x2="456" y2="242" stroke="#007AFF" stroke-width="3"/>
+
+  <g font-family="Helvetica Neue, Arial, sans-serif" font-size="23" fill="#334E68">
+    <circle cx="67" cy="289" r="5" fill="#007AFF"/><text x="88" y="297">Segmented HTTP downloads</text>
+    <circle cx="67" cy="332" r="5" fill="#007AFF"/><text x="88" y="340">Torrents + cinema streaming</text>
+    <circle cx="67" cy="375" r="5" fill="#007AFF"/><text x="88" y="383">Browser extension + local API</text>
+    <circle cx="67" cy="418" r="5" fill="#007AFF"/><text x="88" y="426">Open source · MIT</text>
+  </g>
+
+  <rect x="58" y="498" width="266" height="58" rx="29" fill="#007AFF"/>
+  <text x="97" y="535" font-family="Helvetica Neue, Arial, sans-serif" font-size="23" font-weight="600" fill="#FFFFFF">Download for Mac</text>
+
+  <rect x="506" y="70" width="732" height="490" rx="24" fill="#FFFFFF" stroke="#D5E3F5" stroke-width="2"/>
+  <image href="../../docs/screenshots/main-window.png" x="518" y="82" width="708" height="466" preserveAspectRatio="xMidYMid slice" clip-path="url(#screenClip)"/>
 </svg>

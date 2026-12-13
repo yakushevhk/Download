@@ -1,50 +1,103 @@
 <div align="center">
 
-![SwiftLoad](docs/screenshots/social-preview.png)
+<img src="docs/screenshots/social-preview.png" alt="SwiftLoad — native macOS download manager" width="100%">
 
-# SwiftLoad
+<h1>SwiftLoad</h1>
 
-**Native macOS download manager written in Swift and SwiftUI**
+<p><strong>Native macOS download manager written in Swift and SwiftUI</strong></p>
 
-[![Platform](https://img.shields.io/badge/platform-macOS%2014%2B-blue)](docs/installation.md)
-[![Swift](https://img.shields.io/badge/Swift-5-orange)](https://www.swift.org/)
-[![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
-[![CI](https://github.com/yakushevhk/Download/actions/workflows/ci.yml/badge.svg)](https://github.com/yakushevhk/Download/actions/workflows/ci.yml)
-[![Tests](https://img.shields.io/badge/tests-70%20passed%20%C2%B7%202%20skipped-brightgreen)](docs/testing.md)
+<p>
+<a href="docs/installation.md"><img alt="Platform" src="https://img.shields.io/badge/platform-macOS%2014%2B-blue"></a>
+<a href="https://www.swift.org/"><img alt="Swift" src="https://img.shields.io/badge/Swift-5-orange"></a>
+<a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-MIT-green"></a>
+<a href="https://github.com/yakushevhk/Download/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/yakushevhk/Download/actions/workflows/ci.yml/badge.svg"></a>
+<a href="docs/testing.md"><img alt="Tests" src="https://img.shields.io/badge/tests-73%20passed%20%C2%B7%202%20skipped-brightgreen"></a>
+</p>
 
-[Download DMG](https://github.com/yakushevhk/Download/releases/latest) · [Documentation](docs/installation.md) · [Reliability](docs/reliability.md) · [Shortcuts](docs/shortcuts.md) · [Browser extension](docs/browser-extension.md) · [API](docs/api.md)
+<p>
+<a href="https://github.com/yakushevhk/Download/releases/latest">Download DMG</a> ·
+<a href="docs/installation.md">Installation</a> ·
+<a href="docs/shortcuts.md">Keyboard shortcuts</a> ·
+<a href="docs/browser-extension.md">Browser extension</a> ·
+<a href="docs/api.md">API</a> ·
+<a href="docs/reliability.md">Reliability</a>
+</p>
 
 </div>
 
-SwiftLoad is an open-source download manager for macOS in the spirit of Free Download Manager and Motrix. It combines a native segmented HTTP engine, torrents with cinema-style streaming, video-site downloads, browser integration, scheduling, traffic limits and a local automation API in one SwiftUI application.
+SwiftLoad is an open-source download manager for macOS in the spirit of Free Download Manager and Motrix. It combines a native segmented HTTP engine, torrents with cinema-style streaming, video-site downloads, browser integration, scheduling, bandwidth control and a local automation API in one SwiftUI application.
 
-> Русское резюме: нативный менеджер загрузок для macOS с многопоточным скачиванием, торрентами, просмотром видео из торрента во время докачки, YouTube/video downloads, браузерным расширением, лимитами скорости, планировщиком и локальным API. Готовый DMG лежит в [Releases](https://github.com/yakushevhk/Download/releases/latest).
+> Русское резюме: нативный менеджер загрузок для macOS с многопоточным скачиванием, торрентами, просмотром видео из торрента во время докачки, YouTube/video downloads, браузерным расширением, лимитами скорости, планировщиком, шорткатами и локальным API. Готовый DMG лежит в [Releases](https://github.com/yakushevhk/Download/releases/latest).
 
-## Screenshots
+## Why SwiftLoad
 
-| Download list, status bar and details | Cinema mode |
+| Native core | Torrents and cinema | Browser workflow | Power-user control |
+| --- | --- | --- | --- |
+| HTTP/HTTPS downloads split into up to 64 range segments, with pause/resume, retry, hash validation and recovery after relaunch. | Inspect and select torrent files, track pieces, seed and start watching video while the download is still in progress. | Send pages, links, magnets and scanned files from Chrome/Edge/Chromium, optionally intercepting browser downloads. | Keyboard-first UI, speed limits, scheduler, proxies, custom headers, detailed transfer maps and a localhost automation API. |
+
+## Visual tour
+
+<div align="center">
+
+<img src="docs/screenshots/swiftload-tour.gif" alt="Animated tour through the dashboard, segment map, cinema mode and browser scanner" width="920">
+
+</div>
+
+### Main window and transfer details
+
+| Active transfers and quick actions | Segment map and per-part progress |
 | --- | --- |
-| ![Main window with status bar and hash details](docs/screenshots/detail-map.png) | ![Cinema mode](docs/screenshots/cinema-mode.png) |
+| ![Active transfer banner, quick actions and polished rows](docs/screenshots/active-transfers.png) | ![Detailed segment map with per-part progress](docs/screenshots/detail-map.png) |
 
-| Torrent files | File preview | Keyboard shortcuts |
-| --- | --- | --- |
-| ![Torrent files](docs/screenshots/torrent-files.png) | ![File preview](docs/screenshots/file-preview.png) | ![Keyboard shortcuts](docs/screenshots/shortcuts-help.png) |
+| Dark appearance | Compact list mode |
+| --- | --- |
+| ![SwiftLoad main window in dark appearance](docs/screenshots/dark-mode.png) | ![Compact high-density download list](docs/screenshots/compact-mode.png) |
 
-| Settings | Browser extension | DMG installer |
-| --- | --- | --- |
-| ![Settings](docs/screenshots/settings.png) | ![Browser extension](docs/screenshots/browser-extension.png) | ![DMG installer](docs/screenshots/dmg-installer.png) |
+### Torrents, cinema and file previews
+
+| Cinema mode while downloading | Torrent file selection |
+| --- | --- |
+| ![Cinema mode streaming a torrent during download](docs/screenshots/cinema-mode.png) | ![Multi-file torrent inspection and selection](docs/screenshots/torrent-files.png) |
+
+| Media preview | File metadata and checksum |
+| --- | --- |
+| ![Preview of downloaded video with metadata](docs/screenshots/media-preview.png) | ![Detailed file information and SHA-256 validation](docs/screenshots/file-preview.png) |
+
+### Adding and repairing downloads
+
+| Smart add with probe metadata | Numbered batch series |
+| --- | --- |
+| ![Add Download sheet with validation and probe metadata](docs/screenshots/add-download-probe.png) | ![Batch import with numbered URL series](docs/screenshots/batch-import.png) |
+
+| Refresh an expired link | Menu-bar control |
+| --- | --- |
+| ![Refresh or replace an expired download URL](docs/screenshots/update-link.png) | ![Menu-bar popover with live speed graph](docs/screenshots/menu-bar.png) |
+
+### Network, browser and installation
+
+| Network settings | Network diagnostics |
+| --- | --- |
+| ![Network, proxy and torrent settings](docs/screenshots/settings-network.png) | ![Network diagnostics and endpoint latency](docs/screenshots/network-diagnostics.png) |
+
+| Browser extension scanner | Integration settings |
+| --- | --- |
+| ![Browser extension page scanner and batch selection](docs/screenshots/browser-extension.png) | ![Local API, torrent and video integration settings](docs/screenshots/settings.png) |
+
+| Shortcut help | Branded DMG installer |
+| --- | --- |
+| ![Keyboard shortcut reference inside the app](docs/screenshots/shortcuts-help.png) | ![SwiftLoad DMG installer](docs/screenshots/dmg-installer.png) |
 
 ## Features
 
 ### Downloads and queues
 
 - Multi-connection HTTP/HTTPS downloads using byte-range segments, up to 64 parts.
-- Pause, resume, restart, automatic retry and seamless state recovery after app relaunch.
-- Refresh/replace an expired HTTP/HTTPS link through the context menu, details panel or ⌘L; partial segments are preserved when the replacement file has the same size and range support.
+- Pause, resume, restart, configurable automatic retry and seamless state recovery after app relaunch.
+- Refresh/replace an expired HTTP/HTTPS link through the context menu, details panel or <kbd>⌘</kbd><kbd>L</kbd>; partial segments are preserved when the replacement file has the same size and range support.
 - Queue, priorities, simultaneous-download limit and time-of-day scheduler.
 - Categories with automatic detection and per-category target folders.
 - Search, sorting and bulk actions: start all, pause all, clear completed/failed.
-- Keyboard-first control: direct ⌘V paste-to-download, navigation, selection, file actions, shortcut help and text-field-safe paste behavior.
+- Keyboard-first control: direct <kbd>⌘</kbd><kbd>V</kbd> paste-to-download, navigation, selection, file actions, shortcut help and text-field-safe paste behavior.
 - Batch URL import plus a numbered series generator such as `file[001-100].zip` with padding, step and reverse ranges.
 - SHA-256 verification after completion for native and single-file external downloads, plus on-demand hash calculation/copying in the preview and details panel.
 - Disk-space preflight before starting or resuming downloads with a known remaining size.
@@ -133,7 +186,7 @@ brew install node aria2 yt-dlp ffmpeg
 - `yt-dlp` — video-site downloads and direct playback resolution.
 - `ffmpeg` — merging video/audio and media conversion performed by `yt-dlp`.
 
-## Quick start
+## Build and test
 
 ```sh
 git clone https://github.com/yakushevhk/Download.git
@@ -157,7 +210,19 @@ Build release artifacts:
 # dist/SwiftLoad-macOS.zip
 ```
 
-More details: [installation](docs/installation.md), [building](docs/building.md), [keyboard shortcuts](docs/shortcuts.md), [testing](docs/testing.md).
+## Documentation map
+
+| Topic | Document |
+| --- | --- |
+| Install, first launch and optional dependencies | [docs/installation.md](docs/installation.md) |
+| Build from source and package a DMG | [docs/building.md](docs/building.md) |
+| Keyboard-first workflow | [docs/shortcuts.md](docs/shortcuts.md) |
+| Browser extension install and behavior | [docs/browser-extension.md](docs/browser-extension.md) |
+| Localhost API and examples | [docs/api.md](docs/api.md) |
+| Reliability, retries and resume behavior | [docs/reliability.md](docs/reliability.md) |
+| Test coverage and manual regression notes | [docs/testing.md](docs/testing.md) |
+| Release process | [docs/releasing.md](docs/releasing.md) |
+| Architecture overview | [docs/architecture.md](docs/architecture.md) |
 
 ## Repository layout
 
