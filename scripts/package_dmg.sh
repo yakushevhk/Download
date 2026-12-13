@@ -38,7 +38,18 @@ iconutil -c icns "$ICONSET_DIR" -o /tmp/swiftload-volume.icns
 rm -f "$DMG" "$RW_DMG"
 hdiutil create -size 140m -fs HFS+ -type UDIF -volname "SwiftLoad" "$RW_DMG" >/dev/null
 hdiutil detach "$VOLUME" -quiet 2>/dev/null || true
-hdiutil attach "$RW_DMG" -mountpoint "$VOLUME" -nobrowse -quiet
+ATTACHED=0
+for attempt in 1 2 3 4 5; do
+  if hdiutil attach "$RW_DMG" -mountpoint "$VOLUME" -nobrowse -quiet; then
+    ATTACHED=1
+    break
+  fi
+  sleep 1
+done
+if [ "$ATTACHED" != "1" ]; then
+  echo "failed to attach temporary DMG after 5 attempts" >&2
+  exit 1
+fi
 MOUNTED=1
 
 cp -R "$APP" "$VOLUME/SwiftLoad.app"

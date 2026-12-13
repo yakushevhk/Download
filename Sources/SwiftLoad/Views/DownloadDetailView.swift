@@ -7,6 +7,7 @@ struct DownloadDetailView: View {
     let item: DownloadItem
     var onStream: (() -> Void)? = nil
     var onPreview: (() -> Void)? = nil
+    var onRefreshLink: (() -> Void)? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -38,6 +39,11 @@ struct DownloadDetailView: View {
             if let onPreview {
                 Button("Превью", action: onPreview)
                     .controlSize(.small)
+            }
+            if let onRefreshLink, canRefreshLink {
+                Button("Ссылка", action: onRefreshLink)
+                    .controlSize(.small)
+                    .help("Заменить или обновить ссылку, сохранив докачку при совпадении размера")
             }
             if manager.canStream(item), let onStream {
                 Button("Смотреть", action: onStream)
@@ -122,6 +128,11 @@ struct DownloadDetailView: View {
         .padding(.top, 4)
     }
 
+    private var canRefreshLink: Bool {
+        guard item.status.canStart || item.status == .canceled else { return false }
+        return ["http", "https"].contains(item.url.scheme?.lowercased() ?? "")
+    }
+
     private func detailCell(_ label: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 1) {
             Text(label.uppercased())
@@ -145,6 +156,104 @@ struct DownloadDetailView: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .textSelection(.enabled)
+        }
+    }
+}
+
+struct RefreshLinkView: View {
+    @EnvironmentObject private var manager: DownloadManager
+    @Environment(\.dismiss) private var dismiss
+    let item: DownloadItem
+
+    @State private var urlText = ""
+    @State private var isWorking = false
+    @State private var errorMessage: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Обновить ссылку")
+                    .font(.headline)
+                Text(item.fileName)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Text(item.url.absoluteString)
+                    .font(.caption.monospaced())
+                    .foregroundStyle(.tertiary)
+                    .lineLimit(2)
+                    .truncationMode(.middle)
+                    .textSelection(.enabled)
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Новая ссылка на тот же файл")
+                    .font(.caption.weight(.semibold))
+                TextField("https://…", text: $urlText)
+                    .textFieldStyle(.roundedBorder)
+                    .font(.body.monospaced())
+                Text("Если размер совпадает и сервер поддерживает Range, уже скачанные части сохранятся. При другом размере загрузка начнётся заново.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            if let errorMessage {
+                Label(errorMessage, systemImage: "exclamationmark.triangle")
+                    .font(.caption)
+                    .foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            HStack {
+                Button("Вставить") {
+                    if let text = NSPasteboard.general.string(forType: .string),
+                       let url = ClipboardURLParser.downloadableURLs(in: text).first {
+                        urlText = url
+                    }
+                }
+                .disabled(isWorking)
+                Spacer()
+                Button("Отмена") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                Button("Обновить") { replaceURL() }
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(isWorking || !isValid)
+            }
+        }
+        .padding(18)
+        .frame(width: 560)
+        .onAppear {
+            if let text = NSPasteboard.general.string(forType: .string),
+               let url = ClipboardURLParser.downloadableURLs(in: text).first {
+                urlText = url
+            }
+        }
+    }
+
+    private var isValid: Bool {
+        let scheme = URL(string: urlText.trimmingCharacters(in: .whitespacesAndNewlines))?.scheme?.lowercased() ?? ""
+        return URLHelpers.isDownloadableURL(urlText) && ["http", "https"].contains(scheme)
+    }
+
+    private func replaceURL() {
+        isWorking = true
+        errorMessage = nil
+        Task {
+            do {
+                try await manager.replaceDownloadURL(id: item.id, urlString: urlText)
+                await MainActor.run {
+                    isWorking = false
+                    dismiss()
+                }
+            } catch {
+                await MainActor.run {
+                    isWorking = false
+                    errorMessage = error.localizedDescription
+                }
+            }
         }
     }
 }

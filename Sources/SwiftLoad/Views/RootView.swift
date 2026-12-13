@@ -30,6 +30,7 @@ struct RootView: View {
     @State private var pendingTorrentURL: URL?
     @State private var streamingItem: DownloadItem?
     @State private var previewItem: DownloadItem?
+    @State private var refreshLinkItem: DownloadItem?
     @State private var detailsVisible = true
     @State private var showingShortcuts = false
     @FocusState private var searchFocused: Bool
@@ -123,7 +124,7 @@ struct RootView: View {
                 statusBar
                 if detailsVisible, let selected = visibleDownloads.first(where: { selectedIDs.contains($0.id) }) {
                     Divider()
-                    DownloadDetailView(item: selected, onStream: { streamingItem = selected }, onPreview: { previewItem = selected })
+                    DownloadDetailView(item: selected, onStream: { streamingItem = selected }, onPreview: { previewItem = selected }, onRefreshLink: { refreshLinkItem = selected })
                         .frame(height: 292)
                         .padding(.horizontal)
                 }
@@ -149,6 +150,10 @@ struct RootView: View {
             }
             .sheet(item: $previewItem) { item in
                 FilePreviewView(item: item)
+                    .environmentObject(manager)
+            }
+            .sheet(item: $refreshLinkItem) { item in
+                RefreshLinkView(item: item)
                     .environmentObject(manager)
             }
             .sheet(isPresented: $showingShortcuts) {
@@ -349,6 +354,11 @@ struct RootView: View {
         }
     }
 
+    private func canRefreshLink(_ item: DownloadItem) -> Bool {
+        guard item.status.canStart || item.status == .canceled else { return false }
+        return ["http", "https"].contains(item.url.scheme?.lowercased() ?? "")
+    }
+
     @ViewBuilder
     private func contextMenu(for item: DownloadItem) -> some View {
         if item.status.canStart {
@@ -360,6 +370,9 @@ struct RootView: View {
         if item.status == .failed {
             Button("Повторить") { Task { await manager.startDownload(id: item.id) } }
             Button("Начать заново") { manager.restartDownload(id: item.id) }
+        }
+        if canRefreshLink(item) {
+            Button("Обновить ссылку…") { refreshLinkItem = item }
         }
         if manager.canStream(item) {
             Button("Смотреть поток") { streamingItem = item }
@@ -432,6 +445,11 @@ struct RootView: View {
         NSPasteboard.general.setString(item.url.absoluteString, forType: .string)
     }
 
+    private func refreshSelectedLink() {
+        guard let item = firstSelectedItem, canRefreshLink(item) else { return }
+        refreshLinkItem = item
+    }
+
     private func previewSelectedFile() {
         guard let item = firstSelectedItem else { return }
         previewItem = item
@@ -489,6 +507,7 @@ struct RootView: View {
             (.swiftLoadOpenSelected, { openSelectedFile() }),
             (.swiftLoadRevealSelected, { revealSelectedFile() }),
             (.swiftLoadCopySelectedURL, { copySelectedURL() }),
+            (.swiftLoadRefreshLinkSelected, { refreshSelectedLink() }),
             (.swiftLoadPreviewSelected, { previewSelectedFile() }),
             (.swiftLoadToggleDetails, { detailsVisible.toggle() }),
             (.swiftLoadSelectAll, { selectedIDs = Set(visibleDownloads.map(\.id)) }),
@@ -515,9 +534,21 @@ struct RootView: View {
             guard !event.isARepeat, !Self.isEditingText else { return event }
             if NSApp.keyWindow?.isSheet == true { return event }
             let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
-            if flags == .command, event.keyCode == 9, !clipboardDownloadURLs().isEmpty {
-                pasteClipboardDownloads(showErrors: false)
-                return nil
+            if flags == .command {
+                switch event.keyCode {
+                case 0 where !visibleDownloads.isEmpty:
+                    selectedIDs = Set(visibleDownloads.map(\.id))
+                    return nil
+                case 51 where !selectedItems.isEmpty:
+                    selectedItems.forEach { manager.removeDownload(id: $0.id) }
+                    selectedIDs.removeAll()
+                    return nil
+                case 9 where !clipboardDownloadURLs().isEmpty:
+                    pasteClipboardDownloads(showErrors: false)
+                    return nil
+                default:
+                    break
+                }
             }
 
             if flags.isEmpty || flags == .shift {

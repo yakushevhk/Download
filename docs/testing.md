@@ -6,7 +6,7 @@
 ./scripts/test.sh
 ```
 
-Current local verification before the 0.6.0 release: **67 tests executed, 65 passed, 0 failed, 2 skipped by design**.
+Current local verification before the 0.6.1 release: **72 tests executed, 70 passed, 0 failed, 2 skipped by design**.
 
 ## What is covered
 
@@ -23,6 +23,8 @@ The XCTest suite starts controlled local services and covers:
 - FTP downloads through `curl`, including correct and incorrect external-engine SHA-256 validation;
 - flaky, no-range, unknown-length, redirect, duplicate, proxy and custom-header cases;
 - automatic retry/resume after interrupted connections;
+- replacement of an expired HTTP link with partial-segment reuse when size/range support match and clean reset when they do not;
+- cancellation cleanup of temporary segment files and no retry loop for permanent HTTP errors;
 - fallback to one connection when range responses are inconsistent;
 - appearance/proxy/notification settings persistence;
 - persistent statistics and per-download speed limits;
@@ -66,6 +68,9 @@ For a release candidate, use the published DMG rather than the development build
 - verify the asset hash, DMG layout, copied-app launch, version/build and `/ping`;
 - complete a small HTTP download and compare SHA-256;
 - pause/resume a larger throttled download, verify stable byte accounting and final hash;
+- interrupt the test server or network briefly, confirm automatic retry/resume, then verify a failed download can still resume without losing partial data;
+- verify cancel removes temporary segment data while pause preserves it, and verify remove only deletes the completed file when explicitly requested;
+- use `⌘L`/context-menu update link on a paused partial download, confirm the replacement URL and continued resume behavior;
 - relaunch during an active download and verify automatic state recovery;
 - batch import valid/invalid URLs, test queue ordering, priority, search, sorting, filters and bulk pause/start;
 - manually exercise the shortcut table, especially direct ⌘V outside text fields, normal ⌘V inside text fields, arrows/shift-selection, Space preview, ⌘F search and sheet dismissal;

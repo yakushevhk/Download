@@ -60,7 +60,6 @@ struct SwiftLoadApp: App {
                 Button("Удалить выбранные") {
                     NotificationCenter.default.post(name: .swiftLoadRemoveSelected, object: nil)
                 }
-                .keyboardShortcut(.delete, modifiers: .command)
                 Divider()
                 Button("Пауза для всех") { downloadManager.pauseAll() }
                     .keyboardShortcut("p", modifiers: [.command, .option])
@@ -79,6 +78,10 @@ struct SwiftLoadApp: App {
                     NotificationCenter.default.post(name: .swiftLoadCopySelectedURL, object: nil)
                 }
                 .keyboardShortcut("c", modifiers: [.command, .shift])
+                Button("Обновить ссылку…") {
+                    NotificationCenter.default.post(name: .swiftLoadRefreshLinkSelected, object: nil)
+                }
+                .keyboardShortcut("l", modifiers: .command)
                 Button("Превью файла") {
                     NotificationCenter.default.post(name: .swiftLoadPreviewSelected, object: nil)
                 }
@@ -93,7 +96,6 @@ struct SwiftLoadApp: App {
                 Button("Выбрать все") {
                     NotificationCenter.default.post(name: .swiftLoadSelectAll, object: nil)
                 }
-                .keyboardShortcut("a", modifiers: .command)
             }
             CommandGroup(replacing: .help) {
                 Button("Сочетания клавиш") {
@@ -131,6 +133,7 @@ extension Notification.Name {
     static let swiftLoadOpenSelected = Notification.Name("SwiftLoadOpenSelected")
     static let swiftLoadRevealSelected = Notification.Name("SwiftLoadRevealSelected")
     static let swiftLoadCopySelectedURL = Notification.Name("SwiftLoadCopySelectedURL")
+    static let swiftLoadRefreshLinkSelected = Notification.Name("SwiftLoadRefreshLinkSelected")
     static let swiftLoadPreviewSelected = Notification.Name("SwiftLoadPreviewSelected")
     static let swiftLoadToggleDetails = Notification.Name("SwiftLoadToggleDetails")
     static let swiftLoadSelectAll = Notification.Name("SwiftLoadSelectAll")

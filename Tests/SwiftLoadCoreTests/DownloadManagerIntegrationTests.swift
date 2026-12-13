@@ -538,6 +538,95 @@ final class DownloadManagerIntegrationTests: XCTestCase {
         XCTAssertEqual(try URLHelpers.sha256(fileAt: finalPath), "36dc1ad9bb29fd33fd56bb6f93ecb42f0525a981262718236a29d3552cea2e07")
     }
 
+    func testReplaceDownloadURLPreservesPartialResumeWhenSizeMatches() async throws {
+        let manager = try makeManager()
+        let id = try await manager.addDownload(urlString: url("/slow.bin").absoluteString, parts: 4, startImmediately: true)
+        try await waitUntil(timeout: 8) {
+            (manager.item(id: id)?.downloadedBytes ?? 0) > 128 * 1024
+        }
+        manager.pauseDownload(id: id)
+        XCTAssertEqual(manager.item(id: id)?.status, .paused)
+        let pausedBytes = manager.item(id: id)?.downloadedBytes ?? 0
+        XCTAssertGreaterThan(pausedBytes, 0)
+
+        try await manager.replaceDownloadURL(id: id, urlString: url("/file.bin").absoluteString)
+        let replaced = try XCTUnwrap(manager.item(id: id))
+        XCTAssertEqual(replaced.url.path, "/file.bin")
+        XCTAssertEqual(replaced.status, .paused)
+        XCTAssertEqual(replaced.downloadedBytes, pausedBytes)
+        XCTAssertFalse(replaced.segments.isEmpty)
+
+        await manager.startDownload(id: id)
+        try await waitUntil(timeout: 30) {
+            manager.item(id: id)?.status == .completed
+        }
+        XCTAssertEqual(try URLHelpers.sha256(fileAt: XCTUnwrap(manager.item(id: id)?.finalPath)), "36dc1ad9bb29fd33fd56bb6f93ecb42f0525a981262718236a29d3552cea2e07")
+    }
+
+    func testReplaceDownloadURLResetsPartialProgressWhenSizeDiffers() async throws {
+        let manager = try makeManager()
+        let id = try await manager.addDownload(urlString: url("/slow.bin").absoluteString, parts: 4, startImmediately: true)
+        try await waitUntil(timeout: 8) {
+            (manager.item(id: id)?.downloadedBytes ?? 0) > 128 * 1024
+        }
+        manager.pauseDownload(id: id)
+        XCTAssertGreaterThan(manager.item(id: id)?.downloadedBytes ?? 0, 0)
+
+        try await manager.replaceDownloadURL(id: id, urlString: url("/small.bin").absoluteString)
+        let replaced = try XCTUnwrap(manager.item(id: id))
+        XCTAssertEqual(replaced.url.path, "/small.bin")
+        XCTAssertEqual(replaced.downloadedBytes, 0)
+        XCTAssertTrue(replaced.segments.isEmpty)
+        XCTAssertEqual(replaced.totalBytes, 512 * 1024)
+        manager.removeDownload(id: id)
+    }
+
+    func testCancelDownloadRemovesTemporarySegmentFiles() async throws {
+        let manager = try makeManager()
+        let id = try await manager.addDownload(urlString: url("/slow.bin").absoluteString, parts: 4, startImmediately: true)
+        try await waitUntil(timeout: 8) {
+            (manager.item(id: id)?.downloadedBytes ?? 0) > 64 * 1024
+        }
+        let segmentURLs = (manager.item(id: id)?.segments ?? []).map { SegmentDownloader.segmentFileURL(for: $0) }
+        XCTAssertFalse(segmentURLs.isEmpty)
+
+        manager.cancelDownload(id: id)
+        XCTAssertEqual(manager.item(id: id)?.status, .canceled)
+        for segmentURL in segmentURLs {
+            XCTAssertFalse(FileManager.default.fileExists(atPath: segmentURL.path), "cancel оставил временный сегмент \(segmentURL.lastPathComponent)")
+        }
+    }
+
+    func testPermanentHTTPFailureDoesNotEnterRetryLoop() async throws {
+        let manager = try makeManager()
+        let id = try await manager.addDownload(urlString: url("/missing.bin").absoluteString, parts: 1, startImmediately: true)
+        try await waitUntil(timeout: 3) {
+            manager.item(id: id)?.status == .failed
+        }
+        XCTAssertEqual(manager.item(id: id)?.errorMessage, "HTTP 404")
+    }
+
+    func testServerOutageHonorsRetryBackoffInsteadOfQueueRestartLoop() async throws {
+        let manager = try makeManager()
+        let id = try await manager.addDownload(urlString: url("/slow.bin").absoluteString, parts: 4, startImmediately: true)
+        try await waitUntil(timeout: 5) {
+            (manager.item(id: id)?.downloadedBytes ?? 0) > 64 * 1024
+        }
+
+        serverProcess?.terminate()
+        serverProcess = nil
+        for _ in 0..<12 {
+            try await Task.sleep(nanoseconds: 500_000_000)
+            manager.processQueue()
+        }
+
+        let item = try XCTUnwrap(manager.item(id: id))
+        XCTAssertEqual(item.status, .waiting, "retry backoff был обойден очередью: \(item.errorMessage ?? "")")
+        XCTAssertTrue(item.errorMessage?.contains("Автоматический повтор") == true, item.errorMessage ?? "")
+        XCTAssertGreaterThan(item.downloadedBytes, 0)
+        manager.cancelDownload(id: id)
+    }
+
     func testGlobalSpeedLimitSlowsLargeDownload() async throws {
         let manager = try makeManager()
         manager.settings.globalSpeedLimitBytesPerSecond = 512 * 1024

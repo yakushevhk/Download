@@ -2,6 +2,24 @@
 
 All notable changes to SwiftLoad are documented here. The format is inspired by [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.6.1] - 2026-12-13
+
+### Added
+
+- Redesigned simple flat macOS-style app icon, browser-extension icons, social preview and DMG background.
+- Update/replace an expired HTTP/HTTPS link from the context menu, details panel or `⌘L`; partial range segments are preserved when the replacement file has the same size and range support.
+- Reliability documentation covering pause/resume, app relaunch, network interruption, cancel/remove behavior and link refresh semantics.
+- Release app bundles now include the MIT license and third-party notices inside `Contents/Resources` for clearer binary-distribution compliance.
+
+### Fixed
+
+- Canceling a native segmented download now removes temporary segment files instead of leaving orphaned cache data.
+- Permanent HTTP errors such as `401`, `403`, `404`, `410` and `416` no longer enter the network retry loop.
+- Transient network failures now retry up to 8 times, covering roughly a minute of intermittent connectivity.
+- Automatic retry backoff is no longer bypassed by the queue timer after a server/network outage.
+- DMG packaging retries transient volume-attach failures instead of intermittently aborting the release script.
+- `⌘A` and `⌘⌫` no longer hijack standard text editing inside search/input fields; they act on rows only when a text field is not focused.
+
 ## [0.6.0] - 2026-12-13
 
 ### Added

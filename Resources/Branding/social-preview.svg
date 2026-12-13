@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640">
+  <rect width="1280" height="640" fill="#F4F8FF"/>
+  <rect x="0" y="0" width="1280" height="10" fill="#007AFF"/>
+  <image href="SwiftLoadIcon.png" x="104" y="150" width="340" height="340"/>
+  <text x="500" y="225" font-family="Helvetica Neue, Arial, sans-serif" font-size="76" font-weight="700" fill="#10233F">SwiftLoad</text>
+  <text x="503" y="285" font-family="Helvetica Neue, Arial, sans-serif" font-size="34" font-weight="500" fill="#29415F">Native macOS download manager</text>
+  <text x="503" y="345" font-family="Helvetica Neue, Arial, sans-serif" font-size="25" font-weight="400" fill="#526985">HTTP segments · Torrents · Cinema streaming</text>
+  <text x="503" y="385" font-family="Helvetica Neue, Arial, sans-serif" font-size="25" font-weight="400" fill="#526985">Browser integration · Open Source</text>
+  <rect x="503" y="425" width="270" height="54" rx="27" fill="#007AFF"/>
+  <text x="535" y="461" font-family="Helvetica Neue, Arial, sans-serif" font-size="24" font-weight="600" fill="#FFFFFF">Download for Mac</text>
+</svg>

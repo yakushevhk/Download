@@ -504,6 +504,53 @@ public final class DownloadManager: ObservableObject {
         persistSoon()
     }
 
+    public func replaceDownloadURL(id: UUID, urlString: String) async throws {
+        guard let index = downloads.firstIndex(where: { $0.id == id }) else { throw DownloadManagerError.missingDownload }
+        let original = downloads[index]
+        guard original.status.canStart || original.status == .canceled else { throw DownloadManagerError.invalidResponse }
+        guard externalKind(for: original.url) == nil else { throw DownloadManagerError.invalidResponse }
+
+        let trimmed = urlString.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard URLHelpers.isDownloadableURL(trimmed), let replacementURL = URL(string: trimmed) else {
+            throw DownloadManagerError.invalidURL
+        }
+        cancelRetry(for: id)
+
+        var headers = original.customHeaders
+        if let referrer = original.referrer {
+            headers["Referer"] = referrer.absoluteString
+        }
+        let probe = try await URLProber.probe(url: replacementURL, headers: headers, proxy: settings.proxy, userAgent: settings.httpUserAgent)
+        guard let currentIndex = downloads.firstIndex(where: { $0.id == id }) else { throw DownloadManagerError.missingDownload }
+        var updated = downloads[currentIndex]
+        guard updated.status.canStart || updated.status == .canceled else { throw DownloadManagerError.invalidResponse }
+
+        let canReuseProgress = (updated.segments.isEmpty && updated.downloadedBytes == 0) ||
+            (!updated.segments.isEmpty && probe.supportsRanges && probe.totalBytes != nil && probe.totalBytes == updated.totalBytes)
+        if !canReuseProgress {
+            deleteTemporaryFiles(for: updated)
+            updated.segments = []
+            updated.downloadedBytes = 0
+        } else {
+            updated = syncSegmentSizesFromDisk(updated)
+        }
+
+        updated.url = probe.finalURL
+        updated.totalBytes = probe.totalBytes
+        updated.supportsRanges = probe.supportsRanges
+        updated.contentType = probe.contentType
+        updated.errorMessage = nil
+        updated.speedBytesPerSecond = 0
+        updated.etaSeconds = nil
+        if updated.status == .failed || updated.status == .canceled {
+            updated.status = .waiting
+        }
+        updated.updatedAt = Date()
+        downloads[currentIndex] = updated
+        saveNow()
+        processQueue()
+    }
+
     private func effectiveCategory(for url: URL, requestedCategory: String) -> String {
         guard settings.autoCategorizeDownloads, requestedCategory == "Прочее" else { return requestedCategory }
         if VideoPageDetector.isVideoPage(url), settings.categories.contains("Видео") { return "Видео" }
@@ -537,7 +584,7 @@ public final class DownloadManager: ObservableObject {
         guard availableSlots > 0 else { return }
 
         let candidates = downloads
-            .filter { $0.status == .waiting || $0.status == .scheduled }
+            .filter { ($0.status == .waiting || $0.status == .scheduled) && retryTasks[$0.id] == nil }
             .sorted {
                 if $0.priority != $1.priority { return $0.priority > $1.priority }
                 return $0.createdAt < $1.createdAt
@@ -690,6 +737,7 @@ public final class DownloadManager: ObservableObject {
         downloaders.forEach { $0.pause() }
         stopExternalProcess(id: id)
         downloads[index] = syncSegmentSizesFromDisk(downloads[index])
+        deleteTemporaryFiles(for: downloads[index])
         downloads[index].status = .canceled
         downloads[index].speedBytesPerSecond = 0
         downloads[index].etaSeconds = nil
@@ -706,7 +754,7 @@ public final class DownloadManager: ObservableObject {
     public func removeDownload(id: UUID, deleteFile: Bool = false) {
         if let index = downloads.firstIndex(where: { $0.id == id }) {
             cancelRetry(for: id)
-        runTokens.removeValue(forKey: id)
+            runTokens.removeValue(forKey: id)
             let downloaders = activeDownloaders.removeValue(forKey: id) ?? []
             downloaders.forEach { $0.pause() }
             stopExternalProcess(id: id)
@@ -908,7 +956,7 @@ public final class DownloadManager: ObservableObject {
             }
         } catch {
             cancelRetry(for: id)
-        runTokens.removeValue(forKey: id)
+            runTokens.removeValue(forKey: id)
             downloads[index].status = .failed
             downloads[index].errorMessage = error.localizedDescription
             downloads[index].updatedAt = Date()
@@ -1302,11 +1350,11 @@ public final class DownloadManager: ObservableObject {
                 return
             }
 
-            if shouldRetry(error), (retryCounts[downloadID] ?? 0) < 5 {
+            if shouldRetry(error), (retryCounts[downloadID] ?? 0) < 8 {
                 let attempt = (retryCounts[downloadID] ?? 0) + 1
                 retryCounts[downloadID] = attempt
                 downloads[itemIndex].status = .waiting
-                downloads[itemIndex].errorMessage = "\(error.localizedDescription). Автоматический повтор \(attempt)/5"
+                downloads[itemIndex].errorMessage = "\(error.localizedDescription). Автоматический повтор \(attempt)/8"
                 saveNow()
                 scheduleRetry(downloadID: downloadID, attempt: attempt)
             } else {
@@ -1328,6 +1376,15 @@ public final class DownloadManager: ObservableObject {
 
     private func shouldRetry(_ error: Error) -> Bool {
         if error is DownloadManagerError { return false }
+        let nsError = error as NSError
+        if nsError.domain == "SwiftLoad.HTTP" {
+            switch nsError.code {
+            case 400, 401, 403, 404, 405, 410, 416:
+                return false
+            default:
+                return true
+            }
+        }
         return true
     }
 

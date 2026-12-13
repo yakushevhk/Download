@@ -40,6 +40,7 @@ SwiftLoad is designed to be usable without a mouse. The same table is available 
 | ⌘O | Open the selected file |
 | ⌘⇧F | Reveal the selected file in Finder |
 | ⌘⇧C | Copy the selected download URL |
+| ⌘L | Refresh/replace the selected download link while preserving resume data when possible |
 | ⌘I | Show or hide the details panel |
 | ⌘F | Focus search |
 | ⌘/ | Show the shortcut reference |

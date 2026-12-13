@@ -10,9 +10,9 @@
 [![Swift](https://img.shields.io/badge/Swift-5-orange)](https://www.swift.org/)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![CI](https://github.com/yakushevhk/Download/actions/workflows/ci.yml/badge.svg)](https://github.com/yakushevhk/Download/actions/workflows/ci.yml)
-[![Tests](https://img.shields.io/badge/tests-65%20passed%20%C2%B7%202%20skipped-brightgreen)](docs/testing.md)
+[![Tests](https://img.shields.io/badge/tests-70%20passed%20%C2%B7%202%20skipped-brightgreen)](docs/testing.md)
 
-[Download DMG](https://github.com/yakushevhk/Download/releases/latest) · [Documentation](docs/installation.md) · [Shortcuts](docs/shortcuts.md) · [Browser extension](docs/browser-extension.md) · [API](docs/api.md)
+[Download DMG](https://github.com/yakushevhk/Download/releases/latest) · [Documentation](docs/installation.md) · [Reliability](docs/reliability.md) · [Shortcuts](docs/shortcuts.md) · [Browser extension](docs/browser-extension.md) · [API](docs/api.md)
 
 </div>
 
@@ -40,6 +40,7 @@ SwiftLoad is an open-source download manager for macOS in the spirit of Free Dow
 
 - Multi-connection HTTP/HTTPS downloads using byte-range segments, up to 64 parts.
 - Pause, resume, restart, automatic retry and seamless state recovery after app relaunch.
+- Refresh/replace an expired HTTP/HTTPS link through the context menu, details panel or ⌘L; partial segments are preserved when the replacement file has the same size and range support.
 - Queue, priorities, simultaneous-download limit and time-of-day scheduler.
 - Categories with automatic detection and per-category target folders.
 - Search, sorting and bulk actions: start all, pause all, clear completed/failed.
@@ -109,10 +110,10 @@ See [the full API reference](docs/api.md) for endpoints and examples.
 
 ## Download
 
-Current release: **SwiftLoad 0.6.0**
+Current release: **SwiftLoad 0.6.1**
 
 1. Open [GitHub Releases](https://github.com/yakushevhk/Download/releases/latest).
-2. Download `SwiftLoad-0.6.0.dmg` (recommended) or `SwiftLoad-macOS.zip`.
+2. Download `SwiftLoad-0.6.1.dmg` (recommended) or `SwiftLoad-macOS.zip`.
 3. Drag `SwiftLoad.app` into `Applications`.
 4. On first launch, right-click the app and choose **Open**.
 
@@ -151,7 +152,7 @@ Build release artifacts:
 
 ```sh
 ./scripts/package.sh
-# dist/SwiftLoad-0.6.0.dmg
+# dist/SwiftLoad-0.6.1.dmg
 # dist/SwiftLoad-macOS.zip
 ```
 
