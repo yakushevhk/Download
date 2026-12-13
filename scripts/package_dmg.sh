@@ -1,0 +1,81 @@
+#!/bin/zsh
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+APP="dist/SwiftLoad.app"
+VERSION="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$APP/Contents/Info.plist" 2>/dev/null || echo 0.4.0)"
+DMG="dist/SwiftLoad-${VERSION}.dmg"
+RW_DMG="dist/SwiftLoad-${VERSION}-rw.dmg"
+VOLUME="/Volumes/SwiftLoad"
+BACKGROUND="Resources/Branding/dmg-background.png"
+ICONSET_DIR="$(mktemp -d /tmp/swiftload-iconset.XXXXXX)/SwiftLoad.iconset"
+MOUNTED=0
+
+cleanup() {
+  if [ "$MOUNTED" = "1" ]; then
+    hdiutil detach "$VOLUME" -quiet 2>/dev/null || hdiutil detach "$VOLUME" -force -quiet 2>/dev/null || true
+  fi
+  rm -rf "$(dirname "$ICONSET_DIR")"
+}
+trap cleanup EXIT
+
+[ -d "$APP" ] || { echo "missing $APP; run scripts/package.sh first" >&2; exit 1; }
+[ -f "$BACKGROUND" ] || { echo "missing $BACKGROUND" >&2; exit 1; }
+
+mkdir -p "$ICONSET_DIR"
+cp Sources/SwiftLoad/Assets.xcassets/AppIcon.appiconset/icon_16_1x.png "$ICONSET_DIR/icon_16x16.png"
+cp Sources/SwiftLoad/Assets.xcassets/AppIcon.appiconset/icon_16_2x.png "$ICONSET_DIR/icon_16x16@2x.png"
+cp Sources/SwiftLoad/Assets.xcassets/AppIcon.appiconset/icon_32_1x.png "$ICONSET_DIR/icon_32x32.png"
+cp Sources/SwiftLoad/Assets.xcassets/AppIcon.appiconset/icon_32_2x.png "$ICONSET_DIR/icon_32x32@2x.png"
+cp Sources/SwiftLoad/Assets.xcassets/AppIcon.appiconset/icon_128_1x.png "$ICONSET_DIR/icon_128x128.png"
+cp Sources/SwiftLoad/Assets.xcassets/AppIcon.appiconset/icon_128_2x.png "$ICONSET_DIR/icon_128x128@2x.png"
+cp Sources/SwiftLoad/Assets.xcassets/AppIcon.appiconset/icon_256_1x.png "$ICONSET_DIR/icon_256x256.png"
+cp Sources/SwiftLoad/Assets.xcassets/AppIcon.appiconset/icon_256_2x.png "$ICONSET_DIR/icon_256x256@2x.png"
+cp Sources/SwiftLoad/Assets.xcassets/AppIcon.appiconset/icon_512_1x.png "$ICONSET_DIR/icon_512x512.png"
+cp Sources/SwiftLoad/Assets.xcassets/AppIcon.appiconset/icon_512_2x.png "$ICONSET_DIR/icon_512x512@2x.png"
+iconutil -c icns "$ICONSET_DIR" -o /tmp/swiftload-volume.icns
+
+rm -f "$DMG" "$RW_DMG"
+hdiutil create -size 140m -fs HFS+ -type UDIF -volname "SwiftLoad" "$RW_DMG" >/dev/null
+hdiutil detach "$VOLUME" -quiet 2>/dev/null || true
+hdiutil attach "$RW_DMG" -mountpoint "$VOLUME" -nobrowse -quiet
+MOUNTED=1
+
+cp -R "$APP" "$VOLUME/SwiftLoad.app"
+ln -s /Applications "$VOLUME/Applications"
+mkdir -p "$VOLUME/.background"
+cp "$BACKGROUND" "$VOLUME/.background/background.png"
+cp /tmp/swiftload-volume.icns "$VOLUME/.VolumeIcon.icns"
+SetFile -a C "$VOLUME" 2>/dev/null || true
+sync
+
+if ! osascript <<'APPLESCRIPT' >/dev/null 2>&1; then
+tell application "Finder"
+  tell disk "SwiftLoad"
+    open
+    set current view of container window to icon view
+    set toolbar visible of container window to false
+    set statusbar visible of container window to false
+    set bounds of container window to {200, 120, 1000, 620}
+    set viewOptions to icon view options of container window
+    set arrangement of viewOptions to not arranged
+    set icon size of viewOptions to 128
+    set background picture of viewOptions to file ".background:background.png"
+    set position of item "SwiftLoad.app" of container window to {150, 250}
+    set position of item "Applications" of container window to {650, 250}
+    close
+    open
+    update without registering applications
+  end tell
+end tell
+APPLESCRIPT
+  echo "warning: Finder did not save DMG window layout" >&2
+fi
+sync
+
+hdiutil detach "$VOLUME" -quiet
+MOUNTED=0
+hdiutil convert "$RW_DMG" -format UDZO -imagekey zlib-level=9 -o "$DMG" >/dev/null
+rm -f "$RW_DMG"
+hdiutil verify "$DMG" >/dev/null
+echo "$DMG"

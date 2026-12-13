@@ -12,3 +12,5 @@ codesign --force --sign - --identifier=com.yakushev.swiftload dist/SwiftLoad.app
 cd dist
 zip -qry SwiftLoad-macOS.zip SwiftLoad.app
 echo "dist/SwiftLoad-macOS.zip"
+cd ..
+./scripts/package_dmg.sh

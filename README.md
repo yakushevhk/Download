@@ -54,7 +54,7 @@ open "$HOME/Library/Developer/Xcode/DerivedData/SwiftLoad-"*/Build/Products/Debu
 
 ```sh
 ./scripts/package.sh
-# результат: dist/SwiftLoad-macOS.zip
+# результат: dist/SwiftLoad-macOS.zip и dist/SwiftLoad-0.4.0.dmg
 ```
 
 ## Тесты
@@ -84,7 +84,7 @@ open "$HOME/Library/Developer/Xcode/DerivedData/SwiftLoad-"*/Build/Products/Debu
 - расширенный API: статистика, соединения, torrent peers, diagnostics endpoint и per-download speed limit;
 - точный pause accounting при активном throttling: состояние приложения совпадает с байтами сегментов на диске;
 - плавное дробление входящих сетевых chunk-ов при ограничении скорости без многомегабайтных burst-пауз;
-- WebTorrent streaming активного torrent: early `ftyp` header, continuous first MiB и seek на 100 МБ через `/webtorrent/` во время незавершённой загрузки.
+- WebTorrent streaming активного torrent: early `ftyp` header, continuous first MiB, seek на 100 МБ и far seek на 230 МБ через `/webtorrent/` во время незавершённой загрузки.
 
 ## Torrent и видео
 
