@@ -1,0 +1,37 @@
+name: Feature request
+description: Propose a new SwiftLoad capability or improvement
+title: "[Feature] "
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What are you trying to accomplish?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - HTTP/HTTPS download
+        - Torrent or cinema mode
+        - Video-site download/playback
+        - Browser extension
+        - User interface
+        - Local API
+        - Packaging/installation
+        - Other
+    validations:
+      required: true

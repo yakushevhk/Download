@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Documentation
+    url: https://github.com/yakushevhk/Download/tree/main/docs
+    about: Read installation, API, architecture and troubleshooting documentation first.
+  - name: Security reports
+    url: https://github.com/yakushevhk/Download/security/advisories
+    about: Do not open public issues for vulnerabilities; use a private advisory.

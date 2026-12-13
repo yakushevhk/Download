@@ -1,0 +1,66 @@
+name: Bug report
+description: Report incorrect behavior in SwiftLoad
+title: "[Bug] "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please remove private URLs, credentials and personal paths before submitting.
+  - type: input
+    id: version
+    attributes:
+      label: SwiftLoad version
+      placeholder: "0.4.0 (build 4)"
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version and CPU
+      placeholder: "macOS 14.5, Apple Silicon"
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - HTTP/HTTPS download
+        - Torrent or cinema mode
+        - Video-site download/playback
+        - Browser extension
+        - User interface
+        - Local API
+        - Packaging/installation
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Reproduction steps
+      placeholder: |
+        1. Open SwiftLoad
+        2. Add ...
+        3. Observe ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs, screenshots or diagnostics
+      description: Attach screenshots or paste relevant redacted output.
+      render: text

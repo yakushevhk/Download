@@ -1,0 +1,63 @@
+# SwiftLoad Browser Extension
+
+SwiftLoad Connector is a Manifest V3 browser extension that sends downloads and magnet links to the native macOS app through the localhost API.
+
+![SwiftLoad Connector](screenshots/browser-extension.png)
+
+## Install in Chrome, Edge or Chromium
+
+1. Keep SwiftLoad running.
+2. Open `chrome://extensions`.
+3. Enable **Developer mode**.
+4. Choose **Load unpacked**.
+5. Select the `BrowserExtension/` directory from this repository.
+
+The extension does not need a remote server. It talks only to `127.0.0.1`, default port `46123`.
+
+## Features
+
+- Context-menu action **Download with SwiftLoad** for HTTP links, magnet links, media and pages.
+- Button for sending the current page or link to SwiftLoad.
+- Optional interception of normal browser downloads.
+- Interception filters by file extension, minimum file size and audio/video MIME type.
+- Configurable local API port.
+- Popup status, traffic statistics, active connection and torrent peer counts.
+- Bulk **Pause all** and **Start all** controls.
+- Badge feedback for successful or failed handoff.
+
+## Permissions and privacy
+
+The extension requests browser permissions needed to implement download interception and context-menu integration. It does not send browsing data to a third-party server. Requests are made only to the local SwiftLoad API.
+
+## Safari
+
+The source is a WebExtension-compatible Manifest V3 extension. Convert it with:
+
+```sh
+xcrun safari-web-extension-converter BrowserExtension --project-location SafariExtension
+```
+
+Then open the generated Xcode project, build it and enable the extension in Safari settings. Safari packaging/signing is outside the scope of the current release artifacts.
+
+## Troubleshooting
+
+### Popup says the app is unavailable
+
+- Confirm SwiftLoad is running.
+- Confirm **Settings → Integrations → Local API** is enabled.
+- Confirm the extension port matches the app port.
+- Test manually:
+
+```sh
+curl http://127.0.0.1:46123/ping
+```
+
+### Browser downloads are not intercepted
+
+- Open the extension popup and enable browser-download interception.
+- Review extension, size and MIME filters.
+- Some browser-internal downloads cannot be intercepted reliably by extensions.
+
+### Extension appears stale after development changes
+
+Reload it from `chrome://extensions`. Chromium may silently keep an older unpacked extension active until reload.

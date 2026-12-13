@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-test-package:
+    name: Build, test and package
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Build Debug
+        run: ./scripts/build.sh
+
+      - name: Run tests
+        run: ./scripts/test.sh
+
+      - name: Build release package
+        run: ./scripts/package.sh
+
+      - name: Validate artifacts
+        run: |
+          set -euo pipefail
+          unzip -t dist/SwiftLoad-macOS.zip >/dev/null
+          hdiutil verify dist/SwiftLoad-*.dmg >/dev/null
+          codesign --verify --deep --strict dist/SwiftLoad.app
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: swiftload-ci-package
+          path: |
+            dist/SwiftLoad-macOS.zip
+            dist/SwiftLoad-*.dmg
+          retention-days: 14
