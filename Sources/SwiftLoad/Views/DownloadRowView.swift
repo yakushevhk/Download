@@ -39,6 +39,9 @@ struct DownloadRowView: View {
                     } else if VideoPageDetector.isVideoPage(item.url) {
                         Text("видео")
                     }
+                    if let peers = item.externalPeerCount {
+                        Text("peers \(peers)")
+                    }
                     if item.priority != .normal {
                         Text(item.priority.displayName)
                     }

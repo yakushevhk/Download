@@ -86,16 +86,17 @@ public enum ExternalDownloadLauncher {
         return nil
     }
 
-    public static func launch(kind: ExternalDownloadKind, url: URL, destination: URL, fileName: String? = nil, proxy: ProxySettings? = nil, videoFormat: VideoDownloadFormat = .best, torrentSeedMinutes: Int = 0, torrentSequentialDownload: Bool = false, videoWriteSubtitles: Bool = false, videoWriteThumbnail: Bool = false, torrentSelectedFileIndices: [Int]? = nil, rateLimitBytesPerSecond: Int64? = nil) throws -> (process: Process, output: Pipe, input: Pipe?) {
+    public static func launch(kind: ExternalDownloadKind, url: URL, destination: URL, fileName: String? = nil, proxy: ProxySettings? = nil, videoFormat: VideoDownloadFormat = .best, torrentSeedMinutes: Int = 0, torrentSequentialDownload: Bool = false, videoWriteSubtitles: Bool = false, videoWriteThumbnail: Bool = false, torrentSelectedFileIndices: [Int]? = nil, preferredPlaybackFileIndex: Int? = nil, rateLimitBytesPerSecond: Int64? = nil, userAgent: String = NetworkClientIdentity.defaultUserAgent, trackers: [String] = MagnetUtilities.defaultTrackers, torrentNetwork: TorrentNetworkSettings = TorrentNetworkSettings()) throws -> (process: Process, output: Pipe, input: Pipe?) {
         try URLHelpers.ensureDirectory(destination)
         let process = Process()
         let pipe = Pipe()
 
         var usesWebTorrentBridge = false
         var controlInput: Pipe?
+        let effectiveUserAgent = NetworkClientIdentity.effectiveUserAgent(userAgent)
         switch kind {
         case .magnet:
-            let torrentSource = url.isFileURL ? url.path : MagnetUtilities.magnetWithDefaultTrackers(url).absoluteString
+            let torrentSource = url.isFileURL ? url.path : MagnetUtilities.magnetWithTrackers(url, trackers: trackers).absoluteString
             if let binary = ExternalToolLocator.locate("node"),
                let bridge = preparedWebTorrentBridge() {
                 usesWebTorrentBridge = true
@@ -111,7 +112,14 @@ public enum ExternalDownloadLauncher {
                     selection,
                     String(max(0, rateLimitBytesPerSecond ?? 0)),
                     String(max(0, torrentSeedMinutes)),
-                    torrentSequentialDownload ? "1" : "0"
+                    torrentSequentialDownload ? "1" : "0",
+                    trackers.joined(separator: "\n"),
+                    String(torrentNetwork.torrentPort),
+                    String(torrentNetwork.dhtPort),
+                    torrentNetwork.enableUPnP ? "1" : "0",
+                    torrentNetwork.enableNATpmp ? "1" : "0",
+                    String(torrentNetwork.maxConnections),
+                    String(preferredPlaybackFileIndex ?? -1)
                 ]
             } else {
                 guard let binary = ExternalToolLocator.locate("aria2c") else {
@@ -127,6 +135,8 @@ public enum ExternalDownloadLauncher {
                     "--enable-dht=true",
                     "--bt-enable-lpd=true",
                     "--enable-peer-exchange=true",
+                    "--user-agent=\(effectiveUserAgent)",
+                    "--bt-max-peers=\(torrentNetwork.maxConnections)",
                     torrentSource
                 ]
                 var torrentOptions: [String] = []
@@ -139,6 +149,15 @@ public enum ExternalDownloadLauncher {
                 }
                 if let rateLimitBytesPerSecond, rateLimitBytesPerSecond > 0 {
                     torrentOptions.append("--max-overall-download-limit=\(rateLimitBytesPerSecond)")
+                }
+                if !trackers.isEmpty {
+                    torrentOptions.append("--bt-tracker=\(trackers.joined(separator: ","))")
+                }
+                if torrentNetwork.torrentPort > 0 {
+                    torrentOptions.append("--listen-port=\(torrentNetwork.torrentPort)")
+                }
+                if torrentNetwork.dhtPort > 0 {
+                    torrentOptions.append("--dht-listen-port=\(torrentNetwork.dhtPort)")
                 }
                 if !torrentOptions.isEmpty {
                     process.arguments?.insert(contentsOf: torrentOptions, at: max(0, (process.arguments?.count ?? 1) - 1))
@@ -153,6 +172,7 @@ public enum ExternalDownloadLauncher {
                 "--newline",
                 "--no-playlist",
                 "--ignore-errors",
+                "--user-agent", effectiveUserAgent,
                 "-f", videoFormat.ytDlpFormat,
                 "-o", destination.appendingPathComponent("%(title)s.%(ext)s").path
             ]
@@ -177,6 +197,7 @@ public enum ExternalDownloadLauncher {
                 "--fail",
                 "--silent",
                 "--show-error",
+                "--user-agent", effectiveUserAgent,
                 "--continue-at", "-",
                 "--output", destination.appendingPathComponent(outputName).path
             ]
@@ -220,7 +241,7 @@ public enum VideoStreamResolverError: LocalizedError {
 }
 
 public enum VideoStreamResolver {
-    public static func resolve(url: URL, proxy: ProxySettings? = nil) async throws -> URL {
+    public static func resolve(url: URL, proxy: ProxySettings? = nil, userAgent: String = NetworkClientIdentity.defaultUserAgent) async throws -> URL {
         try await Task.detached(priority: .utility) {
             guard let binary = ExternalToolLocator.locate("yt-dlp") else { throw VideoStreamResolverError.missingTool }
             let process = Process()
@@ -228,6 +249,7 @@ public enum VideoStreamResolver {
             process.executableURL = URL(fileURLWithPath: binary)
             var arguments = [
                 "--no-playlist",
+                "--user-agent", NetworkClientIdentity.effectiveUserAgent(userAgent),
                 "-f", "best[ext=mp4][vcodec!=none][acodec!=none]/best[vcodec!=none][acodec!=none]/best",
                 "-g",
                 url.absoluteString
@@ -264,12 +286,16 @@ public enum MagnetUtilities {
     ]
 
     public static func magnetWithDefaultTrackers(_ url: URL) -> URL {
+        magnetWithTrackers(url, trackers: defaultTrackers)
+    }
+
+    public static func magnetWithTrackers(_ url: URL, trackers: [String]) -> URL {
         guard url.scheme?.lowercased() == "magnet" else { return url }
         var string = url.absoluteString
-        guard !string.contains("tr=") else { return url }
-        for tracker in defaultTrackers {
+        let existing = Set(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.filter { $0.name == "tr" }.compactMap(\.value) ?? [])
+        for tracker in trackers where !existing.contains(tracker) {
             let encoded = tracker.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? tracker
-            string += "&tr=\(encoded)"
+            string += string.contains("?") ? "&tr=\(encoded)" : "?tr=\(encoded)"
         }
         return URL(string: string) ?? url
     }
@@ -280,12 +306,18 @@ public struct ExternalProgress: Equatable, Sendable {
     public var totalBytes: Int64?
     public var downloadedBytes: Int64?
     public var speedBytesPerSecond: Double?
+    public var peerCount: Int?
+    public var playbackDownloadedBytes: Int64?
+    public var playbackTotalBytes: Int64?
 
-    public init(percent: Double, totalBytes: Int64?, downloadedBytes: Int64?, speedBytesPerSecond: Double? = nil) {
+    public init(percent: Double, totalBytes: Int64?, downloadedBytes: Int64?, speedBytesPerSecond: Double? = nil, peerCount: Int? = nil, playbackDownloadedBytes: Int64? = nil, playbackTotalBytes: Int64? = nil) {
         self.percent = percent
         self.totalBytes = totalBytes
         self.downloadedBytes = downloadedBytes
         self.speedBytesPerSecond = speedBytesPerSecond
+        self.peerCount = peerCount
+        self.playbackDownloadedBytes = playbackDownloadedBytes
+        self.playbackTotalBytes = playbackTotalBytes
     }
 }
 
@@ -296,6 +328,9 @@ public enum ExternalOutputParser {
         let total: Int64?
         let speed: Double?
         let progress: Double?
+        let peers: Int?
+        let playbackDownloaded: Int64?
+        let playbackTotal: Int64?
         let path: String?
         let url: String?
     }
@@ -308,7 +343,7 @@ public enum ExternalOutputParser {
     public static func parseProgress(_ line: String) -> ExternalProgress? {
         if let event = bridgeEvent(line), event.type == "progress" {
             let percent = min(100, max(0, (event.progress ?? 0) * 100))
-            return ExternalProgress(percent: percent, totalBytes: event.total, downloadedBytes: event.downloaded, speedBytesPerSecond: event.speed)
+            return ExternalProgress(percent: percent, totalBytes: event.total, downloadedBytes: event.downloaded, speedBytesPerSecond: event.speed, peerCount: event.peers, playbackDownloadedBytes: event.playbackDownloaded, playbackTotalBytes: event.playbackTotal)
         }
         if let groups = match(pattern: #"([0-9]+(?:\.[0-9]+)?)(B|KiB|MiB|GiB)\/([0-9]+(?:\.[0-9]+)?)(B|KiB|MiB|GiB)\((\d+)%\)"#, in: line), groups.count >= 6 {
             let downloaded = byteCount(value: groups[1], unit: groups[2])

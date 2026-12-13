@@ -43,6 +43,21 @@ final class DownloadManagerIntegrationTests: XCTestCase {
         XCTAssertEqual(try URLHelpers.sha256(fileAt: finalPath), "36dc1ad9bb29fd33fd56bb6f93ecb42f0525a981262718236a29d3552cea2e07")
     }
 
+    func testSixtyFourSegmentDownloadCompletesAndHashesCorrectly() async throws {
+        let manager = try makeManager()
+        manager.settings.maximumParts = 64
+        manager.settings.defaultParts = 64
+        manager.settings.minimumSegmentBytes = 1
+        let id = try await manager.addDownload(urlString: url("/file.bin").absoluteString, parts: 64, startImmediately: true)
+        try await waitUntil(timeout: 20) {
+            manager.item(id: id)?.status == .completed || manager.item(id: id)?.status == .failed
+        }
+        let item = try XCTUnwrap(manager.item(id: id))
+        XCTAssertEqual(item.status, .completed, item.errorMessage ?? "")
+        XCTAssertEqual(item.segments.count, 64)
+        XCTAssertEqual(try URLHelpers.sha256(fileAt: XCTUnwrap(item.finalPath)), "36dc1ad9bb29fd33fd56bb6f93ecb42f0525a981262718236a29d3552cea2e07")
+    }
+
     func testChecksumValidationAcceptsCorrectAndRejectsWrongHash() async throws {
         let correctManager = try makeManager()
         let correctID = try await correctManager.addDownload(
@@ -152,6 +167,18 @@ final class DownloadManagerIntegrationTests: XCTestCase {
             referrer: URL(string: "https://example.test/page"),
             headers: ["X-Test-Auth": "secret"]
         )
+        try await waitUntil(timeout: 10) {
+            manager.item(id: id)?.status == .completed || manager.item(id: id)?.status == .failed
+        }
+        let item = try XCTUnwrap(manager.item(id: id))
+        XCTAssertEqual(item.status, .completed, item.errorMessage ?? "")
+        XCTAssertEqual(try URLHelpers.sha256(fileAt: XCTUnwrap(item.finalPath)), "666cd6cac48f82f1e13d89115ebd5b916a3611b4849cc1a1420b16dc9fb11c6b")
+    }
+
+    func testCustomUserAgentIsSentToProbeAndSegments() async throws {
+        let manager = try makeManager()
+        manager.settings.httpUserAgent = "SwiftLoad-Test-Agent/9.9"
+        let id = try await manager.addDownload(urlString: url("/uagent.bin").absoluteString, parts: 2, startImmediately: true)
         try await waitUntil(timeout: 10) {
             manager.item(id: id)?.status == .completed || manager.item(id: id)?.status == .failed
         }
@@ -320,6 +347,25 @@ final class DownloadManagerIntegrationTests: XCTestCase {
         try Data(repeating: 7, count: 1024).write(to: video)
         XCTAssertEqual(manager.playbackFileURL(for: item)?.path, video.path)
         XCTAssertNotNil(manager.streamingURL(for: id))
+    }
+
+    func testTorrentPlaybackFileUsesExplicitPreferredVideo() async throws {
+        let manager = try makeManager()
+        let testFile = URL(fileURLWithPath: #filePath)
+        let fixture = testFile
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/multi-video-test.torrent")
+        let id = try await manager.addTorrentFile(at: fixture, selectedFileIndices: [0, 1, 2], preferredPlaybackFileIndex: 0, startImmediately: false)
+        let item = try XCTUnwrap(manager.item(id: id))
+        XCTAssertEqual(item.preferredPlaybackFileIndex, 0)
+        let root = item.destinationDirectory.appendingPathComponent("Multi Video Test", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let small = root.appendingPathComponent("small.mp4")
+        let large = root.appendingPathComponent("large.mp4")
+        try Data(repeating: 1, count: 100).write(to: small)
+        try Data(repeating: 2, count: 200).write(to: large)
+        XCTAssertEqual(manager.playbackFileURL(for: item)?.path, small.path)
     }
 
     func testInvalidURLIsRejected() async throws {
@@ -638,7 +684,10 @@ final class DownloadManagerIntegrationTests: XCTestCase {
                 }
             },
             getStatistics: {
-                "{\"totalBytesDownloaded\":123,\"completedDownloads\":1,\"failedDownloads\":0,\"currentSpeedBytesPerSecond\":0,\"activeDownloads\":0}"
+                "{\"totalBytesDownloaded\":123,\"completedDownloads\":1,\"failedDownloads\":0,\"currentSpeedBytesPerSecond\":0,\"activeDownloads\":0,\"activeConnections\":2,\"torrentPeers\":3}"
+            },
+            getDiagnostics: {
+                "{\"internetReachable\":true,\"activeConnections\":2,\"torrentPeers\":3,\"checks\":[]}"
             }
         )
         try server.start(port: serverPort)
@@ -668,6 +717,11 @@ final class DownloadManagerIntegrationTests: XCTestCase {
         let (statsData, statsResponse) = try await URLSession.shared.data(from: URL(string: "http://127.0.0.1:\(serverPort)/stats")!)
         XCTAssertEqual((statsResponse as? HTTPURLResponse)?.statusCode, 200)
         XCTAssertTrue(String(data: statsData, encoding: .utf8)?.contains("\"totalBytesDownloaded\":123") == true)
+        XCTAssertTrue(String(data: statsData, encoding: .utf8)?.contains("\"activeConnections\":2") == true)
+
+        let (diagnosticsData, diagnosticsResponse) = try await URLSession.shared.data(from: URL(string: "http://127.0.0.1:\(serverPort)/diagnostics")!)
+        XCTAssertEqual((diagnosticsResponse as? HTTPURLResponse)?.statusCode, 200)
+        XCTAssertTrue(String(data: diagnosticsData, encoding: .utf8)?.contains("\"internetReachable\":true") == true)
 
         let id = try XCTUnwrap(decoded.first?.id)
         var pause = URLRequest(url: URL(string: "http://127.0.0.1:\(serverPort)/downloads/\(id.uuidString)/pause")!)

@@ -36,8 +36,15 @@ struct StreamingPlayerView: View {
     @State private var errorMessage: String?
     @State private var isResolving = false
     @State private var resolutionTask: Task<Void, Never>?
+    @State private var subtitleCues: [SubtitleCue] = []
+    @State private var currentSubtitle: String?
+    @State private var timeObserver: Any?
 
     private let retryTimer = Timer.publish(every: 2, on: .main, in: .common).autoconnect()
+
+    private var liveItem: DownloadItem {
+        manager.downloads.first(where: { $0.id == item.id }) ?? item
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -46,6 +53,19 @@ struct StreamingPlayerView: View {
                 AppKitVideoPlayer(player: player)
                     .frame(minWidth: 640, minHeight: 380)
                     .background(Color.black)
+                    .overlay(alignment: .bottom) {
+                        if let currentSubtitle {
+                            Text(currentSubtitle)
+                                .font(.title3.weight(.semibold))
+                                .multilineTextAlignment(.center)
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 6)
+                                .background(.black.opacity(0.58), in: RoundedRectangle(cornerRadius: 8))
+                                .padding(.bottom, 54)
+                                .allowsHitTesting(false)
+                        }
+                    }
                 #endif
             } else {
                 VStack(spacing: 12) {
@@ -73,6 +93,12 @@ struct StreamingPlayerView: View {
                         .lineLimit(1)
                         .truncationMode(.middle)
                         .textSelection(.enabled)
+                    if let cinemaStatus {
+                        Text(cinemaStatus)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
                 }
                 Spacer()
                 if let streamURL {
@@ -100,11 +126,62 @@ struct StreamingPlayerView: View {
             if player == nil {
                 prepareStream()
             }
+            if subtitleCues.isEmpty {
+                loadSubtitles()
+            }
         }
         .onDisappear {
             resolutionTask?.cancel()
+            if let timeObserver, let player {
+                player.removeTimeObserver(timeObserver)
+            }
             player?.pause()
         }
+    }
+
+    private var cinemaStatus: String? {
+        var parts: [String] = []
+        if let peers = liveItem.externalPeerCount {
+            parts.append("peers: \(peers)")
+        }
+        if let downloaded = liveItem.externalPlaybackDownloadedBytes,
+           let total = liveItem.externalPlaybackTotalBytes,
+           total > 0 {
+            parts.append("видео-буфер \(ByteFormat.string(downloaded)) / \(ByteFormat.string(total))")
+        }
+        if liveItem.status == .downloading, liveItem.speedBytesPerSecond > 0 {
+            parts.append(ByteFormat.speed(liveItem.speedBytesPerSecond))
+        }
+        guard !parts.isEmpty else { return nil }
+        return parts.joined(separator: " · ")
+    }
+
+    private func startPlayer(with url: URL) {
+        guard player == nil else { return }
+        let newPlayer = AVPlayer(url: url)
+        newPlayer.automaticallyWaitsToMinimizeStalling = true
+        let observer = newPlayer.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.25, preferredTimescale: 20), queue: .main) { time in
+            let seconds = time.seconds
+            if let cue = subtitleCues.first(where: { $0.contains(time: seconds) }) {
+                currentSubtitle = cue.text
+            } else {
+                currentSubtitle = nil
+            }
+        }
+        timeObserver = observer
+        player = newPlayer
+        loadSubtitles()
+        newPlayer.play()
+    }
+
+    private func loadSubtitles() {
+        guard subtitleCues.isEmpty else { return }
+        let current = liveItem
+        guard let videoURL = manager.playbackFileURL(for: current),
+              let subtitleURL = SubtitleFinder.subtitleURL(forVideo: videoURL),
+              let cues = try? SubtitleParser.parse(fileAt: subtitleURL),
+              !cues.isEmpty else { return }
+        subtitleCues = cues
     }
 
     private func prepareStream(force: Bool = false) {
@@ -113,12 +190,7 @@ struct StreamingPlayerView: View {
             isResolving = false
             streamURL = localURL
             errorMessage = nil
-            if player == nil {
-                let newPlayer = AVPlayer(url: localURL)
-                newPlayer.automaticallyWaitsToMinimizeStalling = true
-                player = newPlayer
-                newPlayer.play()
-            }
+            startPlayer(with: localURL)
             return
         }
 
@@ -129,18 +201,13 @@ struct StreamingPlayerView: View {
         resolutionTask?.cancel()
         resolutionTask = Task {
             do {
-                let remoteURL = try await VideoStreamResolver.resolve(url: item.url, proxy: manager.settings.proxy)
+                let remoteURL = try await VideoStreamResolver.resolve(url: item.url, proxy: manager.settings.proxy, userAgent: manager.settings.httpUserAgent)
                 guard !Task.isCancelled else { return }
                 await MainActor.run {
                     streamURL = remoteURL
                     errorMessage = nil
                     isResolving = false
-                    if player == nil {
-                        let newPlayer = AVPlayer(url: remoteURL)
-                        newPlayer.automaticallyWaitsToMinimizeStalling = true
-                        player = newPlayer
-                        newPlayer.play()
-                    }
+                    startPlayer(with: remoteURL)
                 }
             } catch {
                 guard !Task.isCancelled else { return }

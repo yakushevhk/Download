@@ -11,11 +11,21 @@ struct TorrentFilePickerView: View {
     @State private var errorMessage: String?
     @State private var isAdding = false
     @State private var speedLimitKB = 0
+    @State private var playbackIndex = -1
 
     private var selectedBytes: Int64 {
         guard let metadata else { return 0 }
         return metadata.files.enumerated().reduce(0) { partial, pair in
             selectedIndices.contains(pair.offset) ? partial + pair.element.size : partial
+        }
+    }
+
+    private var mediaFiles: [(index: Int, file: TorrentFileInfo)] {
+        guard let metadata else { return [] }
+        return metadata.files.enumerated().compactMap { index, file in
+            let ext = URL(fileURLWithPath: file.path).pathExtension.lowercased()
+            guard ["mp4", "m4v", "mov", "mkv", "avi", "webm", "mpg", "mpeg", "mp3", "m4a", "aac", "flac", "wav", "ogg", "opus"].contains(ext) else { return nil }
+            return (index, file)
         }
     }
 
@@ -74,6 +84,16 @@ struct TorrentFilePickerView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()
+                if mediaFiles.count > 1 {
+                    Picker("Кино", selection: $playbackIndex) {
+                        Text("Авто").tag(-1)
+                        ForEach(mediaFiles, id: \.index) { media in
+                            Text(URL(fileURLWithPath: media.file.path).lastPathComponent).tag(media.index)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    .frame(width: 170)
+                }
                 Picker("Лимит", selection: $speedLimitKB) {
                     Text("Без лимита").tag(0)
                     ForEach([256, 512, 1024, 2048, 5120, 10240], id: \.self) { value in
@@ -123,9 +143,11 @@ struct TorrentFilePickerView: View {
         isAdding = true
         Task {
             do {
+                let explicitPlaybackIndex = playbackIndex >= 0 && selectedIndices.contains(playbackIndex) ? playbackIndex : nil
                 _ = try await manager.addTorrentFile(
                     at: sourceURL,
                     selectedFileIndices: Array(selectedIndices),
+                    preferredPlaybackFileIndex: explicitPlaybackIndex,
                     speedLimitBytesPerSecond: speedLimitKB > 0 ? Int64(speedLimitKB * 1024) : nil,
                     startImmediately: true
                 )

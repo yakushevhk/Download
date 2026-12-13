@@ -10,6 +10,10 @@ struct SettingsView: View {
     @State private var installingTool: ExternalToolInstaller.Tool?
     @State private var installMessage: String?
     @State private var apiCheckMessage: String?
+    @State private var customTrackersText = ""
+    @State private var trackerUpdateMessage: String?
+    @State private var isUpdatingTrackers = false
+    @State private var showingNetworkDiagnostics = false
 
     private var speedLimitMB: Binding<Double> {
         Binding(
@@ -34,6 +38,11 @@ struct SettingsView: View {
         .padding()
         .onAppear {
             categoriesText = manager.settings.categories.joined(separator: ", ")
+            customTrackersText = manager.settings.torrentNetwork.customTrackers.joined(separator: "\n")
+        }
+        .sheet(isPresented: $showingNetworkDiagnostics) {
+            NetworkDiagnosticsView()
+                .environmentObject(manager)
         }
     }
 
@@ -61,7 +70,7 @@ struct SettingsView: View {
             Section("Поведение") {
                 Stepper("Одновременных загрузок: \(manager.settings.maxConcurrentDownloads)", value: $manager.settings.maxConcurrentDownloads, in: 1...10)
                 Stepper("Частей по умолчанию: \(manager.settings.defaultParts)", value: $manager.settings.defaultParts, in: 1...manager.settings.maximumParts)
-                Stepper("Максимум частей: \(manager.settings.maximumParts)", value: $manager.settings.maximumParts, in: 1...32)
+                Stepper("Максимум частей: \(manager.settings.maximumParts)", value: $manager.settings.maximumParts, in: 1...64)
                 Toggle("Не давать Mac уснуть во время загрузок", isOn: $manager.settings.preventSleepWhileDownloading)
                 Toggle("Показывать уведомления о завершении", isOn: $manager.settings.showNotifications)
                 Picker("После завершения", selection: $manager.settings.completionAction) {
@@ -110,6 +119,17 @@ struct SettingsView: View {
             }
 
             Section("HTTP") {
+                TextField("User-Agent", text: $manager.settings.httpUserAgent)
+                    .textFieldStyle(.roundedBorder)
+                HStack {
+                    Button("SwiftLoad") { manager.settings.httpUserAgent = NetworkClientIdentity.defaultUserAgent }
+                    Button("Chrome") { manager.settings.httpUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" }
+                    Button("Firefox") { manager.settings.httpUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:133.0) Gecko/20100101 Firefox/133.0" }
+                }
+                .controlSize(.small)
+                Text("User-Agent используется для HTTP/HTTPS probe и сегментов, а также передаётся в yt-dlp, curl и aria2.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                 Text("Менеджер автоматически определяет поддержку Range-запросов, докачку, имя файла из Content-Disposition и размер файла.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -188,6 +208,40 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
             }
 
+            Section("Torrent-сеть") {
+                Toggle("Автоматически обновлять tracker list раз в день", isOn: $manager.settings.torrentNetwork.autoUpdateTrackers)
+                HStack {
+                    Button(isUpdatingTrackers ? "Обновляю…" : "Обновить трекеры сейчас") { updateTrackersNow() }
+                        .disabled(isUpdatingTrackers)
+                    if let updated = TorrentTrackerList.cacheUpdatedAt() {
+                        Text("Кеш: \(updated.formatted(date: .abbreviated, time: .shortened))")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                if let trackerUpdateMessage {
+                    Text(trackerUpdateMessage)
+                        .font(.caption)
+                        .foregroundStyle(trackerUpdateMessage.hasPrefix("OK") ? .green : .red)
+                }
+                Text("Свои трекеры, по одному на строку")
+                    .font(.caption.weight(.semibold))
+                TextEditor(text: $customTrackersText)
+                    .font(.caption.monospaced())
+                    .frame(height: 72)
+                    .border(Color.secondary.opacity(0.25))
+                Button("Сохранить свои трекеры", action: saveCustomTrackers)
+                    .controlSize(.small)
+                Stepper("TCP port: \(manager.settings.torrentNetwork.torrentPort == 0 ? "random" : String(manager.settings.torrentNetwork.torrentPort))", value: $manager.settings.torrentNetwork.torrentPort, in: 0...65535)
+                Stepper("DHT port: \(manager.settings.torrentNetwork.dhtPort == 0 ? "random" : String(manager.settings.torrentNetwork.dhtPort))", value: $manager.settings.torrentNetwork.dhtPort, in: 0...65535)
+                Stepper("Максимум peers: \(manager.settings.torrentNetwork.maxConnections)", value: $manager.settings.torrentNetwork.maxConnections, in: 10...500)
+                Toggle("UPnP port mapping", isOn: $manager.settings.torrentNetwork.enableUPnP)
+                Toggle("NAT-PMP port mapping", isOn: $manager.settings.torrentNetwork.enableNATpmp)
+                Text("Порты применяются к новым torrent-загрузкам. UPnP/NAT-PMP выполняет WebTorrent; доступность зависит от роутера.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
             Section("Внешние загрузчики") {
                 toolRow(.node, description: "WebTorrent cinema mode и потоковое воспроизведение torrent")
                 toolRow(.aria2, description: "Резервный magnet/torrent-загрузчик")
@@ -201,7 +255,10 @@ struct SettingsView: View {
             }
 
             Section("Проверка") {
-                Button("Проверить API") { checkRemoteAPI() }
+                HStack {
+                    Button("Проверить API") { checkRemoteAPI() }
+                    Button("Диагностика сети") { showingNetworkDiagnostics = true }
+                }
                 if let apiCheckMessage {
                     Text(apiCheckMessage)
                         .font(.caption)
@@ -250,6 +307,31 @@ struct SettingsView: View {
                 await MainActor.run {
                     installingTool = nil
                     installMessage = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    private func saveCustomTrackers() {
+        manager.settings.torrentNetwork.customTrackers = TorrentTrackerList.parseTrackerList(customTrackersText)
+        trackerUpdateMessage = "OK: свои трекеры сохранены"
+    }
+
+    private func updateTrackersNow() {
+        isUpdatingTrackers = true
+        trackerUpdateMessage = nil
+        let torrentNetwork = manager.settings.torrentNetwork
+        Task {
+            do {
+                let date = try await TorrentTrackerList.refreshNow(settings: torrentNetwork)
+                await MainActor.run {
+                    isUpdatingTrackers = false
+                    trackerUpdateMessage = "OK: tracker list обновлён \(date.formatted(date: .abbreviated, time: .shortened))"
+                }
+            } catch {
+                await MainActor.run {
+                    isUpdatingTrackers = false
+                    trackerUpdateMessage = error.localizedDescription
                 }
             }
         }

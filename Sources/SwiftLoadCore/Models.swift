@@ -171,6 +171,10 @@ public struct DownloadItem: Identifiable, Codable, Hashable, Sendable {
     public var usesCustomFileName: Bool?
     public var speedLimitBytesPerSecond: Int64?
     public var torrentSelectedFileIndices: [Int]?
+    public var preferredPlaybackFileIndex: Int?
+    public var externalPeerCount: Int?
+    public var externalPlaybackDownloadedBytes: Int64?
+    public var externalPlaybackTotalBytes: Int64?
 
     public init(
         id: UUID = UUID(),
@@ -200,7 +204,11 @@ public struct DownloadItem: Identifiable, Codable, Hashable, Sendable {
         externalProgressPercent: Double? = nil,
         usesCustomFileName: Bool = false,
         speedLimitBytesPerSecond: Int64? = nil,
-        torrentSelectedFileIndices: [Int]? = nil
+        torrentSelectedFileIndices: [Int]? = nil,
+        preferredPlaybackFileIndex: Int? = nil,
+        externalPeerCount: Int? = nil,
+        externalPlaybackDownloadedBytes: Int64? = nil,
+        externalPlaybackTotalBytes: Int64? = nil
     ) {
         self.id = id
         self.url = url
@@ -230,6 +238,10 @@ public struct DownloadItem: Identifiable, Codable, Hashable, Sendable {
         self.usesCustomFileName = usesCustomFileName
         self.speedLimitBytesPerSecond = speedLimitBytesPerSecond
         self.torrentSelectedFileIndices = torrentSelectedFileIndices
+        self.preferredPlaybackFileIndex = preferredPlaybackFileIndex
+        self.externalPeerCount = externalPeerCount
+        self.externalPlaybackDownloadedBytes = externalPlaybackDownloadedBytes
+        self.externalPlaybackTotalBytes = externalPlaybackTotalBytes
     }
 
     public var progress: Double {
@@ -353,6 +365,37 @@ public enum VideoDownloadFormat: String, Codable, CaseIterable, Hashable, Sendab
     }
 }
 
+public struct TorrentNetworkSettings: Codable, Hashable, Sendable {
+    public var autoUpdateTrackers: Bool
+    public var customTrackers: [String]
+    public var trackerListURL: String
+    public var torrentPort: Int
+    public var dhtPort: Int
+    public var enableUPnP: Bool
+    public var enableNATpmp: Bool
+    public var maxConnections: Int
+
+    public init(
+        autoUpdateTrackers: Bool = true,
+        customTrackers: [String] = [],
+        trackerListURL: String = "https://raw.githubusercontent.com/ngosang/trackerslist/master/trackers_best.txt",
+        torrentPort: Int = 0,
+        dhtPort: Int = 0,
+        enableUPnP: Bool = true,
+        enableNATpmp: Bool = true,
+        maxConnections: Int = 55
+    ) {
+        self.autoUpdateTrackers = autoUpdateTrackers
+        self.customTrackers = customTrackers
+        self.trackerListURL = trackerListURL
+        self.torrentPort = max(0, min(65535, torrentPort))
+        self.dhtPort = max(0, min(65535, dhtPort))
+        self.enableUPnP = enableUPnP
+        self.enableNATpmp = enableNATpmp
+        self.maxConnections = max(1, min(500, maxConnections))
+    }
+}
+
 public struct AppSettings: Codable, Hashable, Sendable {
     public var maxConcurrentDownloads: Int
     public var defaultParts: Int
@@ -382,6 +425,8 @@ public struct AppSettings: Codable, Hashable, Sendable {
     public var torrentSequentialDownload: Bool
     public var videoWriteSubtitles: Bool
     public var videoWriteThumbnail: Bool
+    public var httpUserAgent: String
+    public var torrentNetwork: TorrentNetworkSettings
 
     public init(
         maxConcurrentDownloads: Int = 3,
@@ -411,7 +456,9 @@ public struct AppSettings: Codable, Hashable, Sendable {
         sortAscending: Bool = false,
         torrentSequentialDownload: Bool = true,
         videoWriteSubtitles: Bool = false,
-        videoWriteThumbnail: Bool = false
+        videoWriteThumbnail: Bool = false,
+        httpUserAgent: String = NetworkClientIdentity.defaultUserAgent,
+        torrentNetwork: TorrentNetworkSettings = TorrentNetworkSettings()
     ) {
         self.maxConcurrentDownloads = max(1, maxConcurrentDownloads)
         self.defaultParts = max(1, min(defaultParts, maximumParts))
@@ -441,6 +488,8 @@ public struct AppSettings: Codable, Hashable, Sendable {
         self.torrentSequentialDownload = torrentSequentialDownload
         self.videoWriteSubtitles = videoWriteSubtitles
         self.videoWriteThumbnail = videoWriteThumbnail
+        self.httpUserAgent = NetworkClientIdentity.effectiveUserAgent(httpUserAgent)
+        self.torrentNetwork = torrentNetwork
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -472,6 +521,8 @@ public struct AppSettings: Codable, Hashable, Sendable {
         case torrentSequentialDownload
         case videoWriteSubtitles
         case videoWriteThumbnail
+        case httpUserAgent
+        case torrentNetwork
     }
 
     public init(from decoder: Decoder) throws {
@@ -505,7 +556,9 @@ public struct AppSettings: Codable, Hashable, Sendable {
             sortAscending: try container.decodeIfPresent(Bool.self, forKey: .sortAscending) ?? defaults.sortAscending,
             torrentSequentialDownload: try container.decodeIfPresent(Bool.self, forKey: .torrentSequentialDownload) ?? defaults.torrentSequentialDownload,
             videoWriteSubtitles: try container.decodeIfPresent(Bool.self, forKey: .videoWriteSubtitles) ?? defaults.videoWriteSubtitles,
-            videoWriteThumbnail: try container.decodeIfPresent(Bool.self, forKey: .videoWriteThumbnail) ?? defaults.videoWriteThumbnail
+            videoWriteThumbnail: try container.decodeIfPresent(Bool.self, forKey: .videoWriteThumbnail) ?? defaults.videoWriteThumbnail,
+            httpUserAgent: try container.decodeIfPresent(String.self, forKey: .httpUserAgent) ?? defaults.httpUserAgent,
+            torrentNetwork: try container.decodeIfPresent(TorrentNetworkSettings.self, forKey: .torrentNetwork) ?? defaults.torrentNetwork
         )
     }
 
@@ -539,6 +592,8 @@ public struct AppSettings: Codable, Hashable, Sendable {
         try container.encode(torrentSequentialDownload, forKey: .torrentSequentialDownload)
         try container.encode(videoWriteSubtitles, forKey: .videoWriteSubtitles)
         try container.encode(videoWriteThumbnail, forKey: .videoWriteThumbnail)
+        try container.encode(httpUserAgent, forKey: .httpUserAgent)
+        try container.encode(torrentNetwork, forKey: .torrentNetwork)
     }
 }
 

@@ -13,6 +13,7 @@ public final class SegmentDownloader: NSObject, URLSessionDataDelegate, @uncheck
     private let headers: [String: String]
     private let limiter: BandwidthLimiter
     private let proxy: ProxySettings?
+    private let userAgent: String
     private let progressHandler: ProgressHandler
     private let completionHandler: CompletionHandler
     private var didFinish = false
@@ -25,6 +26,7 @@ public final class SegmentDownloader: NSObject, URLSessionDataDelegate, @uncheck
         headers: [String: String] = [:],
         limiter: BandwidthLimiter,
         proxy: ProxySettings? = nil,
+        userAgent: String = NetworkClientIdentity.defaultUserAgent,
         progressHandler: @escaping ProgressHandler,
         completionHandler: @escaping CompletionHandler
     ) {
@@ -33,6 +35,7 @@ public final class SegmentDownloader: NSObject, URLSessionDataDelegate, @uncheck
         self.headers = headers
         self.limiter = limiter
         self.proxy = proxy
+        self.userAgent = NetworkClientIdentity.effectiveUserAgent(userAgent)
         self.progressHandler = progressHandler
         self.completionHandler = completionHandler
         super.init()
@@ -56,7 +59,7 @@ public final class SegmentDownloader: NSObject, URLSessionDataDelegate, @uncheck
             try prepareFile()
             var request = URLRequest(url: url)
             request.timeoutInterval = 60
-            request.setValue("SwiftLoad/0.1", forHTTPHeaderField: "User-Agent")
+            request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
             for (key, value) in headers {
                 request.setValue(value, forHTTPHeaderField: key)
             }

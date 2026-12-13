@@ -17,11 +17,12 @@ public struct URLProbe: Sendable, Hashable {
 }
 
 public enum URLProber {
-    public static func probe(url: URL, headers: [String: String] = [:], proxy: ProxySettings? = nil) async throws -> URLProbe {
-        if let headProbe = try await probeHEAD(url: url, headers: headers, proxy: proxy) {
+    public static func probe(url: URL, headers: [String: String] = [:], proxy: ProxySettings? = nil, userAgent: String = NetworkClientIdentity.defaultUserAgent) async throws -> URLProbe {
+        let effectiveUserAgent = NetworkClientIdentity.effectiveUserAgent(userAgent)
+        if let headProbe = try await probeHEAD(url: url, headers: headers, proxy: proxy, userAgent: effectiveUserAgent) {
             return headProbe
         }
-        return try await probeRangeGET(url: url, headers: headers, proxy: proxy)
+        return try await probeRangeGET(url: url, headers: headers, proxy: proxy, userAgent: effectiveUserAgent)
     }
 
     private static func session(proxy: ProxySettings?) -> URLSession {
@@ -31,18 +32,18 @@ public enum URLProber {
         return URLSession(configuration: configuration)
     }
 
-    private static func baseRequest(url: URL, headers: [String: String]) -> URLRequest {
+    private static func baseRequest(url: URL, headers: [String: String], userAgent: String) -> URLRequest {
         var request = URLRequest(url: url)
         request.timeoutInterval = 30
-        request.setValue("SwiftLoad/0.1", forHTTPHeaderField: "User-Agent")
+        request.setValue(NetworkClientIdentity.effectiveUserAgent(userAgent), forHTTPHeaderField: "User-Agent")
         for (key, value) in headers {
             request.setValue(value, forHTTPHeaderField: key)
         }
         return request
     }
 
-    private static func probeHEAD(url: URL, headers: [String: String], proxy: ProxySettings?) async throws -> URLProbe? {
-        var request = baseRequest(url: url, headers: headers)
+    private static func probeHEAD(url: URL, headers: [String: String], proxy: ProxySettings?, userAgent: String) async throws -> URLProbe? {
+        var request = baseRequest(url: url, headers: headers, userAgent: userAgent)
         request.httpMethod = "HEAD"
         do {
             let (_, response) = try await session(proxy: proxy).data(for: request)
@@ -63,8 +64,8 @@ public enum URLProber {
         }
     }
 
-    private static func probeRangeGET(url: URL, headers: [String: String], proxy: ProxySettings?) async throws -> URLProbe {
-        var request = baseRequest(url: url, headers: headers)
+    private static func probeRangeGET(url: URL, headers: [String: String], proxy: ProxySettings?, userAgent: String) async throws -> URLProbe {
+        var request = baseRequest(url: url, headers: headers, userAgent: userAgent)
         request.httpMethod = "GET"
         request.setValue("bytes=0-0", forHTTPHeaderField: "Range")
         let response = try await HeaderOnlyProbe.response(for: request, proxy: proxy)

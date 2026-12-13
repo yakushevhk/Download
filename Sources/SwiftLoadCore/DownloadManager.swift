@@ -15,6 +15,7 @@ public final class DownloadManager: ObservableObject {
             for item in downloads where externalProcesses[item.id] != nil {
                 sendExternalRateLimit(for: item)
             }
+            refreshTrackerListIfNeeded()
             persistSoon()
             timerTick()
         }
@@ -87,7 +88,16 @@ public final class DownloadManager: ObservableObject {
             }
         }
         configureRemoteControlServer()
+        refreshTrackerListIfNeeded()
         timerTick()
+    }
+
+    private func refreshTrackerListIfNeeded() {
+        guard settings.torrentNetwork.autoUpdateTrackers else { return }
+        let torrentNetwork = settings.torrentNetwork
+        Task.detached(priority: .background) {
+            await TorrentTrackerList.refreshIfNeeded(settings: torrentNetwork)
+        }
     }
 
     private func configureRemoteControlServer() {
@@ -133,20 +143,47 @@ public final class DownloadManager: ObservableObject {
                 guard let self else { throw DownloadManagerError.cancelled }
                 let stats = await self.statistics
                 let speed = await self.totalSpeedBytesPerSecond
-                let active = await self.downloads.filter { $0.status.isActive }.count
+                let allDownloads = await self.downloads
+                let active = allDownloads.filter { $0.status.isActive }.count
+                let snapshot = await self.connectionSnapshot()
                 let object: [String: Any] = [
                     "totalBytesDownloaded": stats.totalBytesDownloaded,
                     "completedDownloads": stats.completedDownloads,
                     "failedDownloads": stats.failedDownloads,
                     "currentSpeedBytesPerSecond": speed,
-                    "activeDownloads": active
+                    "activeDownloads": active,
+                    "waitingDownloads": allDownloads.filter { $0.status == .waiting }.count,
+                    "pausedDownloads": allDownloads.filter { $0.status == .paused }.count,
+                    "activeConnections": snapshot.connections,
+                    "torrentPeers": snapshot.torrentPeers
                 ]
                 let data = try JSONSerialization.data(withJSONObject: object)
                 return String(data: data, encoding: .utf8) ?? "{}"
+            },
+            getDiagnostics: { [weak self] in
+                guard let self else { throw DownloadManagerError.cancelled }
+                let settings = await self.settings
+                let allDownloads = await self.downloads
+                let snapshot = await self.connectionSnapshot()
+                let report = await NetworkDiagnostics.run(
+                    settings: settings,
+                    activeDownloads: allDownloads.filter { $0.status.isActive }.count,
+                    activeConnections: snapshot.connections,
+                    torrentPeers: snapshot.torrentPeers,
+                    includeSpeedTest: true
+                )
+                return report.jsonString()
             }
         )
         try? server.start(port: UInt16(clamping: settings.remoteControlPort))
         remoteControlServer = server
+    }
+
+    private func connectionSnapshot() -> (connections: Int, torrentPeers: Int) {
+        let nativeConnections = activeDownloaders.values.reduce(0) { $0 + $1.count }
+        let externalConnections = externalProcesses.count
+        let peers = downloads.compactMap(\.externalPeerCount).reduce(0, +)
+        return (nativeConnections + externalConnections, peers)
     }
 
     private func applyAppearancePreference() {
@@ -235,7 +272,12 @@ public final class DownloadManager: ObservableObject {
             .filter { index, file in
                 (selected?.contains(index) ?? true) && Self.mediaExtensions.contains(URL(fileURLWithPath: file.path).pathExtension.lowercased())
             }
-            .sorted { $0.element.size > $1.element.size }
+            .sorted { lhs, rhs in
+                let lhsPreferred = lhs.offset == item.preferredPlaybackFileIndex
+                let rhsPreferred = rhs.offset == item.preferredPlaybackFileIndex
+                if lhsPreferred != rhsPreferred { return lhsPreferred }
+                return lhs.element.size > rhs.element.size
+            }
         guard !candidates.isEmpty else { return nil }
         let roots = [rootOverride, item.destinationDirectory.appendingPathComponent(metadata.name, isDirectory: true), item.destinationDirectory].compactMap { $0 }
         for (_, file) in candidates {
@@ -380,7 +422,7 @@ public final class DownloadManager: ObservableObject {
     }
 
     @discardableResult
-    public func addTorrentFile(at sourceURL: URL, category: String = "Прочее", priority: DownloadPriority = .normal, selectedFileIndices: [Int]? = nil, speedLimitBytesPerSecond: Int64? = nil, startImmediately: Bool = true) async throws -> UUID {
+    public func addTorrentFile(at sourceURL: URL, category: String = "Прочее", priority: DownloadPriority = .normal, selectedFileIndices: [Int]? = nil, preferredPlaybackFileIndex: Int? = nil, speedLimitBytesPerSecond: Int64? = nil, startImmediately: Bool = true) async throws -> UUID {
         guard sourceURL.isFileURL,
               sourceURL.pathExtension.lowercased() == "torrent",
               FileManager.default.fileExists(atPath: sourceURL.path) else {
@@ -409,7 +451,8 @@ public final class DownloadManager: ObservableObject {
             priority: priority,
             totalBytes: torrentPayloadBytes,
             speedLimitBytesPerSecond: speedLimitBytesPerSecond,
-            torrentSelectedFileIndices: sortedSelection
+            torrentSelectedFileIndices: sortedSelection,
+            preferredPlaybackFileIndex: preferredPlaybackFileIndex
         )
         if !startImmediately {
             item.status = .paused
@@ -431,7 +474,7 @@ public final class DownloadManager: ObservableObject {
         if let referrer = item.referrer {
             headers["Referer"] = referrer.absoluteString
         }
-        let probe = try await URLProber.probe(url: item.url, headers: headers, proxy: settings.proxy)
+        let probe = try await URLProber.probe(url: item.url, headers: headers, proxy: settings.proxy, userAgent: settings.httpUserAgent)
         guard let currentIndex = downloads.firstIndex(where: { $0.id == id }) else { throw DownloadManagerError.missingDownload }
         var updated = downloads[currentIndex]
         updated.url = probe.finalURL
@@ -560,6 +603,7 @@ public final class DownloadManager: ObservableObject {
                 headers: requestHeaders,
                 limiter: effectiveLimiter,
                 proxy: settings.proxy,
+                userAgent: settings.httpUserAgent,
                 progressHandler: { [weak self] delta in
                     Task { @MainActor in
                         self?.handleProgress(downloadID: id, segmentIndex: segment.index, delta: delta, token: token)
@@ -767,7 +811,11 @@ public final class DownloadManager: ObservableObject {
             } else {
                 externalRateLimit = nil
             }
-            let (process, pipe, controlInput) = try ExternalDownloadLauncher.launch(kind: kind, url: item.url, destination: item.destinationDirectory, fileName: item.fileName, proxy: settings.proxy, videoFormat: settings.videoFormat, torrentSeedMinutes: settings.torrentSeedMinutes, torrentSequentialDownload: settings.torrentSequentialDownload, videoWriteSubtitles: settings.videoWriteSubtitles, videoWriteThumbnail: settings.videoWriteThumbnail, torrentSelectedFileIndices: item.torrentSelectedFileIndices, rateLimitBytesPerSecond: externalRateLimit)
+            let effectiveTrackers = TorrentTrackerList.mergedTrackers(
+                customTrackers: settings.torrentNetwork.customTrackers,
+                includeUpdatedList: settings.torrentNetwork.autoUpdateTrackers
+            )
+            let (process, pipe, controlInput) = try ExternalDownloadLauncher.launch(kind: kind, url: item.url, destination: item.destinationDirectory, fileName: item.fileName, proxy: settings.proxy, videoFormat: settings.videoFormat, torrentSeedMinutes: settings.torrentSeedMinutes, torrentSequentialDownload: settings.torrentSequentialDownload, videoWriteSubtitles: settings.videoWriteSubtitles, videoWriteThumbnail: settings.videoWriteThumbnail, torrentSelectedFileIndices: item.torrentSelectedFileIndices, preferredPlaybackFileIndex: item.preferredPlaybackFileIndex, rateLimitBytesPerSecond: externalRateLimit, userAgent: settings.httpUserAgent, trackers: effectiveTrackers, torrentNetwork: settings.torrentNetwork)
             externalProcesses[id] = process
             externalControlInputs[id] = controlInput
             pipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
@@ -823,6 +871,9 @@ public final class DownloadManager: ObservableObject {
                     downloads[index].downloadedBytes = Int64(Double(total) * progress.percent / 100.0)
                 }
                 downloads[index].progressExternally(percent: progress.percent)
+                downloads[index].externalPeerCount = progress.peerCount
+                downloads[index].externalPlaybackDownloadedBytes = progress.playbackDownloadedBytes
+                downloads[index].externalPlaybackTotalBytes = progress.playbackTotalBytes
                 if let speed = progress.speedBytesPerSecond {
                     downloads[index].speedBytesPerSecond = speed
                     appendSpeedSample(speed, for: downloadID)

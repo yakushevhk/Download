@@ -21,11 +21,22 @@ public struct RemoteDownloadOptions: Sendable {
     }
 }
 
+public enum RemoteControlServerError: LocalizedError {
+    case listenerDidNotStart(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .listenerDidNotStart(let message): return "Локальный API не запустился: \(message)"
+        }
+    }
+}
+
 public final class RemoteControlServer: @unchecked Sendable {
     public typealias AddDownloadHandler = @Sendable (RemoteDownloadOptions) async throws -> UUID
     public typealias ListDownloadsHandler = @Sendable () async throws -> String
     public typealias DownloadActionHandler = @Sendable (UUID, String) async throws -> Void
     public typealias StatisticsHandler = @Sendable () async throws -> String
+    public typealias DiagnosticsHandler = @Sendable () async throws -> String
 
     private let queue = DispatchQueue(label: "SwiftLoad.RemoteControl")
     private var listener: NWListener?
@@ -33,18 +44,21 @@ public final class RemoteControlServer: @unchecked Sendable {
     private let listDownloads: ListDownloadsHandler?
     private let performAction: DownloadActionHandler?
     private let getStatistics: StatisticsHandler?
+    private let getDiagnostics: DiagnosticsHandler?
     private(set) public var port: Int?
 
     public init(
         addDownload: @escaping AddDownloadHandler,
         listDownloads: ListDownloadsHandler? = nil,
         performAction: DownloadActionHandler? = nil,
-        getStatistics: StatisticsHandler? = nil
+        getStatistics: StatisticsHandler? = nil,
+        getDiagnostics: DiagnosticsHandler? = nil
     ) {
         self.addDownload = addDownload
         self.listDownloads = listDownloads
         self.performAction = performAction
         self.getStatistics = getStatistics
+        self.getDiagnostics = getDiagnostics
     }
 
     public func start(port: UInt16) throws {
@@ -55,7 +69,37 @@ public final class RemoteControlServer: @unchecked Sendable {
         listener.newConnectionHandler = { [weak self] connection in
             self?.handle(connection: connection)
         }
+
+        let readiness = DispatchSemaphore(value: 0)
+        var startupError: Error?
+        var didSignal = false
+        listener.stateUpdateHandler = { state in
+            guard !didSignal else { return }
+            switch state {
+            case .ready:
+                didSignal = true
+                readiness.signal()
+            case .failed(let error):
+                startupError = error
+                didSignal = true
+                readiness.signal()
+            case .cancelled:
+                startupError = RemoteControlServerError.listenerDidNotStart("listener cancelled")
+                didSignal = true
+                readiness.signal()
+            default:
+                break
+            }
+        }
         listener.start(queue: queue)
+        guard readiness.wait(timeout: .now() + 3) != .timedOut else {
+            listener.cancel()
+            throw RemoteControlServerError.listenerDidNotStart("timeout")
+        }
+        if let startupError {
+            listener.cancel()
+            throw RemoteControlServerError.listenerDidNotStart(startupError.localizedDescription)
+        }
         self.listener = listener
         self.port = Int(port)
     }
@@ -133,6 +177,15 @@ public final class RemoteControlServer: @unchecked Sendable {
         if request.method == "GET", request.path == "/stats", let getStatistics {
             do {
                 send(connection: connection, status: 200, body: try await getStatistics())
+            } catch {
+                send(connection: connection, status: 500, body: "{\"error\":\"\(escapeJSON(error.localizedDescription))\"}")
+            }
+            return
+        }
+
+        if request.method == "GET", request.path == "/diagnostics", let getDiagnostics {
+            do {
+                send(connection: connection, status: 200, body: try await getDiagnostics())
             } catch {
                 send(connection: connection, status: 500, body: "{\"error\":\"\(escapeJSON(error.localizedDescription))\"}")
             }

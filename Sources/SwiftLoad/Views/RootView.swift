@@ -10,6 +10,7 @@ struct RootView: View {
     @State private var sidebarSelection: String? = "all"
     @State private var selectedIDs = Set<UUID>()
     @State private var showingAddDownload = false
+    @State private var showingBatchImport = false
     @State private var showingWebsiteCopy = false
     @State private var errorMessage: String?
     @State private var searchText = ""
@@ -108,6 +109,10 @@ struct RootView: View {
             .searchable(text: $searchText, placement: .toolbar, prompt: "Поиск по имени, URL или категории")
             .sheet(isPresented: $showingAddDownload) {
                 AddDownloadView()
+                    .environmentObject(manager)
+            }
+            .sheet(isPresented: $showingBatchImport) {
+                BatchImportView()
                     .environmentObject(manager)
             }
             .sheet(isPresented: $showingWebsiteCopy) {
@@ -210,6 +215,7 @@ struct RootView: View {
                 Button("Новая загрузка…") { showingAddDownload = true }
                     .keyboardShortcut("n", modifiers: .command)
                 Button("Добавить torrent-файл…") { chooseTorrentFile() }
+                Button("Batch import ссылок…") { showingBatchImport = true }
                 Button("Скачать сайт…") { showingWebsiteCopy = true }
                 Divider()
                 Button("Экспортировать список…") { exportList() }

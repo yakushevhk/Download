@@ -31,6 +31,7 @@ FILES = {
     "/norange.bin": content(SMALL_SIZE),
     "/unknown.bin": content(SMALL_SIZE),
     "/flaky.bin": content(SMALL_SIZE),
+    "/uagent.bin": content(SMALL_SIZE),
 }
 
 flaky_lock = threading.Lock()
@@ -87,6 +88,34 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/proxyonly.bin":
             if self.headers.get("X-Proxy-Checked") != "yes":
+                self.send_response(403)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            data = FILES["/small.bin"]
+            total = len(data)
+            start = 0
+            end = total - 1
+            range_header = self.headers.get("Range")
+            if range_header:
+                match = re.fullmatch(r"bytes=(\d+)-(\d*)", range_header.strip())
+                if match:
+                    start = int(match.group(1))
+                    end = int(match.group(2)) if match.group(2) else total - 1
+                    end = min(end, total - 1)
+            chunk = data[start:end + 1]
+            self.send_response(206 if range_header else 200)
+            self.send_header("Accept-Ranges", "bytes")
+            if range_header:
+                self.send_header("Content-Range", f"bytes {start}-{end}/{total}")
+            self.send_header("Content-Length", str(len(chunk)))
+            self.send_header("Content-Type", "application/octet-stream")
+            self.end_headers()
+            if not head_only:
+                self.wfile.write(chunk)
+            return
+        if path == "/uagent.bin":
+            if self.headers.get("User-Agent") != "SwiftLoad-Test-Agent/9.9":
                 self.send_response(403)
                 self.send_header("Content-Length", "0")
                 self.end_headers()

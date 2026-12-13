@@ -7,11 +7,18 @@ const [
   selectedArgument = '',
   downloadLimitArgument = '0',
   seedMinutesArgument = '0',
-  sequentialArgument = '1'
+  sequentialArgument = '1',
+  trackersArgument = '',
+  torrentPortArgument = '0',
+  dhtPortArgument = '0',
+  upnpArgument = '1',
+  natPmpArgument = '1',
+  maxConnectionsArgument = '55',
+  preferredPlaybackIndexArgument = '-1'
 ] = process.argv.slice(2)
 
 if (!torrentId || !outputDirectory) {
-  console.error('usage: node helper.mjs <torrent-id> <output-directory> [selected-indexes] [download-limit] [seed-minutes] [sequential]')
+  console.error('usage: node helper.mjs <torrent-id> <output-directory> [selected-indexes] [download-limit] [seed-minutes] [sequential] [trackers] [torrent-port] [dht-port] [upnp] [nat-pmp] [max-connections]')
   process.exit(2)
 }
 
@@ -25,7 +32,19 @@ const hasSelection = selectedArgument.trim().length > 0
 const downloadLimit = Number(downloadLimitArgument)
 const seedMinutes = Math.max(0, Number(seedMinutesArgument) || 0)
 const sequentialDownloads = sequentialArgument !== '0'
-const clientOptions = {}
+const parsedPreferredPlaybackIndex = Number(preferredPlaybackIndexArgument)
+const preferredPlaybackIndex = Number.isFinite(parsedPreferredPlaybackIndex) ? Math.floor(parsedPreferredPlaybackIndex) : -1
+const extraTrackers = trackersArgument
+  .split('\n')
+  .map(value => value.trim())
+  .filter(Boolean)
+const clientOptions = {
+  torrentPort: Math.max(0, Math.min(65535, Number(torrentPortArgument) || 0)),
+  dhtPort: Math.max(0, Math.min(65535, Number(dhtPortArgument) || 0)),
+  natUpnp: upnpArgument !== '0',
+  natPmp: natPmpArgument !== '0',
+  maxConns: Math.max(1, Math.min(500, Number(maxConnectionsArgument) || 55))
+}
 if (Number.isFinite(downloadLimit) && downloadLimit > 0) {
   clientOptions.downloadLimit = Math.floor(downloadLimit)
 }
@@ -68,7 +87,9 @@ function fail(error) {
 
 client.on('error', fail)
 
-const torrent = client.add(torrentId, { path: outputDirectory, deselect: true })
+const addOptions = { path: outputDirectory, deselect: true }
+if (extraTrackers.length > 0) addOptions.announce = extraTrackers
+const torrent = client.add(torrentId, addOptions)
 torrent.on('error', fail)
 
 function isMediaFile(name) {
@@ -89,7 +110,12 @@ torrent.on('ready', () => {
 
   const playbackFile = activeFiles
     .filter(file => isMediaFile(file.name))
-    .sort((a, b) => b.length - a.length)[0] || activeFiles[0]
+    .sort((a, b) => {
+      const aPreferred = torrent.files.indexOf(a) === preferredPlaybackIndex ? 1 : 0
+      const bPreferred = torrent.files.indexOf(b) === preferredPlaybackIndex ? 1 : 0
+      if (aPreferred !== bPreferred) return bPreferred - aPreferred
+      return b.length - a.length
+    })[0] || activeFiles[0]
   const sequentialPlayback = sequentialDownloads && playbackFile &&
     isMediaFile(playbackFile.name) &&
     playbackFile.length > torrent.pieceLength * 8
@@ -318,7 +344,10 @@ torrent.on('ready', () => {
       downloaded,
       total: selectedTotal,
       speed: torrent.downloadSpeed,
-      progress: selectedTotal > 0 ? downloaded / selectedTotal : 0
+      progress: selectedTotal > 0 ? downloaded / selectedTotal : 0,
+      peers: torrent.numPeers,
+      playbackDownloaded: playbackFile?.downloaded || 0,
+      playbackTotal: playbackFile?.length || 0
     })
   }
 

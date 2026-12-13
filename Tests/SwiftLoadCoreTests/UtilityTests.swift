@@ -177,13 +177,100 @@ final class UtilityTests: XCTestCase {
         XCTAssertEqual(ExternalOutputParser.parseFinalPath("Download complete: /tmp/file.iso"), "/tmp/file.iso")
         XCTAssertEqual(ExternalOutputParser.parseFinalPath("[download] Destination: /tmp/video.mp4"), "/tmp/video.mp4")
 
-        let bridgeProgress = ExternalOutputParser.parseProgress(#"{"type":"progress","downloaded":1024,"total":2048,"speed":512,"progress":0.5}"#)
+        let bridgeProgress = ExternalOutputParser.parseProgress(#"{"type":"progress","downloaded":1024,"total":2048,"speed":512,"progress":0.5,"peers":7,"playbackDownloaded":768,"playbackTotal":2048}"#)
         XCTAssertEqual(bridgeProgress?.percent, 50)
         XCTAssertEqual(bridgeProgress?.totalBytes, 2048)
         XCTAssertEqual(bridgeProgress?.downloadedBytes, 1024)
         XCTAssertEqual(bridgeProgress?.speedBytesPerSecond, 512)
+        XCTAssertEqual(bridgeProgress?.peerCount, 7)
+        XCTAssertEqual(bridgeProgress?.playbackDownloadedBytes, 768)
+        XCTAssertEqual(bridgeProgress?.playbackTotalBytes, 2048)
         XCTAssertEqual(ExternalOutputParser.parseStreamURL(#"{"type":"stream","url":"http://127.0.0.1:8000/webtorrent/hash/file.mp4"}"#)?.absoluteString, "http://127.0.0.1:8000/webtorrent/hash/file.mp4")
         XCTAssertEqual(ExternalOutputParser.parseFinalPath(#"{"type":"finalPath","path":"/tmp/Torrent"}"#), "/tmp/Torrent")
         XCTAssertTrue(ExternalOutputParser.parseDone(#"{"type":"done","path":"/tmp/Torrent"}"#))
+    }
+
+    func testNetworkClientIdentityFallsBackToDefault() {
+        XCTAssertEqual(NetworkClientIdentity.effectiveUserAgent(""), NetworkClientIdentity.defaultUserAgent)
+        XCTAssertEqual(NetworkClientIdentity.effectiveUserAgent("  Custom-Agent/1.0  "), "Custom-Agent/1.0")
+    }
+
+    func testTorrentTrackerListParsingAndMerging() throws {
+        let parsed = TorrentTrackerList.parseTrackerList("""
+        # comment
+        udp://tracker.example:1337/announce
+
+        https://tracker.example/announce
+        udp://tracker.example:1337/announce
+        javascript:bad
+        """)
+        XCTAssertEqual(parsed, ["udp://tracker.example:1337/announce", "https://tracker.example/announce"])
+
+        let cache = FileManager.default.temporaryDirectory.appendingPathComponent("swiftload-trackers-\(UUID().uuidString).txt")
+        setenv("SWIFTLOAD_TRACKER_CACHE", cache.path, 1)
+        defer { unsetenv("SWIFTLOAD_TRACKER_CACHE") }
+        try "udp://cached.example:1/announce\n".write(to: cache, atomically: true, encoding: .utf8)
+        let merged = TorrentTrackerList.mergedTrackers(customTrackers: ["wss://custom.example/announce"], includeUpdatedList: true)
+        XCTAssertEqual(merged.first, "wss://custom.example/announce")
+        XCTAssertTrue(merged.contains("udp://cached.example:1/announce"))
+        XCTAssertTrue(merged.contains("udp://tracker.opentrackr.org:1337/announce"))
+        XCTAssertEqual(merged.count, Set(merged).count)
+    }
+
+    func testMagnetAddsMissingTrackersWithoutDuplicatingExisting() {
+        let originalTracker = "udp://already.example:1/announce"
+        let encodedOriginal = originalTracker.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!
+        let magnet = URL(string: "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&tr=\(encodedOriginal)")!
+        let result = MagnetUtilities.magnetWithTrackers(magnet, trackers: [originalTracker, "udp://new.example:2/announce"])
+        let components = URLComponents(url: result, resolvingAgainstBaseURL: false)
+        let trackers = components?.queryItems?.filter { $0.name == "tr" }.compactMap(\.value) ?? []
+        XCTAssertEqual(trackers.filter { $0 == originalTracker }.count, 1)
+        XCTAssertTrue(trackers.contains("udp://new.example:2/announce"))
+    }
+
+    func testTorrentNetworkAndUserAgentSettingsDecodeWithDefaults() throws {
+        let settings = try JSONDecoder().decode(AppSettings.self, from: Data("{}".utf8))
+        XCTAssertEqual(settings.httpUserAgent, NetworkClientIdentity.defaultUserAgent)
+        XCTAssertTrue(settings.torrentNetwork.autoUpdateTrackers)
+        XCTAssertEqual(settings.torrentNetwork.torrentPort, 0)
+        XCTAssertEqual(settings.torrentNetwork.maxConnections, 55)
+    }
+
+    func testSubtitleParserSupportsSRTAndVTT() {
+        let srt = """
+        1
+        00:00:01,250 --> 00:00:03,500
+        <i>Hello</i> cinema
+
+        2
+        00:00:04,000 --> 00:00:05,000
+        Second line
+        """
+        let cues = SubtitleParser.parse(srt)
+        XCTAssertEqual(cues.count, 2)
+        XCTAssertEqual(cues[0].start, 1.25, accuracy: 0.001)
+        XCTAssertEqual(cues[0].end, 3.5, accuracy: 0.001)
+        XCTAssertEqual(cues[0].text, "Hello cinema")
+        XCTAssertTrue(cues[1].contains(time: 4.5))
+        XCTAssertFalse(cues[1].contains(time: 5.0))
+
+        let vtt = """
+        WEBVTT
+
+        00:00:02.000 --> 00:00:04.000 align:start position:0%
+        WebVTT cue
+        """
+        XCTAssertEqual(SubtitleParser.parse(vtt).first?.text, "WebVTT cue")
+    }
+
+    func testSubtitleFinderPrefersEnglishSibling() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("SwiftLoadSubtitleTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let video = directory.appendingPathComponent("Movie.mp4")
+        try Data([1]).write(to: video)
+        try Data([2]).write(to: directory.appendingPathComponent("Movie.ru.srt"))
+        let english = directory.appendingPathComponent("Movie.en.srt")
+        try Data([3]).write(to: english)
+        XCTAssertEqual(SubtitleFinder.subtitleURL(forVideo: video)?.standardizedFileURL.path, english.standardizedFileURL.path)
     }
 }
