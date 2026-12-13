@@ -68,10 +68,15 @@ public enum ExternalDownloadLauncher {
             let helper = candidate.appendingPathComponent("helper.mjs")
             guard fileManager.fileExists(atPath: helper.path) else { continue }
             let webtorrentModule = candidate.appendingPathComponent("node_modules/webtorrent")
-            if fileManager.fileExists(atPath: webtorrentModule.path) {
-                return candidate
-            }
             let archive = candidate.appendingPathComponent("webtorrent-node_modules.tar.gz")
+            if fileManager.fileExists(atPath: webtorrentModule.path) {
+                guard fileManager.fileExists(atPath: archive.path) else { return candidate }
+                let archiveDate = (try? archive.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+                let stamp = candidate.appendingPathComponent("node_modules/.swiftload-extracted-stamp")
+                let stampDate = (try? stamp.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+                if stampDate >= archiveDate { return candidate }
+                try? fileManager.removeItem(at: candidate.appendingPathComponent("node_modules", isDirectory: true))
+            }
             guard fileManager.fileExists(atPath: archive.path),
                   fileManager.isWritableFile(atPath: candidate.path) else { continue }
             let extraction = Process()
@@ -80,6 +85,7 @@ public enum ExternalDownloadLauncher {
             try? extraction.run()
             extraction.waitUntilExit()
             if extraction.terminationStatus == 0, fileManager.fileExists(atPath: webtorrentModule.path) {
+                try? Data().write(to: candidate.appendingPathComponent("node_modules/.swiftload-extracted-stamp"))
                 return candidate
             }
         }

@@ -6,7 +6,7 @@
 ./scripts/test.sh
 ```
 
-Current local verification before the 0.4.0 release: **61 tests passed, 0 failed, 2 skipped by design**.
+Current local verification before the 0.4.1 release: **63 tests passed, 0 failed, 2 skipped by design**.
 
 ## What is covered
 
@@ -14,7 +14,7 @@ The XCTest suite starts controlled local services and covers:
 
 - multi-segment range downloads and SHA-256 verification;
 - pause/resume without file corruption;
-- queue and simultaneous-download limits;
+- queue ordering, simultaneous-download limits and high-priority preemption of queued work;
 - persistence across application restart;
 - `Content-Disposition` filenames and custom filenames;
 - local API add/list/control operations;
@@ -59,6 +59,24 @@ For UI-affecting changes, verify at least:
 - check menu-bar behavior;
 - exercise browser-extension handoff if API/extension code changed;
 - exercise cinema startup and a seek if WebTorrent code changed.
+
+For a release candidate, use the published DMG rather than the development build and run the broader checklist:
+
+- verify the asset hash, DMG layout, copied-app launch, version/build and `/ping`;
+- complete a small HTTP download and compare SHA-256;
+- pause/resume a larger throttled download, verify stable byte accounting and final hash;
+- relaunch during an active download and verify automatic state recovery;
+- batch import valid/invalid URLs, test queue ordering, priority, search, sorting, filters and bulk pause/start;
+- test category folders, compact rows, light/dark appearance, persistence, export/import and menu-bar controls;
+- run website copier and an FTP fixture where available;
+- add a real magnet while incomplete, open cinema, verify frames, peers/buffer status, subtitles when present and a far seek;
+- use the `.torrent` picker for multi-file selection and verify deselected sizes/indices;
+- download a small Archive.org video through `yt-dlp` and probe the resulting media file;
+- load the browser extension in a disposable profile, verify popup status/statistics, HTTP and magnet context-menu handoff, interception filters and bulk actions;
+- cross-check `/downloads`, actions, `/stats`, `/diagnostics` and ranged playback from `/downloads/<uuid>/stream`;
+- visually spot-check the public README screenshots, CI badge and release assets.
+
+Merge-style imports intentionally deduplicate identical URLs; use replace-style import when the goal is to restore an exported list exactly.
 
 ## CI
 

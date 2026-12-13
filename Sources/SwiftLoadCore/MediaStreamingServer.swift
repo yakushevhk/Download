@@ -185,7 +185,6 @@ public final class MediaStreamingServer: @unchecked Sendable {
             "Content-Length": "\(contentLength)",
             "Accept-Ranges": "bytes",
             "Cache-Control": "no-cache",
-            "Access-Control-Allow-Origin": "*",
             "Connection": "close"
         ]
     }

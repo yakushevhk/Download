@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 APP="dist/SwiftLoad.app"
-VERSION="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$APP/Contents/Info.plist" 2>/dev/null || echo 0.4.0)"
+VERSION="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$APP/Contents/Info.plist" 2>/dev/null || echo 0.4.1)"
 DMG="dist/SwiftLoad-${VERSION}.dmg"
 RW_DMG="dist/SwiftLoad-${VERSION}-rw.dmg"
 VOLUME="/Volumes/SwiftLoad"

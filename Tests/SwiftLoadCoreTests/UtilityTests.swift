@@ -23,6 +23,28 @@ final class UtilityTests: XCTestCase {
         )
         XCTAssertEqual(URLHelpers.sanitizedFileName("a/b\\c.zip"), "a_b_c.zip")
         XCTAssertEqual(URLHelpers.sanitizedFileName("slow-60mb.bin"), "slow-60mb.bin")
+        XCTAssertEqual(URLHelpers.sanitizedFileName("a\nb"), "a_b")
+        XCTAssertEqual(URLHelpers.sanitizedFileName(".."), "download")
+    }
+
+    func testWebsiteCopierKeepsGeneratedPathsInsideDestination() {
+        let destination = URL(fileURLWithPath: "/tmp/SwiftLoadWebsiteCopy")
+        let directTraversal = WebsiteCopier.localFileURL(
+            for: URL(string: "http://example.com/../evil.txt")!,
+            rootHost: "example.com",
+            destination: destination,
+            forceHTML: false
+        )
+        XCTAssertEqual(directTraversal.path, "/tmp/SwiftLoadWebsiteCopy/download/evil.txt")
+
+        let encodedTraversal = WebsiteCopier.localFileURL(
+            for: URL(string: "http://example.com/a/%2e%2e/evil.txt")!,
+            rootHost: "example.com",
+            destination: destination,
+            forceHTML: false
+        )
+        XCTAssertEqual(encodedTraversal.path, "/tmp/SwiftLoadWebsiteCopy/a/download/evil.txt")
+        XCTAssertTrue(encodedTraversal.standardizedFileURL.path.hasPrefix(destination.standardizedFileURL.path + "/"))
     }
 
     func testScheduleWindow() throws {
@@ -129,6 +151,7 @@ final class UtilityTests: XCTestCase {
         XCTAssertEqual(rangeHTTP.statusCode, 206)
         XCTAssertEqual(rangeHTTP.value(forHTTPHeaderField: "Content-Range"), "bytes 10-19/4096")
         XCTAssertEqual(rangeHTTP.value(forHTTPHeaderField: "Content-Type"), "video/mp4")
+        XCTAssertNil(rangeHTTP.value(forHTTPHeaderField: "Access-Control-Allow-Origin"))
         XCTAssertEqual(rangeData, bytes.subdata(in: 10..<20))
 
         var suffixRequest = URLRequest(url: base)

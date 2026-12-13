@@ -40,7 +40,8 @@ Outputs:
 
 - `dist/SwiftLoad.app`
 - `dist/SwiftLoad-macOS.zip`
-- `dist/SwiftLoad-0.4.0.dmg` (name changes with `MARKETING_VERSION`)
+- `dist/SwiftLoad-0.4.1.dmg` (name changes with `MARKETING_VERSION`)
+- `dist/SwiftLoad-0.4.1-SHA256SUMS.txt`
 
 The packaging script performs an ad-hoc release build, signs the embedded framework and native WebTorrent modules separately, creates a zip and then builds a branded DMG.
 
@@ -57,8 +58,8 @@ Do not hand-edit the generated project as the primary source of truth unless the
 ## Architecture notes
 
 - macOS deployment target: 14.0.
-- The current prebuilt artifact produced on the maintainer machine is `arm64`.
-- Xcode project settings contain the standard `arm64 x86_64` architecture list. Intel users should build locally and verify the produced binary architecture with:
+- `scripts/package.sh` builds a universal release for `arm64` and `x86_64` by using the generic macOS destination.
+- Verify the produced binary architectures with:
 
 ```sh
 lipo -info dist/SwiftLoad.app/Contents/MacOS/SwiftLoad
@@ -66,17 +67,17 @@ lipo -info dist/SwiftLoad.app/Contents/MacOS/SwiftLoad
 
 ## WebTorrent bridge packaging
 
-`Resources/WebTorrentBridge/webtorrent-node_modules.tar.gz` is a vendored dependency archive. During the app build, Xcode copies `helper.mjs` and `package.json` into the app bundle and extracts the archive if `node_modules` is absent.
+`Resources/WebTorrentBridge/webtorrent-node_modules.tar.gz` is a vendored dependency archive. During the app build, Xcode copies `helper.mjs` and `package.json` into the app bundle and refreshes `node_modules` from that archive whenever any bridge input changes.
 
-To refresh WebTorrent dependencies deliberately:
+The archive intentionally contains only macOS `arm64`/`x86_64` native prebuilds. `node-datachannel` is repacked as a universal Mach-O binary so torrent/WebRTC pieces work in both slices of the app.
+
+To refresh WebTorrent dependencies deliberately, update `package.json`/`package-lock.json` first, then rebuild the vendored archive reproducibly:
 
 ```sh
-cd Resources/WebTorrentBridge
-npm install
-tar -czf webtorrent-node_modules.tar.gz node_modules
+./scripts/build_webtorrent_bridge_archive.sh
 ```
 
-Review the lockfile diff before committing such an update.
+Review the lockfile and archive diff before committing such an update.
 
 ## Code signing and notarization
 

@@ -37,6 +37,7 @@ jobs:
           unzip -t dist/SwiftLoad-macOS.zip >/dev/null
           hdiutil verify dist/SwiftLoad-*.dmg >/dev/null
           codesign --verify --deep --strict dist/SwiftLoad.app
+          (cd dist && shasum -a256 -c SwiftLoad-*-SHA256SUMS.txt)
 
       - name: Upload release artifacts
         uses: actions/upload-artifact@v4
@@ -45,4 +46,5 @@ jobs:
           path: |
             dist/SwiftLoad-macOS.zip
             dist/SwiftLoad-*.dmg
+            dist/SwiftLoad-*-SHA256SUMS.txt
           retention-days: 14

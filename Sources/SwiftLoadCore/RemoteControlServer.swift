@@ -178,6 +178,11 @@ public final class RemoteControlServer: @unchecked Sendable {
             return
         }
 
+        if isProtectedPath(request.path), request.headers["x-swiftload-client"] != "swiftload-macos" {
+            send(connection: connection, status: 403, body: "{\"error\":\"missing SwiftLoad client header\"}")
+            return
+        }
+
         if request.method == "GET", request.path == "/stats", let getStatistics {
             do {
                 send(connection: connection, status: 200, body: try await getStatistics())
@@ -267,6 +272,10 @@ public final class RemoteControlServer: @unchecked Sendable {
         }
     }
 
+    private func isProtectedPath(_ path: String) -> Bool {
+        path == "/downloads" || path.hasPrefix("/downloads/") || path == "/stats" || path == "/diagnostics"
+    }
+
     private func escapeJSON(_ string: String) -> String {
         string.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
     }
@@ -276,10 +285,11 @@ public final class RemoteControlServer: @unchecked Sendable {
         switch status {
         case 200: reason = "OK"
         case 400: reason = "Bad Request"
+        case 403: reason = "Forbidden"
         case 404: reason = "Not Found"
         default: reason = "Internal Server Error"
         }
-        let response = "HTTP/1.1 \(status) \(reason)\r\nContent-Type: application/json\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type\r\nContent-Length: \(body.utf8.count)\r\nConnection: close\r\n\r\n\(body)"
+        let response = "HTTP/1.1 \(status) \(reason)\r\nContent-Type: application/json\r\nContent-Length: \(body.utf8.count)\r\nConnection: close\r\n\r\n\(body)"
         connection.send(content: Data(response.utf8), completion: .contentProcessed { _ in
             connection.cancel()
         })

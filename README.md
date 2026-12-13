@@ -41,7 +41,7 @@ SwiftLoad is an open-source download manager for macOS in the spirit of Free Dow
 - Search, sorting and bulk actions: start all, pause all, clear completed/failed.
 - Batch URL import plus a numbered series generator such as `file[001-100].zip` with padding, step and reverse ranges.
 - SHA-256 verification after completion.
-- Import/export of downloads, settings and persistent traffic statistics.
+- Import/export of downloads, settings and persistent traffic statistics; merge imports intentionally deduplicate identical URLs, while replace imports restore the exported list exactly.
 - Website copier for recursive pages and assets.
 - FTP/FTP-resume through the system `curl` backend.
 - Custom HTTP headers, browser-like User-Agent presets and Referer.
@@ -98,14 +98,14 @@ See [the full API reference](docs/api.md) for endpoints and examples.
 
 ## Download
 
-Current release: **SwiftLoad 0.4.0**
+Current release: **SwiftLoad 0.4.1**
 
 1. Open [GitHub Releases](https://github.com/yakushevhk/Download/releases/latest).
-2. Download `SwiftLoad-0.4.0.dmg` (recommended) or `SwiftLoad-macOS.zip`.
+2. Download `SwiftLoad-0.4.1.dmg` (recommended) or `SwiftLoad-macOS.zip`.
 3. Drag `SwiftLoad.app` into `Applications`.
 4. On first launch, right-click the app and choose **Open**.
 
-The distributed build is locally ad-hoc signed, not notarized. macOS Gatekeeper may require explicit approval on first launch. Current prebuilt artifacts are Apple Silicon (`arm64`); Intel users can build from source as described in [docs/building.md](docs/building.md).
+The distributed build is locally ad-hoc signed, not notarized. macOS Gatekeeper may require explicit approval on first launch. Release artifacts produced by the packaging script are universal macOS binaries (`arm64` + `x86_64`); see [docs/building.md](docs/building.md) for source builds.
 
 ## Optional engines
 
@@ -140,7 +140,7 @@ Build release artifacts:
 
 ```sh
 ./scripts/package.sh
-# dist/SwiftLoad-0.4.0.dmg
+# dist/SwiftLoad-0.4.1.dmg
 # dist/SwiftLoad-macOS.zip
 ```
 

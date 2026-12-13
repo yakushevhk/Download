@@ -158,6 +158,34 @@ final class DownloadManagerIntegrationTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: secondPath.path))
     }
 
+    func testQueueStartsHighPriorityBeforeEarlierNormalDownload() async throws {
+        let manager = try makeManager(maxConcurrent: 0)
+        let normalID = try await manager.addDownload(
+            urlString: url("/slow.bin").absoluteString,
+            fileName: "priority-normal.bin",
+            priority: .normal,
+            startImmediately: true,
+            probeMetadata: false
+        )
+        let highID = try await manager.addDownload(
+            urlString: url("/slow.bin").absoluteString,
+            fileName: "priority-high.bin",
+            priority: .high,
+            startImmediately: true,
+            probeMetadata: false
+        )
+        XCTAssertEqual(manager.item(id: normalID)?.status, .waiting)
+        XCTAssertEqual(manager.item(id: highID)?.status, .waiting)
+
+        manager.settings.maxConcurrentDownloads = 1
+        manager.processQueue()
+        try await waitUntil(timeout: 8) {
+            manager.item(id: highID)?.status.isActive == true
+        }
+        XCTAssertEqual(manager.item(id: normalID)?.status, .waiting)
+        manager.pauseAll()
+    }
+
     func testCustomHeadersAndRefererAreSentToProtectedServer() async throws {
         let manager = try makeManager()
         let id = try await manager.addDownload(
@@ -704,19 +732,41 @@ final class DownloadManagerIntegrationTests: XCTestCase {
         try server.start(port: serverPort)
         defer { server.stop() }
 
-        var request = URLRequest(url: URL(string: "http://127.0.0.1:\(serverPort)/downloads")!)
-        request.httpMethod = "POST"
+        var browserLikePost = URLRequest(url: URL(string: "http://127.0.0.1:\(serverPort)/downloads")!)
+        browserLikePost.httpMethod = "POST"
+        browserLikePost.setValue("text/plain", forHTTPHeaderField: "Content-Type")
+        browserLikePost.setValue("https://evil.example", forHTTPHeaderField: "Origin")
+        browserLikePost.httpBody = Data("{\"url\":\"\(url("/small.bin").absoluteString)\"}".utf8)
+        let (_, browserLikeResponse) = try await URLSession.shared.data(for: browserLikePost)
+        XCTAssertEqual((browserLikeResponse as? HTTPURLResponse)?.statusCode, 403)
+        XCTAssertTrue(manager.downloads.isEmpty)
+
+        let (unauthorizedListData, unauthorizedListResponse) = try await URLSession.shared.data(from: URL(string: "http://127.0.0.1:\(serverPort)/downloads")!)
+        XCTAssertEqual((unauthorizedListResponse as? HTTPURLResponse)?.statusCode, 403)
+        XCTAssertTrue(String(data: unauthorizedListData, encoding: .utf8)?.contains("missing SwiftLoad client header") == true)
+
+        var request = remoteAPIRequest(port: serverPort, path: "/downloads", method: "POST")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("https://evil.example", forHTTPHeaderField: "Origin")
         request.httpBody = Data("{\"url\":\"\(url("/small.bin").absoluteString)\",\"fileName\":\"api-small.bin\",\"category\":\"Документы\",\"parts\":2,\"checksumSHA256\":\"666cd6cac48f82f1e13d89115ebd5b916a3611b4849cc1a1420b16dc9fb11c6b\",\"speedLimitBytesPerSecond\":131072}".utf8)
         let (data, response) = try await URLSession.shared.data(for: request)
         XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+        XCTAssertNil((response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Access-Control-Allow-Origin"))
         XCTAssertTrue(String(data: data, encoding: .utf8)?.contains("\"ok\":true") == true)
+
+        var preflight = URLRequest(url: URL(string: "http://127.0.0.1:\(serverPort)/downloads")!)
+        preflight.httpMethod = "OPTIONS"
+        preflight.setValue("https://evil.example", forHTTPHeaderField: "Origin")
+        preflight.setValue("Content-Type", forHTTPHeaderField: "Access-Control-Request-Headers")
+        let (_, preflightResponse) = try await URLSession.shared.data(for: preflight)
+        XCTAssertEqual((preflightResponse as? HTTPURLResponse)?.statusCode, 200)
+        XCTAssertNil((preflightResponse as? HTTPURLResponse)?.value(forHTTPHeaderField: "Access-Control-Allow-Origin"))
 
         try await waitUntil(timeout: 15) {
             manager.downloads.contains { $0.status == .completed }
         }
 
-        let (listData, listResponse) = try await URLSession.shared.data(from: URL(string: "http://127.0.0.1:\(serverPort)/downloads")!)
+        let (listData, listResponse) = try await URLSession.shared.data(for: remoteAPIRequest(port: serverPort, path: "/downloads"))
         XCTAssertEqual((listResponse as? HTTPURLResponse)?.statusCode, 200)
         let decoded = try JSONDecoder().decode([DownloadItem].self, from: listData)
         XCTAssertEqual(decoded.count, 1)
@@ -725,27 +775,33 @@ final class DownloadManagerIntegrationTests: XCTestCase {
         XCTAssertEqual(decoded.first?.checksumSHA256, "666cd6cac48f82f1e13d89115ebd5b916a3611b4849cc1a1420b16dc9fb11c6b")
         XCTAssertEqual(decoded.first?.speedLimitBytesPerSecond, 131072)
 
-        let (statsData, statsResponse) = try await URLSession.shared.data(from: URL(string: "http://127.0.0.1:\(serverPort)/stats")!)
+        let (statsData, statsResponse) = try await URLSession.shared.data(for: remoteAPIRequest(port: serverPort, path: "/stats"))
         XCTAssertEqual((statsResponse as? HTTPURLResponse)?.statusCode, 200)
         XCTAssertTrue(String(data: statsData, encoding: .utf8)?.contains("\"totalBytesDownloaded\":123") == true)
         XCTAssertTrue(String(data: statsData, encoding: .utf8)?.contains("\"activeConnections\":2") == true)
 
-        let (diagnosticsData, diagnosticsResponse) = try await URLSession.shared.data(from: URL(string: "http://127.0.0.1:\(serverPort)/diagnostics")!)
+        let (diagnosticsData, diagnosticsResponse) = try await URLSession.shared.data(for: remoteAPIRequest(port: serverPort, path: "/diagnostics"))
         XCTAssertEqual((diagnosticsResponse as? HTTPURLResponse)?.statusCode, 200)
         XCTAssertTrue(String(data: diagnosticsData, encoding: .utf8)?.contains("\"internetReachable\":true") == true)
 
         let id = try XCTUnwrap(decoded.first?.id)
-        let (streamData, streamResponse) = try await URLSession.shared.data(from: URL(string: "http://127.0.0.1:\(serverPort)/downloads/\(id.uuidString)/stream")!)
+        let (streamData, streamResponse) = try await URLSession.shared.data(for: remoteAPIRequest(port: serverPort, path: "/downloads/\(id.uuidString)/stream"))
         XCTAssertEqual((streamResponse as? HTTPURLResponse)?.statusCode, 200)
         XCTAssertTrue(String(data: streamData, encoding: .utf8)?.contains("stream/test-file.mp4") == true)
 
-        var pause = URLRequest(url: URL(string: "http://127.0.0.1:\(serverPort)/downloads/\(id.uuidString)/pause")!)
-        pause.httpMethod = "POST"
+        let pause = remoteAPIRequest(port: serverPort, path: "/downloads/\(id.uuidString)/pause", method: "POST")
         let (_, pauseResponse) = try await URLSession.shared.data(for: pause)
         XCTAssertEqual((pauseResponse as? HTTPURLResponse)?.statusCode, 200)
     }
 
     // MARK: Helpers
+
+    private func remoteAPIRequest(port: UInt16, path: String, method: String = "GET") -> URLRequest {
+        var request = URLRequest(url: URL(string: "http://127.0.0.1:\(port)\(path)")!)
+        request.httpMethod = method
+        request.setValue("swiftload-macos", forHTTPHeaderField: "X-SwiftLoad-Client")
+        return request
+    }
 
     private func makeManager(maxConcurrent: Int = 3, temp: URL? = nil, store: DownloadStore? = nil) throws -> DownloadManager {
         let tempDirectory: URL

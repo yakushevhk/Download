@@ -1,5 +1,38 @@
 import path from 'node:path'
+import FSChunkStore from 'fs-chunk-store'
 import WebTorrent from 'webtorrent'
+
+function safeTorrentPathSegment(segment) {
+  const cleaned = String(segment).replace(/[\u0000-\u001f\\/]/g, '_')
+  if (!cleaned) return '_'
+  if (/^\.+$/.test(cleaned)) return '_'.repeat(cleaned.length)
+  return cleaned
+}
+
+function safeTorrentPath(filePath, fallback) {
+  const parts = String(filePath || fallback)
+    .split(/[\\/]+/)
+    .filter(part => part.length > 0)
+    .map(safeTorrentPathSegment)
+  return parts.length > 0 ? parts.join(path.sep) : fallback
+}
+
+class SafeFSChunkStore extends FSChunkStore {
+  constructor(chunkLength, options = {}) {
+    const root = path.resolve(options.path || '.')
+    const files = options.files?.map((file, index) => {
+      const relativePath = safeTorrentPath(file.path, `file-${index}`)
+      const resolved = path.resolve(root, relativePath)
+      const contained = resolved === root || resolved.startsWith(root + path.sep)
+      return {
+        path: contained ? relativePath : `blocked-${index}`,
+        length: file.length,
+        offset: file.offset
+      }
+    })
+    super(chunkLength, { ...options, files })
+  }
+}
 
 const [
   torrentId,
@@ -87,7 +120,7 @@ function fail(error) {
 
 client.on('error', fail)
 
-const addOptions = { path: outputDirectory, deselect: true }
+const addOptions = { path: outputDirectory, deselect: true, store: SafeFSChunkStore }
 if (extraTrackers.length > 0) addOptions.announce = extraTrackers
 const torrent = client.add(torrentId, addOptions)
 torrent.on('error', fail)
@@ -105,7 +138,7 @@ torrent.on('ready', () => {
     if (hasSelection && !selectedIndexes.has(index)) file.deselect()
   })
 
-  const finalPath = path.join(outputDirectory, torrent.name)
+  const finalPath = path.join(outputDirectory, safeTorrentPath(torrent.name, 'torrent-download'))
   log({ type: 'finalPath', path: finalPath })
 
   const playbackFile = activeFiles

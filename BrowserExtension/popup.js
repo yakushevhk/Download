@@ -10,6 +10,8 @@ const diagnosticsButton = document.getElementById("diagnostics");
 const pauseAllButton = document.getElementById("pause-all");
 const resumeAllButton = document.getElementById("resume-all");
 
+const SWIFTLOAD_CLIENT_HEADER = { "X-SwiftLoad-Client": "swiftload-macos" };
+
 const DEFAULT_SETTINGS = {
   apiPort: 46123,
   interceptDownloads: false,
@@ -22,9 +24,14 @@ function apiPort() {
   return Math.min(65535, Math.max(1024, Number(apiPortNode.value) || 46123));
 }
 
+function apiFetch(path, options = {}) {
+  const headers = { ...(options.headers || {}), ...SWIFTLOAD_CLIENT_HEADER };
+  return fetch(`http://127.0.0.1:${apiPort()}${path}`, { ...options, headers });
+}
+
 async function ping() {
   try {
-    const response = await fetch(`http://127.0.0.1:${apiPort()}/ping`);
+    const response = await apiFetch("/ping");
     if (!response.ok) throw new Error();
     statusNode.textContent = "SwiftLoad запущен";
     statusNode.className = "ok";
@@ -52,7 +59,7 @@ function formatBytes(bytes) {
 
 async function loadStats() {
   try {
-    const response = await fetch(`http://127.0.0.1:${apiPort()}/stats`);
+    const response = await apiFetch("/stats");
     if (!response.ok) throw new Error();
     const stats = await response.json();
     const parts = [
@@ -101,11 +108,11 @@ apiPortNode.addEventListener("input", async () => {
 
 async function performMassAction(action, statuses, label) {
   try {
-    const response = await fetch(`http://127.0.0.1:${apiPort()}/downloads`);
+    const response = await apiFetch("/downloads");
     if (!response.ok) throw new Error();
     const downloads = await response.json();
     const targets = downloads.filter((item) => statuses.includes(item.status));
-    await Promise.all(targets.map((item) => fetch(`http://127.0.0.1:${apiPort()}/downloads/${item.id}/${action}`, { method: "POST" })));
+    await Promise.all(targets.map((item) => apiFetch(`/downloads/${item.id}/${action}`, { method: "POST" })));
     statusNode.textContent = `${label}: ${targets.length}`;
     statusNode.className = "ok";
     setTimeout(ping, 700);
@@ -124,7 +131,7 @@ diagnosticsButton.addEventListener("click", async () => {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 15000);
   try {
-    const response = await fetch(`http://127.0.0.1:${apiPort()}/diagnostics`, { signal: controller.signal });
+    const response = await apiFetch("/diagnostics", { signal: controller.signal });
     if (!response.ok) throw new Error();
     const report = await response.json();
     const speed = report.measuredBytesPerSecond ? formatSpeed(report.measuredBytesPerSecond) : "нет данных";
@@ -140,7 +147,7 @@ diagnosticsButton.addEventListener("click", async () => {
 sendPageButton.addEventListener("click", async () => {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!tab?.url) return;
-  await fetch(`http://127.0.0.1:${apiPort()}/downloads`, {
+  await apiFetch("/downloads", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ url: tab.url, referrer: tab.url })

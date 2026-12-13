@@ -48,8 +48,13 @@ public enum URLHelpers {
     public static func sanitizedFileName(_ name: String) -> String {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let fallback = trimmed.isEmpty ? "download" : trimmed
-        let invalid = CharacterSet(charactersIn: "/:\\")
-        return fallback.components(separatedBy: invalid).joined(separator: "_")
+        var invalid = CharacterSet(charactersIn: "/:\\")
+        invalid.formUnion(.controlCharacters)
+        let cleaned = fallback.components(separatedBy: invalid).joined(separator: "_")
+        if cleaned.isEmpty || cleaned.allSatisfy({ $0 == "." }) {
+            return "download"
+        }
+        return cleaned
     }
 
     public static func fileName(from url: URL, contentDisposition: String? = nil) -> String {

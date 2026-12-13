@@ -2,6 +2,22 @@
 
 All notable changes to SwiftLoad are documented here. The format is inspired by [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.4.1] - 2026-12-13
+
+### Security
+
+- The local control API and media streaming server no longer send permissive cross-origin headers. Protected control endpoints also require a custom client header, blocking simple-request CSRF from unrelated websites; the bundled extension sends that header and relies on its extension host permission.
+- Website copier output paths are sanitized segment-by-segment and constrained to the selected destination.
+- WebTorrent storage uses a defensive path-safe chunk store and reports sanitized torrent root paths.
+
+### Added
+
+- Release packaging now builds universal macOS binaries for Apple Silicon and Intel.
+- Vendored WebTorrent native modules now include macOS `x86_64` prebuilds beside `arm64`; `node-datachannel` is packaged as a universal binary.
+- Added a repeatable script for rebuilding the vendored WebTorrent dependency archive.
+- Release packaging now emits a matching SHA-256 checksum file beside the DMG and zip.
+- Development/test copies of the WebTorrent bridge now refresh vendored modules when the dependency archive changes instead of silently reusing stale native modules.
+
 ## [0.4.0] - 2026-12-13
 
 ### Added

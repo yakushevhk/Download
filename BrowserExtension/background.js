@@ -1,3 +1,5 @@
+const SWIFTLOAD_CLIENT_HEADER = { "X-SwiftLoad-Client": "swiftload-macos" };
+
 const DEFAULT_SETTINGS = {
   apiPort: 46123,
   interceptDownloads: false,
@@ -19,7 +21,7 @@ async function apiURL(path) {
 async function sendToSwiftLoad(url, referrer) {
   const response = await fetch(await apiURL("/downloads"), {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...SWIFTLOAD_CLIENT_HEADER },
     body: JSON.stringify({ url, referrer })
   });
   if (!response.ok) throw new Error(`SwiftLoad HTTP ${response.status}`);

@@ -4,7 +4,7 @@ cd "$(dirname "$0")/.."
 xcodegen generate
 rm -rf dist
 mkdir -p dist
-xcodebuild -project SwiftLoad.xcodeproj -scheme SwiftLoad -configuration Release -derivedDataPath build/release build
+xcodebuild -project SwiftLoad.xcodeproj -scheme SwiftLoad -configuration Release -destination 'generic/platform=macOS' -derivedDataPath build/release build
 cp -R build/release/Build/Products/Release/SwiftLoad.app dist/SwiftLoad.app
 find dist/SwiftLoad.app/Contents/Resources/WebTorrentBridge/node_modules \( -name '*.node' -o -name '*.dylib' \) -type f -exec codesign --force --sign - --identifier=com.yakushev.swiftload.webtorrent {} \;
 codesign --force --sign - --identifier=com.yakushev.swiftload.core dist/SwiftLoad.app/Contents/Frameworks/SwiftLoadCore.framework
@@ -14,3 +14,9 @@ zip -qry SwiftLoad-macOS.zip SwiftLoad.app
 echo "dist/SwiftLoad-macOS.zip"
 cd ..
 ./scripts/package_dmg.sh
+VERSION="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' dist/SwiftLoad.app/Contents/Info.plist)"
+(
+  cd dist
+  shasum -a 256 "SwiftLoad-${VERSION}.dmg" SwiftLoad-macOS.zip > "SwiftLoad-${VERSION}-SHA256SUMS.txt"
+)
+echo "dist/SwiftLoad-${VERSION}-SHA256SUMS.txt"

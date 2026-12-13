@@ -5,7 +5,8 @@ SwiftLoad exposes a small automation API bound to localhost only.
 - Host: `127.0.0.1`
 - Default port: `46123`
 - Transport: plain HTTP on loopback
-- CORS: intended for the bundled browser extension and local integrations
+- Browser access: no permissive CORS; the bundled extension uses browser extension host permissions
+- Protected endpoints require `X-SwiftLoad-Client: swiftload-macos` as a CSRF guard; this header is not authentication for local processes
 
 Do not expose this port through a proxy or network tunnel without adding authentication.
 
@@ -24,6 +25,7 @@ curl http://127.0.0.1:46123/ping
 ```sh
 curl -X POST http://127.0.0.1:46123/downloads \
   -H 'Content-Type: application/json' \
+  -H 'X-SwiftLoad-Client: swiftload-macos' \
   -d '{
     "url":"https://example.com/file.zip",
     "fileName":"file.zip",
@@ -57,7 +59,7 @@ Response:
 ## List downloads
 
 ```sh
-curl http://127.0.0.1:46123/downloads
+curl -H 'X-SwiftLoad-Client: swiftload-macos' http://127.0.0.1:46123/downloads
 ```
 
 Returns the serialized download list used by the browser extension and integrations. Fields can evolve with app versions; consumers should ignore unknown fields.
@@ -67,10 +69,10 @@ Returns the serialized download list used by the browser extension and integrati
 Replace `<uuid>` with the identifier returned by add/list.
 
 ```sh
-curl -X POST http://127.0.0.1:46123/downloads/<uuid>/pause
-curl -X POST http://127.0.0.1:46123/downloads/<uuid>/resume
-curl -X POST http://127.0.0.1:46123/downloads/<uuid>/cancel
-curl -X POST http://127.0.0.1:46123/downloads/<uuid>/restart
+curl -X POST -H 'X-SwiftLoad-Client: swiftload-macos' http://127.0.0.1:46123/downloads/<uuid>/pause
+curl -X POST -H 'X-SwiftLoad-Client: swiftload-macos' http://127.0.0.1:46123/downloads/<uuid>/resume
+curl -X POST -H 'X-SwiftLoad-Client: swiftload-macos' http://127.0.0.1:46123/downloads/<uuid>/cancel
+curl -X POST -H 'X-SwiftLoad-Client: swiftload-macos' http://127.0.0.1:46123/downloads/<uuid>/restart
 ```
 
 Successful response:
@@ -82,7 +84,7 @@ Successful response:
 ## Resolve a streaming URL
 
 ```sh
-curl http://127.0.0.1:46123/downloads/<uuid>/stream
+curl -H 'X-SwiftLoad-Client: swiftload-macos' http://127.0.0.1:46123/downloads/<uuid>/stream
 ```
 
 For a torrent/video download that is ready to stream, returns a local or direct playback URL:
@@ -96,7 +98,7 @@ Returns 404 while the stream is not ready.
 ## Statistics
 
 ```sh
-curl http://127.0.0.1:46123/stats
+curl -H 'X-SwiftLoad-Client: swiftload-macos' http://127.0.0.1:46123/stats
 ```
 
 Returns persistent traffic state and live aggregate information used by the browser extension, including speeds and peer/connection counters when available.
@@ -104,7 +106,7 @@ Returns persistent traffic state and live aggregate information used by the brow
 ## Diagnostics
 
 ```sh
-curl http://127.0.0.1:46123/diagnostics
+curl -H 'X-SwiftLoad-Client: swiftload-macos' http://127.0.0.1:46123/diagnostics
 ```
 
 Runs or returns network diagnostics used by the in-app/browser speed-test views. Exact fields may evolve; treat the payload as diagnostic data rather than a stable schema.
@@ -121,5 +123,5 @@ Errors use JSON with an `error` string:
 
 - The server must remain bound to loopback.
 - Treat every local process as trusted enough to control downloads.
-- Browser extensions are isolated by CORS, but CORS is not authentication for non-browser local clients.
+- The API intentionally omits permissive CORS headers and requires the custom client header on protected endpoints so random websites cannot control it with simple browser requests; this is not authentication for non-browser local clients.
 - Do not put credentials in URLs stored in SwiftLoad if other local users/processes should not see them.

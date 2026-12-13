@@ -106,11 +106,14 @@ public enum WebsiteCopier {
         return components.url ?? url
     }
 
-    private static func localFileURL(for url: URL, rootHost: String, destination: URL, forceHTML: Bool) -> URL {
-        let host = url.host?.lowercased() ?? rootHost
+    static func localFileURL(for url: URL, rootHost: String, destination: URL, forceHTML: Bool) -> URL {
+        let rawHost = url.host?.lowercased() ?? rootHost
+        let host = URLHelpers.sanitizedFileName(rawHost)
         var path = url.path.isEmpty || url.path == "/" ? "/index" : url.path
         if path.hasSuffix("/") { path += "index" }
-        var fileName = path.split(separator: "/").map(String.init).joined(separator: "/")
+        var fileName = path.split(separator: "/")
+            .map { URLHelpers.sanitizedFileName(String($0)) }
+            .joined(separator: "/")
         if fileName.isEmpty { fileName = "index" }
         let ext = (fileName as NSString).pathExtension
         if ext.isEmpty {
@@ -122,8 +125,14 @@ public enum WebsiteCopier {
             let pathExt = (fileName as NSString).pathExtension
             fileName = base + "-" + String(suffix.prefix(40)) + (pathExt.isEmpty ? "" : "." + pathExt)
         }
-        let hostDirectory = host == rootHost ? destination : destination.appendingPathComponent("external-\(host)", isDirectory: true)
-        return hostDirectory.appendingPathComponent(fileName)
+        let hostDirectory = rawHost == rootHost ? destination : destination.appendingPathComponent("external-\(host)", isDirectory: true)
+        let candidate = hostDirectory.appendingPathComponent(fileName)
+        let rootPath = destination.standardizedFileURL.path
+        let candidatePath = candidate.standardizedFileURL.path
+        guard candidatePath == rootPath || candidatePath.hasPrefix(rootPath + "/") else {
+            return destination.appendingPathComponent("blocked-download.bin")
+        }
+        return candidate
     }
 }
 

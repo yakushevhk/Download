@@ -4,8 +4,8 @@ options:
   createIntermediateGroups: true
 settings:
   SWIFT_VERSION: "5.0"
-  MARKETING_VERSION: "0.4.0"
-  CURRENT_PROJECT_VERSION: "4"
+  MARKETING_VERSION: "0.4.1"
+  CURRENT_PROJECT_VERSION: "5"
 targets:
   SwiftLoadCore:
     type: framework
@@ -29,15 +29,22 @@ targets:
       - target: SwiftLoadCore
     postbuildScripts:
       - name: Copy WebTorrent bridge
+        inputFiles:
+          - "$(SRCROOT)/Resources/WebTorrentBridge/helper.mjs"
+          - "$(SRCROOT)/Resources/WebTorrentBridge/package.json"
+          - "$(SRCROOT)/Resources/WebTorrentBridge/webtorrent-node_modules.tar.gz"
+        outputFiles:
+          - "$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/WebTorrentBridge/helper.mjs"
+          - "$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/WebTorrentBridge/package.json"
+          - "$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/WebTorrentBridge/node_modules/webtorrent/package.json"
         script: |
           set -e
           BRIDGE_SRC="$SRCROOT/Resources/WebTorrentBridge"
           BRIDGE_DST="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/WebTorrentBridge"
           mkdir -p "$BRIDGE_DST"
           cp "$BRIDGE_SRC/helper.mjs" "$BRIDGE_SRC/package.json" "$BRIDGE_DST/"
-          if [ ! -d "$BRIDGE_DST/node_modules/webtorrent" ]; then
-            tar -xzf "$BRIDGE_SRC/webtorrent-node_modules.tar.gz" -C "$BRIDGE_DST"
-          fi
+          rm -rf "$BRIDGE_DST/node_modules"
+          tar -xzf "$BRIDGE_SRC/webtorrent-node_modules.tar.gz" -C "$BRIDGE_DST"
     settings:
       PRODUCT_BUNDLE_IDENTIFIER: com.yakushev.swiftload
       GENERATE_INFOPLIST_FILE: YES
