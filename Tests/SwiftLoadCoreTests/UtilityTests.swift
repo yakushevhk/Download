@@ -71,6 +71,15 @@ final class UtilityTests: XCTestCase {
         XCTAssertTrue(ScheduleEvaluator.isWithinWindow(now: day, settings: settings, calendar: calendar))
     }
 
+    func testDiskSpacePreflightUsesVolumeCapacity() throws {
+        let temporaryDirectory = FileManager.default.temporaryDirectory
+        let freeBytes = try XCTUnwrap(URLHelpers.freeDiskSpaceBytes(at: temporaryDirectory))
+        XCTAssertGreaterThan(freeBytes, 0)
+        XCTAssertTrue(URLHelpers.hasEnoughDiskSpace(at: temporaryDirectory, requiredBytes: 1024, safetyMarginBytes: 0))
+        XCTAssertFalse(URLHelpers.hasEnoughDiskSpace(at: temporaryDirectory, requiredBytes: freeBytes + 1, safetyMarginBytes: 0))
+        XCTAssertTrue(URLHelpers.hasEnoughDiskSpace(at: temporaryDirectory, requiredBytes: 0))
+    }
+
     func testBandwidthLimiter() {
         let limiter = BandwidthLimiter(limitBytesPerSecond: 1000)
         let firstDelay = limiter.reserve(bytes: 500)

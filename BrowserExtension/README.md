@@ -14,6 +14,7 @@ Full documentation: [`docs/browser-extension.md`](../docs/browser-extension.md)
 ## Features
 
 - context-menu handoff for HTTP/magnet links, media and pages;
+- page scan with checkboxes for batch sending file/media links;
 - optional browser-download interception;
 - filters by extension, minimum size and MIME type;
 - configurable local API port;

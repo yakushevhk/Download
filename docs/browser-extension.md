@@ -18,6 +18,7 @@ The extension does not need a remote server. It talks only to `127.0.0.1`, defau
 
 - Context-menu action **Download with SwiftLoad** for HTTP links, magnet links, media and pages.
 - Button for sending the current page or link to SwiftLoad.
+- Page scanner for file/media links: candidates are shown with checkboxes and selected URLs are sent to SwiftLoad in batches.
 - Optional interception of normal browser downloads.
 - Interception filters by file extension, minimum file size and audio/video MIME type.
 - Configurable local API port.

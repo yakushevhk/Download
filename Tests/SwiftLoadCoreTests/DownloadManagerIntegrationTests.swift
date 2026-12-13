@@ -671,7 +671,12 @@ final class DownloadManagerIntegrationTests: XCTestCase {
         let (ftpProcess, ftpPort) = try startPythonServer(named: "ftp_server.py")
         defer { ftpProcess.terminate() }
         let manager = try makeManager()
-        let id = try await manager.addDownload(urlString: "ftp://127.0.0.1:\(ftpPort)/file.bin", startImmediately: true, probeMetadata: false)
+        let id = try await manager.addDownload(
+            urlString: "ftp://127.0.0.1:\(ftpPort)/file.bin",
+            startImmediately: true,
+            checksumSHA256: "b2ddaab147f39120d9dc2fccc201a7b587e6ba3e3cd695118ac0365fed0e8342",
+            probeMetadata: false
+        )
 
         try await waitUntil(timeout: 20) {
             manager.item(id: id)?.status == .completed || manager.item(id: id)?.status == .failed
@@ -683,6 +688,23 @@ final class DownloadManagerIntegrationTests: XCTestCase {
         let finalPath = try XCTUnwrap(item.finalPath)
         XCTAssertEqual(fileSize(finalPath), 245760)
         XCTAssertEqual(try URLHelpers.sha256(fileAt: finalPath), "b2ddaab147f39120d9dc2fccc201a7b587e6ba3e3cd695118ac0365fed0e8342")
+    }
+
+    func testFTPDownloadRejectsWrongChecksum() async throws {
+        let (ftpProcess, ftpPort) = try startPythonServer(named: "ftp_server.py")
+        defer { ftpProcess.terminate() }
+        let manager = try makeManager()
+        let id = try await manager.addDownload(
+            urlString: "ftp://127.0.0.1:\(ftpPort)/file.bin",
+            startImmediately: true,
+            checksumSHA256: String(repeating: "0", count: 64),
+            probeMetadata: false
+        )
+
+        try await waitUntil(timeout: 20) {
+            manager.item(id: id)?.status == .failed
+        }
+        XCTAssertEqual(manager.item(id: id)?.errorMessage, DownloadManagerError.checksumMismatch.localizedDescription)
     }
 
     func testTorrentFileThroughAriaCompletes() async throws {

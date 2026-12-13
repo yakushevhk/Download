@@ -44,6 +44,8 @@ struct RootView: View {
             return manager.downloads.filter { !$0.isFinished }
         case "queued":
             return manager.downloads.filter { $0.status == .waiting || $0.status == .scheduled }
+        case "paused":
+            return manager.downloads.filter { $0.status == .paused }
         case "completed":
             return manager.downloads.filter { $0.status == .completed }
         case "failed":
@@ -95,8 +97,9 @@ struct RootView: View {
                 List(selection: $sidebarSelection) {
                 Section("Загрузки") {
                     sidebarRow("Все", systemImage: "tray.full", key: "all", count: manager.downloads.count)
-                    sidebarRow("Активные", systemImage: "arrow.down.circle", key: "active", count: manager.downloads.filter { !$0.isFinished }.count)
+                    sidebarRow("Незавершённые", systemImage: "arrow.down.circle", key: "active", count: manager.downloads.filter { !$0.isFinished }.count)
                     sidebarRow("В очереди", systemImage: "clock", key: "queued", count: manager.downloads.filter { $0.status == .waiting || $0.status == .scheduled }.count)
+                    sidebarRow("Пауза", systemImage: "pause.circle", key: "paused", count: manager.downloads.filter { $0.status == .paused }.count)
                     sidebarRow("Завершённые", systemImage: "checkmark.circle", key: "completed", count: manager.downloads.filter { $0.status == .completed }.count)
                     sidebarRow("Ошибки", systemImage: "exclamationmark.triangle", key: "failed", count: manager.downloads.filter { $0.status == .failed }.count)
                 }
@@ -117,6 +120,7 @@ struct RootView: View {
                     clipboardBanner(clipboardURL)
                 }
                 downloadsList
+                statusBar
                 if detailsVisible, let selected = visibleDownloads.first(where: { selectedIDs.contains($0.id) }) {
                     Divider()
                     DownloadDetailView(item: selected, onStream: { streamingItem = selected }, onPreview: { previewItem = selected })
@@ -196,6 +200,25 @@ struct RootView: View {
         case "Архивы": return "archivebox"
         default: return "folder"
         }
+    }
+
+    private var statusBar: some View {
+        let selectedBytes = selectedItems.reduce(Int64(0)) { $0 + $1.downloadedBytes }
+        let freeBytes = URLHelpers.freeDiskSpaceBytes(at: manager.settings.downloadDirectory)
+        return HStack(spacing: 12) {
+            Text("Показано: \(visibleDownloads.count)/\(manager.downloads.count)")
+            if !selectedItems.isEmpty {
+                Text("Выбрано: \(selectedItems.count) · \(ByteFormat.string(selectedBytes))")
+            }
+            Spacer()
+            Text("Скорость: \(ByteFormat.speed(manager.totalSpeedBytesPerSecond))")
+            Text("Свободно: \(ByteFormat.string(freeBytes))")
+        }
+        .font(.caption2)
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 4)
+        .background(.bar)
     }
 
     private var downloadsList: some View {

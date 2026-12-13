@@ -4,6 +4,9 @@ import AppKit
 import AVFoundation
 import PDFKit
 import UniformTypeIdentifiers
+#if canImport(QuickLookThumbnailing)
+import QuickLookThumbnailing
+#endif
 
 enum FilePreviewImageLoader {
     private static let cache = NSCache<NSString, NSImage>()
@@ -12,20 +15,26 @@ enum FilePreviewImageLoader {
         guard let url else { return icon(forTypeOf: fallbackName) }
         let key = NSString(string: url.path)
         if let cached = cache.object(forKey: key) { return cached }
-        let loaded = await Task.detached(priority: .userInitiated) {
-            loadUncached(for: url)
+        let specialized = await Task.detached(priority: .userInitiated) {
+            loadSpecializedType(for: url)
         }.value
+        if let specialized {
+            cache.setObject(specialized, forKey: key)
+            return specialized
+        }
+        if let quickLook = await quickLookImage(for: url) {
+            cache.setObject(quickLook, forKey: key)
+            return quickLook
+        }
+        let loaded = fallbackIcon(for: url)
         if let loaded { cache.setObject(loaded, forKey: key) }
         return loaded
     }
 
-    private static func loadUncached(for url: URL) -> NSImage? {
+    private static func loadSpecializedType(for url: URL) -> NSImage? {
         var isDirectory: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) else {
-            return icon(forTypeOf: url.lastPathComponent)
-        }
-        if isDirectory.boolValue {
-            return NSWorkspace.shared.icon(forFile: url.path)
+        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory), !isDirectory.boolValue else {
+            return nil
         }
 
         let ext = url.pathExtension.lowercased()
@@ -46,7 +55,37 @@ enum FilePreviewImageLoader {
            let page = PDFDocument(url: url)?.page(at: 0) {
             return page.thumbnail(of: NSSize(width: 480, height: 480), for: .cropBox)
         }
-        return NSWorkspace.shared.icon(forFile: url.path)
+        return nil
+    }
+
+    private static func quickLookImage(for url: URL) async -> NSImage? {
+        #if canImport(QuickLookThumbnailing)
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory), !isDirectory.boolValue else {
+            return nil
+        }
+        let request = QLThumbnailGenerator.Request(
+            fileAt: url,
+            size: CGSize(width: 640, height: 640),
+            scale: 2,
+            representationTypes: [.thumbnail, .icon]
+        )
+        return await withCheckedContinuation { continuation in
+            QLThumbnailGenerator.shared.generateBestRepresentation(for: request) { representation, _ in
+                continuation.resume(returning: representation?.nsImage)
+            }
+        }
+        #else
+        return nil
+        #endif
+    }
+
+    private static func fallbackIcon(for url: URL) -> NSImage? {
+        var isDirectory: ObjCBool = false
+        if FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) {
+            return NSWorkspace.shared.icon(forFile: url.path)
+        }
+        return icon(forTypeOf: url.lastPathComponent)
     }
 
     static func icon(forTypeOf fileName: String) -> NSImage? {
@@ -115,6 +154,99 @@ func previewFileURL(for item: DownloadItem) -> URL? {
     return finalPath
 }
 
+struct HashVerificationView: View {
+    let item: DownloadItem
+    @State private var isRunning = false
+    @State private var digest: String?
+    @State private var errorMessage: String?
+
+    private var regularFileURL: URL? {
+        guard let finalPath = item.finalPath else { return nil }
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: finalPath.path, isDirectory: &isDirectory), !isDirectory.boolValue else { return nil }
+        return finalPath
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                Button {
+                    calculate()
+                } label: {
+                    if isRunning {
+                        ProgressView()
+                            .controlSize(.small)
+                    } else {
+                        Text(item.checksumSHA256 == nil ? "Посчитать SHA-256" : "Проверить SHA-256")
+                    }
+                }
+                .controlSize(.small)
+                .disabled(isRunning || regularFileURL == nil)
+
+                if let digest {
+                    Button {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(digest, forType: .string)
+                    } label: {
+                        Image(systemName: "doc.on.doc")
+                    }
+                    .controlSize(.small)
+                    .help("Скопировать SHA-256")
+                }
+            }
+
+            if let digest {
+                Text(digest)
+                    .font(.caption2.monospaced())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .textSelection(.enabled)
+                if let expected = item.checksumSHA256?.lowercased(), !expected.isEmpty {
+                    Label(
+                        digest.lowercased() == expected ? "Контрольная сумма совпадает" : "Контрольная сумма НЕ совпадает",
+                        systemImage: digest.lowercased() == expected ? "checkmark.seal.fill" : "xmark.seal.fill"
+                    )
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(digest.lowercased() == expected ? .green : .red)
+                }
+            } else if let errorMessage {
+                Text(errorMessage)
+                    .font(.caption2)
+                    .foregroundStyle(.red)
+                    .lineLimit(2)
+            } else if regularFileURL == nil {
+                Text("SHA-256 доступен для одиночного файла после завершения.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func calculate() {
+        guard let fileURL = regularFileURL else { return }
+        isRunning = true
+        digest = nil
+        errorMessage = nil
+        Task {
+            do {
+                let calculated = try await Task.detached(priority: .utility) {
+                    try URLHelpers.sha256(fileAt: fileURL)
+                }.value
+                await MainActor.run {
+                    digest = calculated
+                    isRunning = false
+                }
+            } catch {
+                await MainActor.run {
+                    errorMessage = error.localizedDescription
+                    isRunning = false
+                }
+            }
+        }
+    }
+}
+
 struct FilePreviewView: View {
     @Environment(\.dismiss) private var dismiss
     let item: DownloadItem
@@ -161,12 +293,22 @@ struct FilePreviewView: View {
                     VStack(alignment: .leading, spacing: 8) {
                         info("Тип", typeDescription(for: previewURL))
                         info("Размер", ByteFormat.string(URLHelpers.recursiveFileSize(at: previewURL)))
+                        if let dates = try? previewURL.resourceValues(forKeys: [.creationDateKey, .contentModificationDateKey]) {
+                            if let created = dates.creationDate {
+                                info("Создан", DateFormat.short(created))
+                            }
+                            if let modified = dates.contentModificationDate {
+                                info("Изменён", DateFormat.short(modified))
+                            }
+                        }
                         info("Скачано", ByteFormat.string(item.downloadedBytes))
                         info("Скорость", ByteFormat.speed(item.speedBytesPerSecond))
                         info("Путь", previewURL.path)
                         if let checksum = item.checksumSHA256 {
                             info("SHA-256 ожидается", checksum)
                         }
+                        HashVerificationView(item: item)
+                            .padding(.top, 2)
                         HStack(spacing: 10) {
                             Button("Открыть") { NSWorkspace.shared.open(previewURL) }
                                 .buttonStyle(.borderedProminent)

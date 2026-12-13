@@ -2,6 +2,23 @@
 
 All notable changes to SwiftLoad are documented here. The format is inspired by [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.6.0] - 2026-12-13
+
+### Added
+
+- QuickLook-powered thumbnails/previews for document, text and other macOS-supported file types beyond the built-in image/video/PDF renderers.
+- On-demand SHA-256 calculation in file preview and the details panel, including copy-to-clipboard and a visible match/mismatch result when an expected checksum exists.
+- File creation/modification dates in quick preview metadata.
+- Main-window status bar with visible/selected counts, selected bytes, current total speed and free disk space.
+- Dedicated paused-downloads sidebar filter; the former ambiguous active filter is now explicitly named unfinished downloads.
+- Disk-space preflight before starting or resuming downloads with a known remaining size.
+- Browser-extension page scanner finds file/media links, shows them with checkboxes and sends selected links to SwiftLoad in batches.
+
+### Fixed
+
+- SHA-256 validation now also applies to single-file downloads completed through external engines such as FTP/`curl` and video downloaders; mismatches are marked failed instead of silently completing.
+- External checksum verification preserves the detected final output path while validation runs asynchronously.
+
 ## [0.5.0] - 2026-12-13
 
 ### Added

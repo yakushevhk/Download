@@ -152,6 +152,18 @@ public enum URLHelpers {
         return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
+    public static func freeDiskSpaceBytes(at url: URL) -> Int64? {
+        let target = url.hasDirectoryPath ? url : url.deletingLastPathComponent()
+        guard let values = try? target.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]) else { return nil }
+        return values.volumeAvailableCapacityForImportantUsage
+    }
+
+    public static func hasEnoughDiskSpace(at url: URL, requiredBytes: Int64, safetyMarginBytes: Int64 = 64 * 1024 * 1024) -> Bool {
+        guard requiredBytes > 0 else { return true }
+        guard let freeBytes = freeDiskSpaceBytes(at: url) else { return true }
+        return freeBytes >= requiredBytes + max(0, safetyMarginBytes)
+    }
+
     public static func ensureDirectory(_ url: URL) throws {
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
     }

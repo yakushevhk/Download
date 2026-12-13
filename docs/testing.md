@@ -6,7 +6,7 @@
 ./scripts/test.sh
 ```
 
-Current local verification before the 0.5.0 release: **65 tests executed, 63 passed, 0 failed, 2 skipped by design**.
+Current local verification before the 0.6.0 release: **67 tests executed, 65 passed, 0 failed, 2 skipped by design**.
 
 ## What is covered
 
@@ -20,7 +20,7 @@ The XCTest suite starts controlled local services and covers:
 - local API add/list/control operations;
 - import/export;
 - website copying;
-- FTP downloads through `curl`;
+- FTP downloads through `curl`, including correct and incorrect external-engine SHA-256 validation;
 - flaky, no-range, unknown-length, redirect, duplicate, proxy and custom-header cases;
 - automatic retry/resume after interrupted connections;
 - fallback to one connection when range responses are inconsistent;
@@ -32,7 +32,8 @@ The XCTest suite starts controlled local services and covers:
 - extended statistics/diagnostics API payloads;
 - accurate pause accounting while throttled;
 - smooth chunking without large bandwidth bursts;
-- WebTorrent streaming of an active torrent, including early header, continuous first MiB, seek at 100 MiB and far seek at 230 MiB.
+- WebTorrent streaming of an active torrent, including early header, continuous first MiB, seek at 100 MiB and far seek at 230 MiB;
+- disk-space preflight calculations against real volume capacity.
 
 ## Optional live-network tests
 
@@ -69,13 +70,13 @@ For a release candidate, use the published DMG rather than the development build
 - batch import valid/invalid URLs, test queue ordering, priority, search, sorting, filters and bulk pause/start;
 - manually exercise the shortcut table, especially direct ⌘V outside text fields, normal ⌘V inside text fields, arrows/shift-selection, Space preview, ⌘F search and sheet dismissal;
 - inspect the details panel for an active segmented HTTP download and a real torrent: overview metadata, segment/piece map, per-file progress/selection and external log;
-- verify image/PDF/video/generic-document thumbnails and quick previews;
+- verify image/PDF/video/QuickLook document/generic thumbnails and quick previews, including on-demand SHA-256 calculation/copy/match display;
 - test category folders, compact rows, light/dark appearance, persistence, export/import and menu-bar controls;
 - run website copier and an FTP fixture where available;
 - add a real magnet while incomplete, open cinema, verify frames, peers/buffer status, subtitles when present and a far seek;
 - use the `.torrent` picker for multi-file selection and verify deselected sizes/indices;
 - download a small Archive.org video through `yt-dlp` and probe the resulting media file;
-- load the browser extension in a disposable profile, verify popup status/statistics, HTTP and magnet context-menu handoff, interception filters and bulk actions;
+- load the browser extension in a disposable profile, verify popup status/statistics, HTTP and magnet context-menu handoff, interception filters, bulk actions and scan-page-links/send-selected flow;
 - cross-check `/downloads`, actions, `/stats`, `/diagnostics` and ranged playback from `/downloads/<uuid>/stream`;
 - visually spot-check the public README screenshots, CI badge and release assets.
 

@@ -10,7 +10,7 @@
 [![Swift](https://img.shields.io/badge/Swift-5-orange)](https://www.swift.org/)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![CI](https://github.com/yakushevhk/Download/actions/workflows/ci.yml/badge.svg)](https://github.com/yakushevhk/Download/actions/workflows/ci.yml)
-[![Tests](https://img.shields.io/badge/tests-63%20passed%20%C2%B7%202%20skipped-brightgreen)](docs/testing.md)
+[![Tests](https://img.shields.io/badge/tests-65%20passed%20%C2%B7%202%20skipped-brightgreen)](docs/testing.md)
 
 [Download DMG](https://github.com/yakushevhk/Download/releases/latest) · [Documentation](docs/installation.md) · [Shortcuts](docs/shortcuts.md) · [Browser extension](docs/browser-extension.md) · [API](docs/api.md)
 
@@ -22,9 +22,9 @@ SwiftLoad is an open-source download manager for macOS in the spirit of Free Dow
 
 ## Screenshots
 
-| Download list and segment map | Cinema mode |
+| Download list, status bar and details | Cinema mode |
 | --- | --- |
-| ![Main window with download map](docs/screenshots/detail-map.png) | ![Cinema mode](docs/screenshots/cinema-mode.png) |
+| ![Main window with status bar and hash details](docs/screenshots/detail-map.png) | ![Cinema mode](docs/screenshots/cinema-mode.png) |
 
 | Torrent files | File preview | Keyboard shortcuts |
 | --- | --- | --- |
@@ -45,7 +45,8 @@ SwiftLoad is an open-source download manager for macOS in the spirit of Free Dow
 - Search, sorting and bulk actions: start all, pause all, clear completed/failed.
 - Keyboard-first control: direct ⌘V paste-to-download, navigation, selection, file actions, shortcut help and text-field-safe paste behavior.
 - Batch URL import plus a numbered series generator such as `file[001-100].zip` with padding, step and reverse ranges.
-- SHA-256 verification after completion.
+- SHA-256 verification after completion for native and single-file external downloads, plus on-demand hash calculation/copying in the preview and details panel.
+- Disk-space preflight before starting or resuming downloads with a known remaining size.
 - Import/export of downloads, settings and persistent traffic statistics; merge imports intentionally deduplicate identical URLs, while replace imports restore the exported list exactly.
 - Website copier for recursive pages and assets.
 - FTP/FTP-resume through the system `curl` backend.
@@ -85,8 +86,9 @@ SwiftLoad is an open-source download manager for macOS in the spirit of Free Dow
 
 - Native SwiftUI interface with light, dark and system appearance modes.
 - Compact list mode, menu-bar control and live menu-bar speed graph.
-- Type-aware row thumbnails and quick previews for images, videos, PDFs, documents and archives.
+- Type-aware row thumbnails and quick previews for images, videos, PDFs, documents and archives, backed by QuickLook for additional macOS-supported document types.
 - Informative details panel with overview metadata, speed graph, segment/piece map, torrent files and external-engine log.
+- Status bar with visible/selected counts, selected bytes, total speed and free disk space; dedicated sidebar filter for paused downloads.
 - Per-download speed graph in the details panel.
 - macOS notifications for completed and failed downloads.
 - Drag-and-drop URLs and `.torrent` files.
@@ -100,16 +102,17 @@ SwiftLoad is an open-source download manager for macOS in the spirit of Free Dow
 - Context-menu action for HTTP and magnet links, media and pages.
 - Optional interception of browser downloads with filters by extension, minimum size and MIME type.
 - Popup statistics, pause-all/start-all controls and configurable local API port.
+- Page scanner finds file/media links, presents checkboxes and sends selected links to SwiftLoad in batches.
 - Localhost-only HTTP API for remote control and integrations.
 
 See [the full API reference](docs/api.md) for endpoints and examples.
 
 ## Download
 
-Current release: **SwiftLoad 0.5.0**
+Current release: **SwiftLoad 0.6.0**
 
 1. Open [GitHub Releases](https://github.com/yakushevhk/Download/releases/latest).
-2. Download `SwiftLoad-0.5.0.dmg` (recommended) or `SwiftLoad-macOS.zip`.
+2. Download `SwiftLoad-0.6.0.dmg` (recommended) or `SwiftLoad-macOS.zip`.
 3. Drag `SwiftLoad.app` into `Applications`.
 4. On first launch, right-click the app and choose **Open**.
 
@@ -148,7 +151,7 @@ Build release artifacts:
 
 ```sh
 ./scripts/package.sh
-# dist/SwiftLoad-0.5.0.dmg
+# dist/SwiftLoad-0.6.0.dmg
 # dist/SwiftLoad-macOS.zip
 ```
 

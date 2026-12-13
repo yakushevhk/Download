@@ -111,6 +111,10 @@ struct DownloadDetailView: View {
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                if item.finalPath != nil {
+                    Divider()
+                    HashVerificationView(item: item)
+                }
             }
             .frame(width: 245)
         }

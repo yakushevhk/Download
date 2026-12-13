@@ -15,6 +15,11 @@
     button { width: 100%; padding: 7px 10px; margin-top: 8px; }
     .button-row { display: flex; gap: 8px; }
     .button-row button { margin-top: 8px; }
+    #scan-panel { margin-top: 9px; border: 1px solid #ddd; border-radius: 7px; padding: 7px; }
+    #scan-list { max-height: 148px; overflow: auto; margin-top: 5px; }
+    .scan-item { display: flex; gap: 6px; align-items: flex-start; font-size: 11px; margin: 4px 0; word-break: break-all; }
+    .scan-item input { margin-top: 2px; }
+    .scan-item small { color: #666; display: block; }
   </style>
 </head>
 <body>
@@ -31,6 +36,15 @@
   <label>Минимальный размер <input id="min-size" type="number" min="0" step="1"> МБ</label>
   <label><input id="media" type="checkbox"> Перехватывать audio/video даже без подходящего расширения</label>
   <button id="send-page">Скачать текущую страницу/ссылку</button>
+  <button id="scan-links">Найти файлы на странице</button>
+  <div id="scan-panel" hidden>
+    <div id="scan-summary" class="caption"></div>
+    <div id="scan-list"></div>
+    <div class="button-row">
+      <button id="scan-select-all">Выбрать все</button>
+      <button id="send-selected">Скачать выбранные</button>
+    </div>
+  </div>
   <button id="diagnostics">Диагностика сети</button>
   <div class="button-row">
     <button id="pause-all">Пауза всех</button>

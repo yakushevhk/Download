@@ -573,6 +573,7 @@ public final class DownloadManager: ObservableObject {
         }
         guard let initialIndex = downloads.firstIndex(where: { $0.id == id }) else { return }
         guard downloads[initialIndex].status.canStart else { return }
+        if failForInsufficientDiskSpace(at: initialIndex) { return }
 
         if let kind = externalKind(for: downloads[initialIndex].url) {
             startExternalDownload(id: id, index: initialIndex, kind: kind)
@@ -584,6 +585,7 @@ public final class DownloadManager: ObservableObject {
         }
         guard let index = downloads.firstIndex(where: { $0.id == id }) else { return }
         guard downloads[index].status.canStart else { return }
+        if failForInsufficientDiskSpace(at: index) { return }
 
         var item = syncSegmentSizesFromDisk(downloads[index])
         item.segments = makeSegmentsIfNeeded(for: item)
@@ -638,6 +640,24 @@ public final class DownloadManager: ObservableObject {
         } else {
             downloaders.forEach { $0.start() }
         }
+    }
+
+    private func failForInsufficientDiskSpace(at index: Int) -> Bool {
+        let item = syncSegmentSizesFromDisk(downloads[index])
+        guard let totalBytes = item.totalBytes else { return false }
+        let remainingBytes = max(0, totalBytes - item.downloadedBytes)
+        guard remainingBytes > 0 else { return false }
+        guard !URLHelpers.hasEnoughDiskSpace(at: item.destinationDirectory, requiredBytes: remainingBytes) else { return false }
+
+        let freeBytes = URLHelpers.freeDiskSpaceBytes(at: item.destinationDirectory) ?? 0
+        downloads[index].status = .failed
+        downloads[index].errorMessage = "Недостаточно места: нужно ещё \(ByteFormat.string(remainingBytes)), свободно \(ByteFormat.string(freeBytes)). Освободите место и запустите загрузку снова."
+        downloads[index].speedBytesPerSecond = 0
+        downloads[index].etaSeconds = nil
+        downloads[index].updatedAt = Date()
+        saveNow()
+        processQueue()
+        return true
     }
 
     public func pauseDownload(id: UUID) {
@@ -976,7 +996,66 @@ public final class DownloadManager: ObservableObject {
 
     private func completeExternalDownload(downloadID: UUID) {
         guard let index = downloads.firstIndex(where: { $0.id == downloadID }),
-              downloads[index].status != .completed else { return }
+              downloads[index].status != .completed,
+              downloads[index].status != .verifying else { return }
+        if validateExternalChecksumIfNeeded(downloadID: downloadID, index: index) { return }
+        finishExternalDownload(downloadID: downloadID)
+    }
+
+    private func validateExternalChecksumIfNeeded(downloadID: UUID, index: Int) -> Bool {
+        guard let expectedSHA = downloads[index].checksumSHA256?.lowercased(), !expectedSHA.isEmpty else { return false }
+        let candidate = externalFinalPaths[downloadID] ?? downloads[index].destinationDirectory.appendingPathComponent(downloads[index].fileName)
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: candidate.path, isDirectory: &isDirectory), !isDirectory.boolValue else { return false }
+
+        downloads[index].status = .verifying
+        downloads[index].finalPath = candidate
+        downloads[index].updatedAt = Date()
+        saveNow()
+        Task { @MainActor [weak self] in
+            let result: Result<String, Error> = await Task.detached(priority: .utility) {
+                do {
+                    return .success(try URLHelpers.sha256(fileAt: candidate).lowercased())
+                } catch {
+                    return .failure(error)
+                }
+            }.value
+            guard let self,
+                  let failedIndex = self.downloads.firstIndex(where: { $0.id == downloadID }),
+                  self.downloads[failedIndex].status == .verifying else { return }
+            switch result {
+            case .success(let actualSHA) where actualSHA == expectedSHA:
+                self.finishExternalDownload(downloadID: downloadID)
+            case .success:
+                self.failExternalChecksumValidation(downloadID: downloadID, message: DownloadManagerError.checksumMismatch.localizedDescription)
+            case .failure(let error):
+                self.failExternalChecksumValidation(downloadID: downloadID, message: error.localizedDescription)
+            }
+        }
+        return true
+    }
+
+    private func failExternalChecksumValidation(downloadID: UUID, message: String) {
+        guard let index = downloads.firstIndex(where: { $0.id == downloadID }) else { return }
+        downloads[index].status = .failed
+        downloads[index].errorMessage = message
+        downloads[index].speedBytesPerSecond = 0
+        downloads[index].etaSeconds = nil
+        downloads[index].updatedAt = Date()
+        recordTerminalStatistics(for: downloads[index])
+        if settings.showNotifications {
+            DownloadNotifier.notifyCompletion(fileName: downloads[index].fileName, errorMessage: message)
+        }
+        externalOutputBuffers.removeValue(forKey: downloadID)
+        externalOutputLogs.removeValue(forKey: downloadID)
+        externalFinalPaths.removeValue(forKey: downloadID)
+        saveNow()
+        updateSleepPrevention()
+        processQueue()
+    }
+
+    private func finishExternalDownload(downloadID: UUID) {
+        guard let index = downloads.firstIndex(where: { $0.id == downloadID }) else { return }
         downloads[index].status = .completed
         downloads[index].completedAt = Date()
         downloads[index].errorMessage = nil
