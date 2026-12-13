@@ -111,10 +111,10 @@ See [the full API reference](docs/api.md) for endpoints and examples.
 
 ## Download
 
-Current release: **SwiftLoad 0.6.1**
+Current release: **SwiftLoad 0.6.2**
 
 1. Open [GitHub Releases](https://github.com/yakushevhk/Download/releases/latest).
-2. Download `SwiftLoad-0.6.1.dmg` (recommended) or `SwiftLoad-macOS.zip`.
+2. Download `SwiftLoad-0.6.2.dmg` (recommended) or `SwiftLoad-macOS.zip`.
 3. Drag `SwiftLoad.app` into `Applications`.
 4. On first launch, right-click the app and choose **Open**.
 
@@ -153,7 +153,7 @@ Build release artifacts:
 
 ```sh
 ./scripts/package.sh
-# dist/SwiftLoad-0.6.1.dmg
+# dist/SwiftLoad-0.6.2.dmg
 # dist/SwiftLoad-macOS.zip
 ```
 

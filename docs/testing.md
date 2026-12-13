@@ -6,7 +6,7 @@
 ./scripts/test.sh
 ```
 
-Current local verification before the 0.6.1 release: **72 tests executed, 70 passed, 0 failed, 2 skipped by design**.
+Current local verification before the 0.6.2 release: **75 tests executed, 73 passed, 0 failed, 2 skipped by design**.
 
 ## What is covered
 
