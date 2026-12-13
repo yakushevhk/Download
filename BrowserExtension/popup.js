@@ -6,6 +6,7 @@ const extensionsNode = document.getElementById("extensions");
 const minSizeNode = document.getElementById("min-size");
 const mediaNode = document.getElementById("media");
 const sendPageButton = document.getElementById("send-page");
+const diagnosticsButton = document.getElementById("diagnostics");
 const pauseAllButton = document.getElementById("pause-all");
 const resumeAllButton = document.getElementById("resume-all");
 
@@ -34,6 +35,10 @@ async function ping() {
   }
 }
 
+function formatSpeed(bytesPerSecond) {
+  return `${formatBytes(bytesPerSecond)}/с`;
+}
+
 function formatBytes(bytes) {
   const units = ["Б", "КБ", "МБ", "ГБ", "ТБ"];
   let value = Number(bytes) || 0;
@@ -50,7 +55,15 @@ async function loadStats() {
     const response = await fetch(`http://127.0.0.1:${apiPort()}/stats`);
     if (!response.ok) throw new Error();
     const stats = await response.json();
-    statsNode.textContent = `Скачано: ${formatBytes(stats.totalBytesDownloaded)} · активных: ${stats.activeDownloads} · ошибок: ${stats.failedDownloads}`;
+    const parts = [
+      `Скачано: ${formatBytes(stats.totalBytesDownloaded)}`,
+      `активных: ${stats.activeDownloads}`,
+      `скорость: ${formatSpeed(stats.currentSpeedBytesPerSecond)}`,
+      `ошибок: ${stats.failedDownloads}`
+    ];
+    if (Number(stats.activeConnections) > 0) parts.push(`conn: ${stats.activeConnections}`);
+    if (Number(stats.torrentPeers) > 0) parts.push(`peers: ${stats.torrentPeers}`);
+    statsNode.textContent = parts.join(" · ");
   } catch (_) {
     statsNode.textContent = "";
   }
@@ -104,6 +117,25 @@ async function performMassAction(action, statuses, label) {
 
 pauseAllButton.addEventListener("click", () => performMassAction("pause", ["downloading", "merging", "verifying"], "Поставлено на паузу"));
 resumeAllButton.addEventListener("click", () => performMassAction("resume", ["waiting", "scheduled", "paused", "failed"], "Запущено"));
+
+diagnosticsButton.addEventListener("click", async () => {
+  diagnosticsButton.disabled = true;
+  statsNode.textContent = "Диагностика сети…";
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 15000);
+  try {
+    const response = await fetch(`http://127.0.0.1:${apiPort()}/diagnostics`, { signal: controller.signal });
+    if (!response.ok) throw new Error();
+    const report = await response.json();
+    const speed = report.measuredBytesPerSecond ? formatSpeed(report.measuredBytesPerSecond) : "нет данных";
+    statsNode.textContent = `Интернет: ${report.internetReachable ? "OK" : "ошибка"} · скорость: ${speed} · conn: ${report.activeConnections || 0} · peers: ${report.torrentPeers || 0}`;
+  } catch (_) {
+    statsNode.textContent = "Диагностика не удалась";
+  } finally {
+    clearTimeout(timeout);
+    diagnosticsButton.disabled = false;
+  }
+});
 
 sendPageButton.addEventListener("click", async () => {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
