@@ -80,6 +80,7 @@ struct StreamingPlayerView: View {
     @State private var playbackStallSince: Date?
     @State private var lastRecoveryAt = Date.distantPast
     @State private var mediaDurationSeconds: Double?
+    @State private var mediaDurationTask: Task<Void, Never>?
 
     private let retryTimer = Timer.publish(every: 2, on: .main, in: .common).autoconnect()
 
@@ -140,6 +141,12 @@ struct StreamingPlayerView: View {
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
+                    if let bitrateHint {
+                        Text(bitrateHint)
+                            .font(.caption2)
+                            .foregroundStyle(.orange)
+                            .lineLimit(1)
+                    }
                 }
                 Spacer()
                 if let streamURL {
@@ -170,15 +177,16 @@ struct StreamingPlayerView: View {
             if subtitles.cues.isEmpty {
                 loadSubtitles()
             }
-            if let duration = player?.currentItem?.duration.seconds,
-               duration.isFinite,
-               duration > 0 {
+            let itemDuration = player?.currentItem?.duration.seconds
+            let assetDuration = player?.currentItem?.asset.duration.seconds
+            if let duration = [itemDuration, assetDuration].compactMap({ $0 }).first(where: { $0.isFinite && $0 > 0 }) {
                 mediaDurationSeconds = duration
             }
             recoverStalledPlaybackIfNeeded()
         }
         .onDisappear {
             resolutionTask?.cancel()
+            mediaDurationTask?.cancel()
             subtitles.detach()
             player?.pause()
         }
@@ -197,18 +205,21 @@ struct StreamingPlayerView: View {
         if liveItem.status == .downloading, liveItem.speedBytesPerSecond > 0 {
             parts.append(ByteFormat.speed(liveItem.speedBytesPerSecond))
         }
-        if let total = liveItem.externalPlaybackTotalBytes,
-           total > 0,
-           let mediaDurationSeconds,
-           mediaDurationSeconds > 0 {
-            let averageBitrate = Double(total) / mediaDurationSeconds
-            let configuredLimit = liveItem.speedLimitBytesPerSecond ?? (manager.settings.globalSpeedLimitBytesPerSecond > 0 ? manager.settings.globalSpeedLimitBytesPerSecond : nil)
-            if let configuredLimit, configuredLimit > 0, Double(configuredLimit) < averageBitrate * 1.25 {
-                parts.append("битрейт ~\(ByteFormat.speed(averageBitrate)), комфортно от \(ByteFormat.speed(averageBitrate * 1.25))")
-            }
-        }
         guard !parts.isEmpty else { return nil }
         return parts.joined(separator: " · ")
+    }
+
+    private var bitrateHint: String? {
+        guard let total = liveItem.externalPlaybackTotalBytes,
+              total > 0,
+              let mediaDurationSeconds,
+              mediaDurationSeconds > 0 else { return nil }
+        let averageBitrate = Double(total) / mediaDurationSeconds
+        let configuredLimit = liveItem.speedLimitBytesPerSecond ?? (manager.settings.globalSpeedLimitBytesPerSecond > 0 ? manager.settings.globalSpeedLimitBytesPerSecond : nil)
+        guard let configuredLimit,
+              configuredLimit > 0,
+              Double(configuredLimit) < averageBitrate * 1.25 else { return nil }
+        return "битрейт ~\(ByteFormat.speed(averageBitrate)) · комфортно от \(ByteFormat.speed(averageBitrate * 1.25))"
     }
 
     private func startPlayer(with url: URL) {
@@ -218,6 +229,15 @@ struct StreamingPlayerView: View {
         subtitles.attach(to: newPlayer)
         player = newPlayer
         playbackStallSince = nil
+        mediaDurationTask?.cancel()
+        mediaDurationTask = Task { @MainActor in
+            guard let asset = newPlayer.currentItem?.asset else { return }
+            guard let duration = try? await asset.load(.duration) else { return }
+            let seconds = duration.seconds
+            if seconds.isFinite, seconds > 0 {
+                mediaDurationSeconds = seconds
+            }
+        }
         loadSubtitles()
         newPlayer.play()
     }
