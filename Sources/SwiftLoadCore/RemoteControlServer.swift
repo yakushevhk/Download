@@ -37,6 +37,7 @@ public final class RemoteControlServer: @unchecked Sendable {
     public typealias DownloadActionHandler = @Sendable (UUID, String) async throws -> Void
     public typealias StatisticsHandler = @Sendable () async throws -> String
     public typealias DiagnosticsHandler = @Sendable () async throws -> String
+    public typealias StreamURLHandler = @Sendable (UUID) async throws -> URL?
 
     private let queue = DispatchQueue(label: "SwiftLoad.RemoteControl")
     private var listener: NWListener?
@@ -45,6 +46,7 @@ public final class RemoteControlServer: @unchecked Sendable {
     private let performAction: DownloadActionHandler?
     private let getStatistics: StatisticsHandler?
     private let getDiagnostics: DiagnosticsHandler?
+    private let getStreamURL: StreamURLHandler?
     private(set) public var port: Int?
 
     public init(
@@ -52,13 +54,15 @@ public final class RemoteControlServer: @unchecked Sendable {
         listDownloads: ListDownloadsHandler? = nil,
         performAction: DownloadActionHandler? = nil,
         getStatistics: StatisticsHandler? = nil,
-        getDiagnostics: DiagnosticsHandler? = nil
+        getDiagnostics: DiagnosticsHandler? = nil,
+        getStreamURL: StreamURLHandler? = nil
     ) {
         self.addDownload = addDownload
         self.listDownloads = listDownloads
         self.performAction = performAction
         self.getStatistics = getStatistics
         self.getDiagnostics = getDiagnostics
+        self.getStreamURL = getStreamURL
     }
 
     public func start(port: UInt16) throws {
@@ -202,6 +206,24 @@ public final class RemoteControlServer: @unchecked Sendable {
         }
 
         let actionParts = request.path.split(separator: "/").map(String.init)
+        if request.method == "GET",
+           actionParts.count == 3,
+           actionParts[0] == "downloads",
+           actionParts[2] == "stream",
+           let id = UUID(uuidString: actionParts[1]),
+           let getStreamURL {
+            do {
+                guard let url = try await getStreamURL(id) else {
+                    send(connection: connection, status: 404, body: "{\"error\":\"stream is not ready\"}")
+                    return
+                }
+                send(connection: connection, status: 200, body: "{\"ok\":true,\"url\":\"\(escapeJSON(url.absoluteString))\"}")
+            } catch {
+                send(connection: connection, status: 500, body: "{\"error\":\"\(escapeJSON(error.localizedDescription))\"}")
+            }
+            return
+        }
+
         if request.method == "POST",
            actionParts.count == 3,
            actionParts[0] == "downloads",

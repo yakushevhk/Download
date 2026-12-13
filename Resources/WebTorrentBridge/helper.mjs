@@ -257,14 +257,15 @@ torrent.on('ready', () => {
     }
     if (piece.missing < playbackStuckMissing) {
       playbackStuckMissing = piece.missing
+      playbackStuckSeconds = 0
+      return
     }
 
-    playbackStuckSeconds += 1
+    playbackStuckSeconds += 0.25
     if (playbackStuckSeconds < 8) return
 
     log({ type: 'playbackWatchdog', piece: playbackNextPiece, missing: piece.missing })
     cancelPieceRequests(playbackNextPiece)
-    torrent._select(playbackNextPiece, Math.min(playbackNextPiece + 2, playbackFile._endPiece), 40, null, true)
     torrent.critical(playbackNextPiece, Math.min(playbackNextPiece + 2, playbackFile._endPiece))
     playbackStuckSeconds = 0
   }
@@ -286,7 +287,7 @@ torrent.on('ready', () => {
       return
     }
 
-    stuckSeconds += 1
+    stuckSeconds += 0.25
     if (stuckSeconds < 8) return
 
     log({ type: 'watchdog', piece: nextPiece, missing: piece.missing })

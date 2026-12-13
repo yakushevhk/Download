@@ -173,6 +173,14 @@ public final class DownloadManager: ObservableObject {
                     includeSpeedTest: true
                 )
                 return report.jsonString()
+            },
+            getStreamURL: { [weak self] id in
+                guard let self else { return nil }
+                if let local = await self.streamingURL(for: id) { return local }
+                guard let item = await self.downloads.first(where: { $0.id == id }),
+                      VideoPageDetector.isVideoPage(item.url) else { return nil }
+                let settings = await self.settings
+                return try? await VideoStreamResolver.resolve(url: item.url, proxy: settings.proxy, userAgent: settings.httpUserAgent)
             }
         )
         try? server.start(port: UInt16(clamping: settings.remoteControlPort))

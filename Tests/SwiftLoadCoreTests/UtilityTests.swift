@@ -234,6 +234,7 @@ final class UtilityTests: XCTestCase {
         XCTAssertTrue(settings.torrentNetwork.autoUpdateTrackers)
         XCTAssertEqual(settings.torrentNetwork.torrentPort, 0)
         XCTAssertEqual(settings.torrentNetwork.maxConnections, 55)
+        XCTAssertEqual(AppSettings(maximumParts: 100).maximumParts, 64)
     }
 
     func testSubtitleParserSupportsSRTAndVTT() {
@@ -272,5 +273,38 @@ final class UtilityTests: XCTestCase {
         let english = directory.appendingPathComponent("Movie.en.srt")
         try Data([3]).write(to: english)
         XCTAssertEqual(SubtitleFinder.subtitleURL(forVideo: video)?.standardizedFileURL.path, english.standardizedFileURL.path)
+    }
+
+    func testNetworkDiagnosticReportEncodesConnectionAndPeerStats() throws {
+        let report = NetworkDiagnosticReport(
+            internetReachable: true,
+            measuredBytesPerSecond: 12_345_678,
+            activeDownloads: 2,
+            activeConnections: 9,
+            torrentPeers: 14,
+            checks: [NetworkDiagnosticCheck(name: "internet", success: true, detail: "HTTP 200", durationMilliseconds: 42)]
+        )
+        let data = try XCTUnwrap(report.jsonString().data(using: .utf8))
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let decoded = try decoder.decode(NetworkDiagnosticReport.self, from: data)
+        XCTAssertTrue(decoded.internetReachable)
+        XCTAssertEqual(decoded.measuredBytesPerSecond, 12_345_678)
+        XCTAssertEqual(decoded.activeDownloads, 2)
+        XCTAssertEqual(decoded.activeConnections, 9)
+        XCTAssertEqual(decoded.torrentPeers, 14)
+        XCTAssertEqual(decoded.checks.first?.durationMilliseconds, 42)
+    }
+
+    func testTorrentMetadataParserReadsMultiVideoFixture() throws {
+        let testFile = URL(fileURLWithPath: #filePath)
+        let fixture = testFile
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/multi-video-test.torrent")
+        let metadata = try TorrentMetadataParser.parse(fileAt: fixture)
+        XCTAssertEqual(metadata.name, "Multi Video Test")
+        XCTAssertEqual(metadata.files.map(\.path), ["small.mp4", "large.mp4", "notes.txt"])
+        XCTAssertEqual(metadata.files.map(\.size), [100, 200, 10])
     }
 }

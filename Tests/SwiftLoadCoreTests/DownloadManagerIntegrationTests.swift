@@ -292,7 +292,7 @@ final class DownloadManagerIntegrationTests: XCTestCase {
         let id = try await manager.addTorrentFile(
             at: fixture,
             selectedFileIndices: [1],
-            speedLimitBytesPerSecond: 256 * 1024,
+            speedLimitBytesPerSecond: 512 * 1024,
             startImmediately: true
         )
         defer {
@@ -329,6 +329,14 @@ final class DownloadManagerIntegrationTests: XCTestCase {
         let (seekData, seekResponse) = try await URLSession.shared.data(for: seekRequest)
         XCTAssertTrue((seekResponse as? HTTPURLResponse)?.statusCode == 206)
         XCTAssertEqual(seekData.count, 1_000_000)
+        XCTAssertEqual(manager.item(id: id)?.status, .downloading)
+
+        var farSeekRequest = URLRequest(url: url)
+        farSeekRequest.setValue("bytes=230000000-231999999", forHTTPHeaderField: "Range")
+        farSeekRequest.timeoutInterval = 24
+        let (farSeekData, farSeekResponse) = try await URLSession.shared.data(for: farSeekRequest)
+        XCTAssertTrue((farSeekResponse as? HTTPURLResponse)?.statusCode == 206)
+        XCTAssertEqual(farSeekData.count, 2_000_000)
         XCTAssertEqual(manager.item(id: id)?.status, .downloading)
     }
 
@@ -688,6 +696,9 @@ final class DownloadManagerIntegrationTests: XCTestCase {
             },
             getDiagnostics: {
                 "{\"internetReachable\":true,\"activeConnections\":2,\"torrentPeers\":3,\"checks\":[]}"
+            },
+            getStreamURL: { _ in
+                URL(string: "http://127.0.0.1:9999/stream/test-file.mp4")
             }
         )
         try server.start(port: serverPort)
@@ -724,6 +735,10 @@ final class DownloadManagerIntegrationTests: XCTestCase {
         XCTAssertTrue(String(data: diagnosticsData, encoding: .utf8)?.contains("\"internetReachable\":true") == true)
 
         let id = try XCTUnwrap(decoded.first?.id)
+        let (streamData, streamResponse) = try await URLSession.shared.data(from: URL(string: "http://127.0.0.1:\(serverPort)/downloads/\(id.uuidString)/stream")!)
+        XCTAssertEqual((streamResponse as? HTTPURLResponse)?.statusCode, 200)
+        XCTAssertTrue(String(data: streamData, encoding: .utf8)?.contains("stream/test-file.mp4") == true)
+
         var pause = URLRequest(url: URL(string: "http://127.0.0.1:\(serverPort)/downloads/\(id.uuidString)/pause")!)
         pause.httpMethod = "POST"
         let (_, pauseResponse) = try await URLSession.shared.data(for: pause)

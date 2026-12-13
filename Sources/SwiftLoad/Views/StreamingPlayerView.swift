@@ -79,6 +79,7 @@ struct StreamingPlayerView: View {
     @State private var resolutionTask: Task<Void, Never>?
     @State private var playbackStallSince: Date?
     @State private var lastRecoveryAt = Date.distantPast
+    @State private var mediaDurationSeconds: Double?
 
     private let retryTimer = Timer.publish(every: 2, on: .main, in: .common).autoconnect()
 
@@ -169,6 +170,11 @@ struct StreamingPlayerView: View {
             if subtitles.cues.isEmpty {
                 loadSubtitles()
             }
+            if let duration = player?.currentItem?.duration.seconds,
+               duration.isFinite,
+               duration > 0 {
+                mediaDurationSeconds = duration
+            }
             recoverStalledPlaybackIfNeeded()
         }
         .onDisappear {
@@ -190,6 +196,16 @@ struct StreamingPlayerView: View {
         }
         if liveItem.status == .downloading, liveItem.speedBytesPerSecond > 0 {
             parts.append(ByteFormat.speed(liveItem.speedBytesPerSecond))
+        }
+        if let total = liveItem.externalPlaybackTotalBytes,
+           total > 0,
+           let mediaDurationSeconds,
+           mediaDurationSeconds > 0 {
+            let averageBitrate = Double(total) / mediaDurationSeconds
+            let configuredLimit = liveItem.speedLimitBytesPerSecond ?? (manager.settings.globalSpeedLimitBytesPerSecond > 0 ? manager.settings.globalSpeedLimitBytesPerSecond : nil)
+            if let configuredLimit, configuredLimit > 0, Double(configuredLimit) < averageBitrate * 1.25 {
+                parts.append("битрейт ~\(ByteFormat.speed(averageBitrate)), комфортно от \(ByteFormat.speed(averageBitrate * 1.25))")
+            }
         }
         guard !parts.isEmpty else { return nil }
         return parts.joined(separator: " · ")

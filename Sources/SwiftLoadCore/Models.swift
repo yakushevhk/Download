@@ -462,7 +462,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
     ) {
         self.maxConcurrentDownloads = max(1, maxConcurrentDownloads)
         self.defaultParts = max(1, min(defaultParts, maximumParts))
-        self.maximumParts = max(1, maximumParts)
+        self.maximumParts = max(1, min(64, maximumParts))
         self.downloadDirectory = downloadDirectory ?? FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Downloads")
         self.useCategorySubfolders = useCategorySubfolders
         self.globalSpeedLimitBytesPerSecond = max(0, globalSpeedLimitBytesPerSecond)

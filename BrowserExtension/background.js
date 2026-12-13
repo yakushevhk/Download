@@ -32,6 +32,10 @@ function extensionFor(item) {
   return match ? match[1].toLowerCase() : "";
 }
 
+function isSendablePageOrLink(url) {
+  return /^https?:\/\//i.test(url || "") || /^magnet:\?/i.test(url || "");
+}
+
 function shouldIntercept(item, settings) {
   if (!item.url || !/^https?:\/\//i.test(item.url)) return false;
   const size = Number(item.fileSize || item.totalBytes || 0);
@@ -66,7 +70,7 @@ chrome.runtime.onInstalled.addListener(() => {
 
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   const url = info.linkUrl || info.srcUrl || info.pageUrl;
-  if (!url || !/^https?:\/\//i.test(url)) return;
+  if (!url || !isSendablePageOrLink(url)) return;
   try {
     await sendToSwiftLoad(url, tab?.url);
     flashBadge("✓", "#16863a");
