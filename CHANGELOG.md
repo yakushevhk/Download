@@ -2,6 +2,27 @@
 
 All notable changes to SwiftLoad are documented here. The format is inspired by [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.5.0] - 2026-12-13
+
+### Added
+
+- Keyboard-first download control: direct ⌘V paste-to-download outside text fields, full menu shortcuts, arrow/shift selection, Space preview, Escape selection clearing, ⌘F search focus and an in-app shortcut reference.
+- Type-aware row thumbnails and quick file previews for images, videos, PDFs, documents and archives.
+- Professional details panel with overview metadata, speed graph, HTTP segment map, torrent verified-piece map, per-file progress and external-engine log.
+- Torrent files can be included or excluded before start and while a torrent is paused.
+- WebTorrent now reports per-file paths/progress and aggregate verified-piece maps to the native UI.
+- Double-click opens cinema for streamable downloads or a preview/details sheet for regular files.
+
+### Fixed
+
+- Arrow-key selection no longer falls through to the sidebar because of extra macOS event flags.
+- Preview and shortcut sheets now expose visible close controls and support Escape.
+- Compact-mode row rebuilding preserves correct completed progress tint.
+- Pausing or canceling torrents clears stale peer counters.
+- Direct paste-to-download dismisses the clipboard suggestion for the same URL, avoiding duplicate prompts.
+- Direct ⌘V uses the physical V key so it also works with non-Latin keyboard layouts.
+- Search focusing has an AppKit fallback for macOS versions before `.searchFocused`.
+
 ## [0.4.1] - 2026-12-13
 
 ### Security

@@ -7,10 +7,16 @@ struct DownloadRowView: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: statusIcon)
-                .font(.title2)
-                .foregroundStyle(statusColor)
-                .frame(width: 28)
+            ZStack(alignment: .bottomTrailing) {
+                FileTypeThumbnailView(item: item, size: compact ? 28 : 38)
+                Image(systemName: statusIcon)
+                    .font(.system(size: compact ? 9 : 11, weight: .bold))
+                    .foregroundStyle(.white)
+                    .padding(3)
+                    .background(statusColor, in: Circle())
+                    .offset(x: 3, y: 3)
+            }
+            .frame(width: compact ? 32 : 42)
 
             VStack(alignment: .leading, spacing: compact ? 2 : 5) {
                 HStack(alignment: .firstTextBaseline) {
@@ -86,114 +92,6 @@ struct DownloadRowView: View {
         case .merging, .verifying: return .purple
         case .completed: return .green
         case .failed, .canceled: return .red
-        }
-    }
-}
-
-struct DownloadDetailView: View {
-    @EnvironmentObject private var manager: DownloadManager
-    let item: DownloadItem
-    var onStream: (() -> Void)? = nil
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("Детали")
-                    .font(.headline)
-                Spacer()
-                if manager.canStream(item), let onStream {
-                    Button("Смотреть", action: onStream)
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.small)
-                }
-                if let contentType = item.contentType {
-                    Text(contentType)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            HStack(alignment: .top, spacing: 24) {
-                VStack(alignment: .leading, spacing: 4) {
-                    detailLine("URL", item.url.absoluteString)
-                    detailLine("Папка", item.destinationDirectory.path)
-                    if let finalPath = item.finalPath {
-                        detailLine("Файл", finalPath.path)
-                    }
-                    detailLine("Лимит", item.speedLimitBytesPerSecond.map { ByteFormat.speed(Double($0)) } ?? "Общий")
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Сегменты: \(item.segments.count)")
-                        .font(.caption.weight(.semibold))
-                    if item.segments.isEmpty {
-                        Text("Сегменты появятся после анализа файла")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    } else {
-                        ScrollView {
-                            VStack(spacing: 4) {
-                                ForEach(item.segments, id: \.index) { segment in
-                                    HStack {
-                                        Text("#\(segment.index + 1)")
-                                            .font(.caption.monospacedDigit())
-                                        ProgressView(value: segment.progress)
-                                            .frame(width: 110)
-                                        Text("\(ByteFormat.string(segment.downloaded))")
-                                            .font(.caption.monospacedDigit())
-                                            .foregroundStyle(.secondary)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                .frame(width: 260)
-
-                VStack(alignment: .leading, spacing: 6) {
-                    SpeedGraphView(samples: manager.speedHistories[item.id] ?? [], height: 44)
-                    if let metadata = torrentMetadata {
-                        Text("Torrent: \(item.torrentSelectedFileIndices?.count ?? metadata.files.count)/\(metadata.files.count) файлов, \(ByteFormat.string(metadata.size(forFileIndices: item.torrentSelectedFileIndices)))")
-                            .font(.caption.weight(.semibold))
-                        ForEach(Array(metadata.files.prefix(4)), id: \.path) { file in
-                            HStack {
-                                Text(file.path)
-                                    .lineLimit(1)
-                                    .truncationMode(.middle)
-                                Spacer()
-                                Text(ByteFormat.string(file.size))
-                            }
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                        }
-                        if metadata.files.count > 4 {
-                            Text("и ещё \(metadata.files.count - 4)")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                }
-                .frame(width: 280)
-            }
-        }
-        .padding(.vertical, 8)
-    }
-
-    private var torrentMetadata: TorrentMetadata? {
-        guard item.url.isFileURL, item.url.pathExtension.lowercased() == "torrent" else { return nil }
-        return try? TorrentMetadataParser.parse(fileAt: item.url)
-    }
-
-    private func detailLine(_ label: String, _ value: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(label + ":")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-            Text(value)
-                .font(.caption)
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .textSelection(.enabled)
         }
     }
 }

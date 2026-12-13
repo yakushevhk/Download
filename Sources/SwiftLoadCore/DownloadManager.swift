@@ -24,6 +24,8 @@ public final class DownloadManager: ObservableObject {
     @Published public private(set) var statistics: DownloadStatistics
     @Published public private(set) var speedHistory: [SpeedSample] = []
     @Published public private(set) var speedHistories: [UUID: [SpeedSample]] = [:]
+    @Published public private(set) var torrentFileProgress: [UUID: [TorrentFileProgress]] = [:]
+    @Published public private(set) var torrentPieceMaps: [UUID: [Double]] = [:]
 
     public let store: DownloadStore
     private let limiter: BandwidthLimiter
@@ -418,6 +420,9 @@ public final class DownloadManager: ObservableObject {
         }
 
         downloads.insert(item, at: 0)
+        if clipboardCandidate?.absoluteString == url.absoluteString {
+            clipboardCandidate = nil
+        }
         persistSoon()
 
         if probeMetadata, externalKind(for: item.url) == nil {
@@ -647,6 +652,7 @@ public final class DownloadManager: ObservableObject {
         downloads[index].status = .paused
         downloads[index].speedBytesPerSecond = 0
         downloads[index].etaSeconds = nil
+        downloads[index].externalPeerCount = nil
         downloads[index].updatedAt = Date()
         speedSamples.removeValue(forKey: id)
         rateWindows.removeValue(forKey: id)
@@ -667,6 +673,7 @@ public final class DownloadManager: ObservableObject {
         downloads[index].status = .canceled
         downloads[index].speedBytesPerSecond = 0
         downloads[index].etaSeconds = nil
+        downloads[index].externalPeerCount = nil
         downloads[index].updatedAt = Date()
         speedSamples.removeValue(forKey: id)
         rateWindows.removeValue(forKey: id)
@@ -738,6 +745,43 @@ public final class DownloadManager: ObservableObject {
         processQueue()
     }
 
+    @discardableResult
+    public func toggleTorrentFileSelection(index fileIndex: Int, for id: UUID) -> Bool {
+        guard let itemIndex = downloads.firstIndex(where: { $0.id == id }) else { return false }
+        let item = downloads[itemIndex]
+        guard !item.status.isActive, item.status != .completed else { return false }
+
+        var fileSizes: [Int: Int64] = [:]
+        let runtimeFiles = torrentFileProgress[id] ?? []
+        if !runtimeFiles.isEmpty {
+            fileSizes = Dictionary(uniqueKeysWithValues: runtimeFiles.map { ($0.index, $0.total) })
+        } else if item.url.isFileURL, item.url.pathExtension.lowercased() == "torrent",
+                  let metadata = try? TorrentMetadataParser.parse(fileAt: item.url) {
+            fileSizes = Dictionary(uniqueKeysWithValues: metadata.files.enumerated().map { ($0.offset, $0.element.size) })
+        }
+        let allIndices = fileSizes.keys.sorted()
+        guard !allIndices.isEmpty, fileSizes[fileIndex] != nil else { return false }
+
+        var selected = Set(item.torrentSelectedFileIndices ?? allIndices)
+        if selected.contains(fileIndex) {
+            guard selected.count > 1 else { return false }
+            selected.remove(fileIndex)
+        } else {
+            selected.insert(fileIndex)
+        }
+        let sorted = selected.sorted()
+        downloads[itemIndex].torrentSelectedFileIndices = sorted.count == allIndices.count ? nil : sorted
+        downloads[itemIndex].totalBytes = sorted.reduce(Int64(0)) { $0 + (fileSizes[$1] ?? 0) }
+        if !runtimeFiles.isEmpty {
+            downloads[itemIndex].downloadedBytes = sorted.reduce(Int64(0)) { partial, index in
+                partial + (runtimeFiles.first(where: { $0.index == index })?.downloaded ?? 0)
+            }
+        }
+        downloads[itemIndex].updatedAt = Date()
+        persistSoon()
+        return true
+    }
+
     public func setCategory(_ category: String, for id: UUID) {
         guard let index = downloads.firstIndex(where: { $0.id == id }) else { return }
         downloads[index].category = category
@@ -783,6 +827,10 @@ public final class DownloadManager: ObservableObject {
     public func resetStatistics() {
         statistics = DownloadStatistics()
         saveNow()
+    }
+
+    public func externalOutputLog(for id: UUID) -> String {
+        externalOutputLogs[id] ?? ""
     }
 
     private func externalKind(for url: URL) -> ExternalDownloadKind? {
@@ -882,6 +930,12 @@ public final class DownloadManager: ObservableObject {
                 downloads[index].externalPeerCount = progress.peerCount
                 downloads[index].externalPlaybackDownloadedBytes = progress.playbackDownloadedBytes
                 downloads[index].externalPlaybackTotalBytes = progress.playbackTotalBytes
+                if !progress.fileProgress.isEmpty {
+                    torrentFileProgress[downloadID] = progress.fileProgress
+                }
+                if !progress.pieceMap.isEmpty {
+                    torrentPieceMaps[downloadID] = progress.pieceMap
+                }
                 if let speed = progress.speedBytesPerSecond {
                     downloads[index].speedBytesPerSecond = speed
                     appendSpeedSample(speed, for: downloadID)

@@ -315,8 +315,10 @@ public struct ExternalProgress: Equatable, Sendable {
     public var peerCount: Int?
     public var playbackDownloadedBytes: Int64?
     public var playbackTotalBytes: Int64?
+    public var fileProgress: [TorrentFileProgress]
+    public var pieceMap: [Double]
 
-    public init(percent: Double, totalBytes: Int64?, downloadedBytes: Int64?, speedBytesPerSecond: Double? = nil, peerCount: Int? = nil, playbackDownloadedBytes: Int64? = nil, playbackTotalBytes: Int64? = nil) {
+    public init(percent: Double, totalBytes: Int64?, downloadedBytes: Int64?, speedBytesPerSecond: Double? = nil, peerCount: Int? = nil, playbackDownloadedBytes: Int64? = nil, playbackTotalBytes: Int64? = nil, fileProgress: [TorrentFileProgress] = [], pieceMap: [Double] = []) {
         self.percent = percent
         self.totalBytes = totalBytes
         self.downloadedBytes = downloadedBytes
@@ -324,6 +326,8 @@ public struct ExternalProgress: Equatable, Sendable {
         self.peerCount = peerCount
         self.playbackDownloadedBytes = playbackDownloadedBytes
         self.playbackTotalBytes = playbackTotalBytes
+        self.fileProgress = fileProgress
+        self.pieceMap = pieceMap
     }
 }
 
@@ -337,8 +341,18 @@ public enum ExternalOutputParser {
         let peers: Int?
         let playbackDownloaded: Int64?
         let playbackTotal: Int64?
+        let files: [BridgeFileProgress]?
+        let pieceMap: [Double]?
         let path: String?
         let url: String?
+    }
+
+    private struct BridgeFileProgress: Decodable {
+        let index: Int
+        let downloaded: Int64
+        let total: Int64
+        let selected: Bool
+        let path: String?
     }
 
     private static func bridgeEvent(_ line: String) -> BridgeEvent? {
@@ -349,7 +363,8 @@ public enum ExternalOutputParser {
     public static func parseProgress(_ line: String) -> ExternalProgress? {
         if let event = bridgeEvent(line), event.type == "progress" {
             let percent = min(100, max(0, (event.progress ?? 0) * 100))
-            return ExternalProgress(percent: percent, totalBytes: event.total, downloadedBytes: event.downloaded, speedBytesPerSecond: event.speed, peerCount: event.peers, playbackDownloadedBytes: event.playbackDownloaded, playbackTotalBytes: event.playbackTotal)
+            let fileProgress = event.files?.map { TorrentFileProgress(index: $0.index, downloaded: $0.downloaded, total: $0.total, selected: $0.selected, path: $0.path) } ?? []
+            return ExternalProgress(percent: percent, totalBytes: event.total, downloadedBytes: event.downloaded, speedBytesPerSecond: event.speed, peerCount: event.peers, playbackDownloadedBytes: event.playbackDownloaded, playbackTotalBytes: event.playbackTotal, fileProgress: fileProgress, pieceMap: event.pieceMap ?? [])
         }
         if let groups = match(pattern: #"([0-9]+(?:\.[0-9]+)?)(B|KiB|MiB|GiB)\/([0-9]+(?:\.[0-9]+)?)(B|KiB|MiB|GiB)\((\d+)%\)"#, in: line), groups.count >= 6 {
             let downloaded = byteCount(value: groups[1], unit: groups[2])

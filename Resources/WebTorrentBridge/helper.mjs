@@ -391,6 +391,28 @@ torrent.on('ready', () => {
 
   function emitProgress() {
     const downloaded = selectedDownloaded()
+    const files = torrent.files.length <= 200
+      ? torrent.files.map((file, index) => ({
+        index,
+        downloaded: file.downloaded || 0,
+        total: file.length,
+        selected: !hasSelection || selectedIndexes.has(index),
+        path: file.path || file.name
+      }))
+      : undefined
+    const pieceCount = torrent.pieces?.length || 0
+    const bucketCount = Math.min(128, pieceCount)
+    const pieceMap = pieceCount > 0
+      ? Array.from({ length: bucketCount }, (_, bucket) => {
+        const start = Math.floor(bucket * pieceCount / bucketCount)
+        const end = Math.max(start + 1, Math.floor((bucket + 1) * pieceCount / bucketCount))
+        let done = 0
+        for (let piece = start; piece < end; piece += 1) {
+          if (torrent.bitfield?.get(piece)) done += 1
+        }
+        return done / (end - start)
+      })
+      : undefined
     log({
       type: 'progress',
       downloaded,
@@ -399,7 +421,9 @@ torrent.on('ready', () => {
       progress: selectedTotal > 0 ? downloaded / selectedTotal : 0,
       peers: torrent.numPeers,
       playbackDownloaded: playbackFile?.downloaded || 0,
-      playbackTotal: playbackFile?.length || 0
+      playbackTotal: playbackFile?.length || 0,
+      files,
+      pieceMap
     })
   }
 

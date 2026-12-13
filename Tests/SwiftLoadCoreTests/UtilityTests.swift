@@ -47,6 +47,15 @@ final class UtilityTests: XCTestCase {
         XCTAssertTrue(encodedTraversal.standardizedFileURL.path.hasPrefix(destination.standardizedFileURL.path + "/"))
     }
 
+    func testClipboardURLParserExtractsUniqueDownloadableLines() {
+        let parsed = ClipboardURLParser.downloadableURLs(in: "https://example.com/file.zip\nnot a url\nmagnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567\nhttps://example.com/file.zip\thttps://example.com/other.iso")
+        XCTAssertEqual(parsed, [
+            "https://example.com/file.zip",
+            "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567",
+            "https://example.com/other.iso"
+        ])
+    }
+
     func testScheduleWindow() throws {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(secondsFromGMT: 0)!
@@ -200,7 +209,7 @@ final class UtilityTests: XCTestCase {
         XCTAssertEqual(ExternalOutputParser.parseFinalPath("Download complete: /tmp/file.iso"), "/tmp/file.iso")
         XCTAssertEqual(ExternalOutputParser.parseFinalPath("[download] Destination: /tmp/video.mp4"), "/tmp/video.mp4")
 
-        let bridgeProgress = ExternalOutputParser.parseProgress(#"{"type":"progress","downloaded":1024,"total":2048,"speed":512,"progress":0.5,"peers":7,"playbackDownloaded":768,"playbackTotal":2048}"#)
+        let bridgeProgress = ExternalOutputParser.parseProgress(#"{"type":"progress","downloaded":1024,"total":2048,"speed":512,"progress":0.5,"peers":7,"playbackDownloaded":768,"playbackTotal":2048,"files":[{"index":0,"downloaded":768,"total":2048,"selected":true},{"index":1,"downloaded":0,"total":512,"selected":false}],"pieceMap":[1,0.5,0]}"#)
         XCTAssertEqual(bridgeProgress?.percent, 50)
         XCTAssertEqual(bridgeProgress?.totalBytes, 2048)
         XCTAssertEqual(bridgeProgress?.downloadedBytes, 1024)
@@ -208,6 +217,10 @@ final class UtilityTests: XCTestCase {
         XCTAssertEqual(bridgeProgress?.peerCount, 7)
         XCTAssertEqual(bridgeProgress?.playbackDownloadedBytes, 768)
         XCTAssertEqual(bridgeProgress?.playbackTotalBytes, 2048)
+        XCTAssertEqual(bridgeProgress?.fileProgress.count, 2)
+        XCTAssertEqual(bridgeProgress?.fileProgress.first?.progress, 0.375)
+        XCTAssertEqual(bridgeProgress?.fileProgress.last?.selected, false)
+        XCTAssertEqual(bridgeProgress?.pieceMap, [1, 0.5, 0])
         XCTAssertEqual(ExternalOutputParser.parseStreamURL(#"{"type":"stream","url":"http://127.0.0.1:8000/webtorrent/hash/file.mp4"}"#)?.absoluteString, "http://127.0.0.1:8000/webtorrent/hash/file.mp4")
         XCTAssertEqual(ExternalOutputParser.parseFinalPath(#"{"type":"finalPath","path":"/tmp/Torrent"}"#), "/tmp/Torrent")
         XCTAssertTrue(ExternalOutputParser.parseDone(#"{"type":"done","path":"/tmp/Torrent"}"#))

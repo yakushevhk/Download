@@ -6,7 +6,7 @@
 ./scripts/test.sh
 ```
 
-Current local verification before the 0.4.1 release: **63 tests passed, 0 failed, 2 skipped by design**.
+Current local verification before the 0.5.0 release: **65 tests executed, 63 passed, 0 failed, 2 skipped by design**.
 
 ## What is covered
 
@@ -67,6 +67,9 @@ For a release candidate, use the published DMG rather than the development build
 - pause/resume a larger throttled download, verify stable byte accounting and final hash;
 - relaunch during an active download and verify automatic state recovery;
 - batch import valid/invalid URLs, test queue ordering, priority, search, sorting, filters and bulk pause/start;
+- manually exercise the shortcut table, especially direct ⌘V outside text fields, normal ⌘V inside text fields, arrows/shift-selection, Space preview, ⌘F search and sheet dismissal;
+- inspect the details panel for an active segmented HTTP download and a real torrent: overview metadata, segment/piece map, per-file progress/selection and external log;
+- verify image/PDF/video/generic-document thumbnails and quick previews;
 - test category folders, compact rows, light/dark appearance, persistence, export/import and menu-bar controls;
 - run website copier and an FTP fixture where available;
 - add a real magnet while incomplete, open cinema, verify frames, peers/buffer status, subtitles when present and a far seek;

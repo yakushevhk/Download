@@ -10,9 +10,9 @@
 [![Swift](https://img.shields.io/badge/Swift-5-orange)](https://www.swift.org/)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![CI](https://github.com/yakushevhk/Download/actions/workflows/ci.yml/badge.svg)](https://github.com/yakushevhk/Download/actions/workflows/ci.yml)
-[![Tests](https://img.shields.io/badge/tests-61%20passed-brightgreen)](docs/testing.md)
+[![Tests](https://img.shields.io/badge/tests-63%20passed%20%C2%B7%202%20skipped-brightgreen)](docs/testing.md)
 
-[Download DMG](https://github.com/yakushevhk/Download/releases/latest) · [Documentation](docs/installation.md) · [Browser extension](docs/browser-extension.md) · [API](docs/api.md)
+[Download DMG](https://github.com/yakushevhk/Download/releases/latest) · [Documentation](docs/installation.md) · [Shortcuts](docs/shortcuts.md) · [Browser extension](docs/browser-extension.md) · [API](docs/api.md)
 
 </div>
 
@@ -22,9 +22,13 @@ SwiftLoad is an open-source download manager for macOS in the spirit of Free Dow
 
 ## Screenshots
 
-| Download list | Cinema mode |
+| Download list and segment map | Cinema mode |
 | --- | --- |
-| ![Main window](docs/screenshots/main-window.png) | ![Cinema mode](docs/screenshots/cinema-mode.png) |
+| ![Main window with download map](docs/screenshots/detail-map.png) | ![Cinema mode](docs/screenshots/cinema-mode.png) |
+
+| Torrent files | File preview | Keyboard shortcuts |
+| --- | --- | --- |
+| ![Torrent files](docs/screenshots/torrent-files.png) | ![File preview](docs/screenshots/file-preview.png) | ![Keyboard shortcuts](docs/screenshots/shortcuts-help.png) |
 
 | Settings | Browser extension | DMG installer |
 | --- | --- | --- |
@@ -39,6 +43,7 @@ SwiftLoad is an open-source download manager for macOS in the spirit of Free Dow
 - Queue, priorities, simultaneous-download limit and time-of-day scheduler.
 - Categories with automatic detection and per-category target folders.
 - Search, sorting and bulk actions: start all, pause all, clear completed/failed.
+- Keyboard-first control: direct ⌘V paste-to-download, navigation, selection, file actions, shortcut help and text-field-safe paste behavior.
 - Batch URL import plus a numbered series generator such as `file[001-100].zip` with padding, step and reverse ranges.
 - SHA-256 verification after completion.
 - Import/export of downloads, settings and persistent traffic statistics; merge imports intentionally deduplicate identical URLs, while replace imports restore the exported list exactly.
@@ -61,7 +66,8 @@ SwiftLoad is an open-source download manager for macOS in the spirit of Free Dow
 - Magnet links and local `.torrent` files through an embedded WebTorrent bridge.
 - Cinema mode: start watching a video while the torrent is still downloading.
 - Dynamic HTTP Range streaming server prioritizes pieces requested by the player, including far seeks.
-- Multi-file torrent inspection and selective file download.
+- Multi-file torrent inspection and selective file download before start or while paused.
+- Live per-file torrent progress and a verified-piece download map.
 - Automatic SRT/VTT subtitle loading over the player when subtitle files are present in the torrent.
 - Peer count, video-buffer state and bitrate/headroom hint in the player.
 - Configurable seed time, TCP/DHT ports, peer limit, UPnP/NAT-PMP and custom tracker lists.
@@ -79,6 +85,8 @@ SwiftLoad is an open-source download manager for macOS in the spirit of Free Dow
 
 - Native SwiftUI interface with light, dark and system appearance modes.
 - Compact list mode, menu-bar control and live menu-bar speed graph.
+- Type-aware row thumbnails and quick previews for images, videos, PDFs, documents and archives.
+- Informative details panel with overview metadata, speed graph, segment/piece map, torrent files and external-engine log.
 - Per-download speed graph in the details panel.
 - macOS notifications for completed and failed downloads.
 - Drag-and-drop URLs and `.torrent` files.
@@ -98,10 +106,10 @@ See [the full API reference](docs/api.md) for endpoints and examples.
 
 ## Download
 
-Current release: **SwiftLoad 0.4.1**
+Current release: **SwiftLoad 0.5.0**
 
 1. Open [GitHub Releases](https://github.com/yakushevhk/Download/releases/latest).
-2. Download `SwiftLoad-0.4.1.dmg` (recommended) or `SwiftLoad-macOS.zip`.
+2. Download `SwiftLoad-0.5.0.dmg` (recommended) or `SwiftLoad-macOS.zip`.
 3. Drag `SwiftLoad.app` into `Applications`.
 4. On first launch, right-click the app and choose **Open**.
 
@@ -140,11 +148,11 @@ Build release artifacts:
 
 ```sh
 ./scripts/package.sh
-# dist/SwiftLoad-0.4.1.dmg
+# dist/SwiftLoad-0.5.0.dmg
 # dist/SwiftLoad-macOS.zip
 ```
 
-More details: [installation](docs/installation.md), [building](docs/building.md), [testing](docs/testing.md).
+More details: [installation](docs/installation.md), [building](docs/building.md), [keyboard shortcuts](docs/shortcuts.md), [testing](docs/testing.md).
 
 ## Repository layout
 

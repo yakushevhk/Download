@@ -5,6 +5,19 @@ import SwiftLoadCore
 import AppKit
 #endif
 
+private struct SearchFocusModifier: ViewModifier {
+    var focused: FocusState<Bool>.Binding
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(macOS 15.0, *) {
+            content.searchFocused(focused)
+        } else {
+            content
+        }
+    }
+}
+
 struct RootView: View {
     @EnvironmentObject private var manager: DownloadManager
     @State private var sidebarSelection: String? = "all"
@@ -16,6 +29,12 @@ struct RootView: View {
     @State private var searchText = ""
     @State private var pendingTorrentURL: URL?
     @State private var streamingItem: DownloadItem?
+    @State private var previewItem: DownloadItem?
+    @State private var detailsVisible = true
+    @State private var showingShortcuts = false
+    @FocusState private var searchFocused: Bool
+    @State private var keyMonitor: Any?
+    @State private var commandObservers: [NSObjectProtocol] = []
 
     private var filteredDownloads: [DownloadItem] {
         switch sidebarSelection ?? "all" {
@@ -98,15 +117,16 @@ struct RootView: View {
                     clipboardBanner(clipboardURL)
                 }
                 downloadsList
-                if let selected = visibleDownloads.first(where: { selectedIDs.contains($0.id) }) {
+                if detailsVisible, let selected = visibleDownloads.first(where: { selectedIDs.contains($0.id) }) {
                     Divider()
-                    DownloadDetailView(item: selected, onStream: { streamingItem = selected })
-                        .frame(height: 205)
+                    DownloadDetailView(item: selected, onStream: { streamingItem = selected }, onPreview: { previewItem = selected })
+                        .frame(height: 292)
                         .padding(.horizontal)
                 }
             }
             .toolbar { toolbarContent }
             .searchable(text: $searchText, placement: .toolbar, prompt: "Поиск по имени, URL или категории")
+            .modifier(SearchFocusModifier(focused: $searchFocused))
             .sheet(isPresented: $showingAddDownload) {
                 AddDownloadView()
                     .environmentObject(manager)
@@ -123,6 +143,13 @@ struct RootView: View {
                 StreamingPlayerView(item: item)
                     .environmentObject(manager)
             }
+            .sheet(item: $previewItem) { item in
+                FilePreviewView(item: item)
+                    .environmentObject(manager)
+            }
+            .sheet(isPresented: $showingShortcuts) {
+                ShortcutsHelpView()
+            }
             .sheet(isPresented: Binding(get: { pendingTorrentURL != nil }, set: { if !$0 { pendingTorrentURL = nil } })) {
                 if let pendingTorrentURL {
                     TorrentFilePickerView(sourceURL: pendingTorrentURL)
@@ -135,8 +162,13 @@ struct RootView: View {
                 Text(errorMessage ?? "")
             }
         }
-        .onReceive(NotificationCenter.default.publisher(for: .swiftLoadAddDownload)) { _ in
-            showingAddDownload = true
+        .onAppear {
+            installCommandObservers()
+            installKeyboardMonitor()
+        }
+        .onDisappear {
+            removeCommandObservers()
+            removeKeyboardMonitor()
         }
         .onDrop(of: [.text, .url, .fileURL], isTargeted: nil) { providers in
             handleDrop(providers)
@@ -172,7 +204,7 @@ struct RootView: View {
                 ContentUnavailableView {
                     Label("Нет загрузок", systemImage: "arrow.down.doc")
                 } description: {
-                    Text("Нажмите + или перетащите ссылку в окно.")
+                    Text("Нажмите +, ⌘V с готовой ссылкой или перетащите ссылку в окно.")
                 } actions: {
                     Button("Добавить загрузку") { showingAddDownload = true }
                 }
@@ -181,10 +213,19 @@ struct RootView: View {
                     LazyVStack(spacing: 0) {
                         ForEach(visibleDownloads) { item in
                             DownloadRowView(item: item, compact: manager.settings.compactRows)
+                                .id("\(item.id.uuidString)-\(manager.settings.compactRows)")
                                 .frame(maxWidth: .infinity, minHeight: manager.settings.compactRows ? 38 : 58, alignment: .leading)
                                 .padding(.horizontal, 12)
                                 .background(selectedIDs.contains(item.id) ? Color.accentColor.opacity(0.22) : Color.clear)
                                 .contentShape(Rectangle())
+                                .onTapGesture(count: 2) {
+                                    selectedIDs = [item.id]
+                                    if manager.canStream(item) {
+                                        streamingItem = item
+                                    } else {
+                                        previewItem = item
+                                    }
+                                }
                                 .onTapGesture {
                                     if NSEvent.modifierFlags.contains(.command) {
                                         if selectedIDs.contains(item.id) {
@@ -214,6 +255,8 @@ struct RootView: View {
             Menu {
                 Button("Новая загрузка…") { showingAddDownload = true }
                     .keyboardShortcut("n", modifiers: .command)
+                Button("Вставить ссылку и скачать") { pasteClipboardDownloads(showErrors: true) }
+                    .keyboardShortcut("v", modifiers: [.command, .option])
                 Button("Добавить torrent-файл…") { chooseTorrentFile() }
                 Button("Batch import ссылок…") { showingBatchImport = true }
                 Button("Скачать сайт…") { showingWebsiteCopy = true }
@@ -343,6 +386,188 @@ struct RootView: View {
     private func resumeSelected() {
         for item in selectedItems where item.status.canStart {
             Task { await manager.startDownload(id: item.id) }
+        }
+    }
+
+    private var firstSelectedItem: DownloadItem? {
+        visibleDownloads.first { selectedIDs.contains($0.id) } ?? selectedItems.first
+    }
+
+    private func openSelectedFile() {
+        guard let path = firstSelectedItem?.finalPath else { return }
+        NSWorkspace.shared.open(path)
+    }
+
+    private func revealSelectedFile() {
+        guard let path = firstSelectedItem?.finalPath else { return }
+        NSWorkspace.shared.activateFileViewerSelecting([path])
+    }
+
+    private func copySelectedURL() {
+        guard let item = firstSelectedItem else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(item.url.absoluteString, forType: .string)
+    }
+
+    private func previewSelectedFile() {
+        guard let item = firstSelectedItem else { return }
+        previewItem = item
+    }
+
+    private func clipboardDownloadURLs() -> [String] {
+        var textParts: [String] = []
+        if let string = NSPasteboard.general.string(forType: .string) {
+            textParts.append(string)
+        }
+        if let url = NSPasteboard.general.string(forType: .URL) {
+            textParts.append(url)
+        }
+        return ClipboardURLParser.downloadableURLs(in: textParts.joined(separator: "\n"))
+    }
+
+    private func pasteClipboardDownloads(showErrors: Bool) {
+        let urls = clipboardDownloadURLs()
+        guard !urls.isEmpty else {
+            if showErrors { errorMessage = "В буфере обмена нет ссылки, которую можно скачать." }
+            return
+        }
+        Task { @MainActor in
+            var failures: [String] = []
+            for url in urls {
+                do {
+                    _ = try await manager.addDownload(urlString: url, startImmediately: true)
+                } catch {
+                    failures.append(error.localizedDescription)
+                }
+            }
+            if !failures.isEmpty {
+                errorMessage = failures.joined(separator: "\n")
+            }
+        }
+    }
+
+    private func installCommandObservers() {
+        guard commandObservers.isEmpty else { return }
+        let center = NotificationCenter.default
+        let handlers: [(Notification.Name, () -> Void)] = [
+            (.swiftLoadAddDownload, { showingAddDownload = true }),
+            (.swiftLoadPasteDownload, { pasteClipboardDownloads(showErrors: true) }),
+            (.swiftLoadBatchImport, { showingBatchImport = true }),
+            (.swiftLoadAddTorrent, { chooseTorrentFile() }),
+            (.swiftLoadWebsiteCopy, { showingWebsiteCopy = true }),
+            (.swiftLoadStartSelected, { resumeSelected() }),
+            (.swiftLoadPauseSelected, { selectedItems.forEach { manager.pauseDownload(id: $0.id) } }),
+            (.swiftLoadRestartSelected, { selectedItems.forEach { manager.restartDownload(id: $0.id) } }),
+            (.swiftLoadCancelSelected, { selectedItems.forEach { manager.cancelDownload(id: $0.id) } }),
+            (.swiftLoadRemoveSelected, {
+                selectedItems.forEach { manager.removeDownload(id: $0.id) }
+                selectedIDs.removeAll()
+            }),
+            (.swiftLoadOpenSelected, { openSelectedFile() }),
+            (.swiftLoadRevealSelected, { revealSelectedFile() }),
+            (.swiftLoadCopySelectedURL, { copySelectedURL() }),
+            (.swiftLoadPreviewSelected, { previewSelectedFile() }),
+            (.swiftLoadToggleDetails, { detailsVisible.toggle() }),
+            (.swiftLoadSelectAll, { selectedIDs = Set(visibleDownloads.map(\.id)) }),
+            (.swiftLoadShowShortcuts, { showingShortcuts = true }),
+            (.swiftLoadFocusSearch, { focusSearch() })
+        ]
+        for (name, handler) in handlers {
+            commandObservers.append(center.addObserver(forName: name, object: nil, queue: .main) { _ in
+                handler()
+            })
+        }
+    }
+
+    private func removeCommandObservers() {
+        for observer in commandObservers {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        commandObservers.removeAll()
+    }
+
+    private func installKeyboardMonitor() {
+        guard keyMonitor == nil else { return }
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            guard !event.isARepeat, !Self.isEditingText else { return event }
+            if NSApp.keyWindow?.isSheet == true { return event }
+            let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
+            if flags == .command, event.keyCode == 9, !clipboardDownloadURLs().isEmpty {
+                pasteClipboardDownloads(showErrors: false)
+                return nil
+            }
+
+            if flags.isEmpty || flags == .shift {
+                switch event.keyCode {
+                case 125:
+                    moveSelection(delta: 1, extending: flags.contains(.shift))
+                    return nil
+                case 126:
+                    moveSelection(delta: -1, extending: flags.contains(.shift))
+                    return nil
+                case 36, 76 where flags.isEmpty:
+                    if firstSelectedItem?.finalPath != nil {
+                        openSelectedFile()
+                        return nil
+                    }
+                case 49 where flags.isEmpty:
+                    if firstSelectedItem != nil {
+                        previewSelectedFile()
+                        return nil
+                    }
+                case 53 where flags.isEmpty:
+                    if !selectedIDs.isEmpty {
+                        selectedIDs.removeAll()
+                        return nil
+                    }
+                default:
+                    break
+                }
+            }
+            return event
+        }
+    }
+
+    private func removeKeyboardMonitor() {
+        if let keyMonitor {
+            NSEvent.removeMonitor(keyMonitor)
+            self.keyMonitor = nil
+        }
+    }
+
+    private static var isEditingText: Bool {
+        guard let responder = NSApp.keyWindow?.firstResponder else { return false }
+        if let textView = responder as? NSTextView { return textView.isEditable }
+        return responder is NSTextField || responder is NSSearchField
+    }
+
+    private func focusSearch() {
+        searchFocused = true
+        DispatchQueue.main.async {
+            guard let window = NSApp.keyWindow,
+                  let searchField = Self.findSearchField(in: window.contentView) else { return }
+            window.makeFirstResponder(searchField)
+        }
+    }
+
+    private static func findSearchField(in view: NSView?) -> NSSearchField? {
+        guard let view else { return nil }
+        if let searchField = view as? NSSearchField { return searchField }
+        for subview in view.subviews {
+            if let found = findSearchField(in: subview) { return found }
+        }
+        return nil
+    }
+
+    private func moveSelection(delta: Int, extending: Bool) {
+        guard !visibleDownloads.isEmpty else { return }
+        let currentIndex = visibleDownloads.firstIndex { selectedIDs.contains($0.id) }
+        let nextIndex = min(max((currentIndex ?? (delta > 0 ? -1 : 0)) + delta, 0), visibleDownloads.count - 1)
+        let id = visibleDownloads[nextIndex].id
+        if extending {
+            selectedIDs.insert(id)
+        } else {
+            selectedIDs = [id]
         }
     }
 

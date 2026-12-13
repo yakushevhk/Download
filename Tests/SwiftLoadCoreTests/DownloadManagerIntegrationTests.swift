@@ -311,6 +311,30 @@ final class DownloadManagerIntegrationTests: XCTestCase {
         XCTAssertEqual(manager.item(id: id)?.status, .paused)
     }
 
+    func testTorrentFileSelectionCanToggleWhilePaused() async throws {
+        let manager = try makeManager()
+        let testFile = URL(fileURLWithPath: #filePath)
+        let fixture = testFile
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/big-buck-bunny.torrent")
+        let id = try await manager.addTorrentFile(at: fixture, startImmediately: false)
+        XCTAssertNil(manager.item(id: id)?.torrentSelectedFileIndices)
+
+        XCTAssertTrue(manager.toggleTorrentFileSelection(index: 1, for: id))
+        XCTAssertEqual(manager.item(id: id)?.torrentSelectedFileIndices, [0, 2])
+        XCTAssertEqual(manager.item(id: id)?.totalBytes, 310_520)
+
+        XCTAssertTrue(manager.toggleTorrentFileSelection(index: 0, for: id))
+        XCTAssertEqual(manager.item(id: id)?.torrentSelectedFileIndices, [2])
+        XCTAssertFalse(manager.toggleTorrentFileSelection(index: 2, for: id))
+        XCTAssertEqual(manager.item(id: id)?.torrentSelectedFileIndices, [2])
+
+        XCTAssertTrue(manager.toggleTorrentFileSelection(index: 0, for: id))
+        XCTAssertTrue(manager.toggleTorrentFileSelection(index: 1, for: id))
+        XCTAssertNil(manager.item(id: id)?.torrentSelectedFileIndices)
+    }
+
     func testWebTorrentStreamingProvidesHeaderDuringActiveDownload() async throws {
         try XCTSkipUnless(ExternalToolLocator.locate("node") != nil, "node не установлен")
         let testFile = URL(fileURLWithPath: #filePath)
@@ -334,6 +358,15 @@ final class DownloadManagerIntegrationTests: XCTestCase {
         }
         let url = try XCTUnwrap(streamURL)
         XCTAssertEqual(manager.item(id: id)?.status, .downloading)
+
+        try await waitUntil(timeout: 8) {
+            !(manager.torrentFileProgress[id] ?? []).isEmpty && !(manager.torrentPieceMaps[id] ?? []).isEmpty
+        }
+        let fileProgress = try XCTUnwrap(manager.torrentFileProgress[id])
+        XCTAssertEqual(fileProgress.count, 3)
+        XCTAssertNotNil(fileProgress.first?.path)
+        XCTAssertTrue(fileProgress.contains { !$0.selected })
+        XCTAssertEqual(manager.torrentPieceMaps[id]?.count ?? 0, 128)
 
         var request = URLRequest(url: url)
         request.setValue("bytes=0-99", forHTTPHeaderField: "Range")

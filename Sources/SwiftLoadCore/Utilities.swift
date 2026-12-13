@@ -34,6 +34,28 @@ public enum ByteFormat {
         }
         return String(format: "%d:%02d", minutes, secs)
     }
+
+    public static func percent(_ value: Double) -> String {
+        String(format: "%.0f%%", max(0, min(1, value)) * 100)
+    }
+}
+
+public enum DateFormat {
+    public static func short(_ date: Date) -> String {
+        date.formatted(date: .numeric, time: .shortened)
+    }
+}
+
+public enum ClipboardURLParser {
+    public static func downloadableURLs(in text: String) -> [String] {
+        var seen = Set<String>()
+        return text
+            .components(separatedBy: .newlines)
+            .flatMap { $0.split(separator: "\t").map(String.init) }
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { URLHelpers.isDownloadableURL($0) }
+            .filter { seen.insert($0).inserted }
+    }
 }
 
 public enum URLHelpers {

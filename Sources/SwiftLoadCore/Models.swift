@@ -142,6 +142,27 @@ public struct SegmentProgress: Codable, Hashable, Sendable {
     }
 }
 
+public struct TorrentFileProgress: Codable, Hashable, Sendable {
+    public var index: Int
+    public var downloaded: Int64
+    public var total: Int64
+    public var selected: Bool
+    public var path: String?
+
+    public init(index: Int, downloaded: Int64, total: Int64, selected: Bool, path: String? = nil) {
+        self.index = index
+        self.downloaded = max(0, downloaded)
+        self.total = max(0, total)
+        self.selected = selected
+        self.path = path
+    }
+
+    public var progress: Double {
+        guard total > 0 else { return 0 }
+        return min(1, Double(downloaded) / Double(total))
+    }
+}
+
 public struct DownloadItem: Identifiable, Codable, Hashable, Sendable {
     public var id: UUID
     public var url: URL
