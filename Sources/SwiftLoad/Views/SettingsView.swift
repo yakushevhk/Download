@@ -134,6 +134,48 @@ struct SettingsView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+            Section("Torrent-сеть") {
+                Toggle("Автоматически обновлять tracker list раз в день", isOn: $manager.settings.torrentNetwork.autoUpdateTrackers)
+                HStack {
+                    Button(isUpdatingTrackers ? "Обновляю…" : "Обновить трекеры сейчас") { updateTrackersNow() }
+                        .disabled(isUpdatingTrackers)
+                    if let updated = TorrentTrackerList.cacheUpdatedAt() {
+                        Text("Кеш: \(updated.formatted(date: .abbreviated, time: .shortened))")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                if let trackerUpdateMessage {
+                    Text(trackerUpdateMessage)
+                        .font(.caption)
+                        .foregroundStyle(trackerUpdateMessage.hasPrefix("OK") ? .green : .red)
+                }
+                Text("Свои трекеры, по одному на строку")
+                    .font(.caption.weight(.semibold))
+                TextEditor(text: $customTrackersText)
+                    .font(.caption.monospaced())
+                    .frame(height: 72)
+                    .border(Color.secondary.opacity(0.25))
+                Button("Сохранить свои трекеры", action: saveCustomTrackers)
+                    .controlSize(.small)
+                Stepper("TCP port: \(manager.settings.torrentNetwork.torrentPort == 0 ? "random" : String(manager.settings.torrentNetwork.torrentPort))", value: $manager.settings.torrentNetwork.torrentPort, in: 0...65535)
+                Stepper("DHT port: \(manager.settings.torrentNetwork.dhtPort == 0 ? "random" : String(manager.settings.torrentNetwork.dhtPort))", value: $manager.settings.torrentNetwork.dhtPort, in: 0...65535)
+                Stepper("Максимум peers: \(manager.settings.torrentNetwork.maxConnections)", value: $manager.settings.torrentNetwork.maxConnections, in: 10...500)
+                Toggle("UPnP port mapping", isOn: $manager.settings.torrentNetwork.enableUPnP)
+                Toggle("NAT-PMP port mapping", isOn: $manager.settings.torrentNetwork.enableNATpmp)
+                Text("Порты применяются к новым torrent-загрузкам. UPnP/NAT-PMP выполняет WebTorrent; доступность зависит от роутера.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+
+            Section("Диагностика") {
+                Button("Диагностика сети") { showingNetworkDiagnostics = true }
+                Text("Проверяет интернет, tracker list и примерную скорость загрузки.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
         }
         .formStyle(.grouped)
     }
@@ -208,40 +250,6 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
             }
 
-            Section("Torrent-сеть") {
-                Toggle("Автоматически обновлять tracker list раз в день", isOn: $manager.settings.torrentNetwork.autoUpdateTrackers)
-                HStack {
-                    Button(isUpdatingTrackers ? "Обновляю…" : "Обновить трекеры сейчас") { updateTrackersNow() }
-                        .disabled(isUpdatingTrackers)
-                    if let updated = TorrentTrackerList.cacheUpdatedAt() {
-                        Text("Кеш: \(updated.formatted(date: .abbreviated, time: .shortened))")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                if let trackerUpdateMessage {
-                    Text(trackerUpdateMessage)
-                        .font(.caption)
-                        .foregroundStyle(trackerUpdateMessage.hasPrefix("OK") ? .green : .red)
-                }
-                Text("Свои трекеры, по одному на строку")
-                    .font(.caption.weight(.semibold))
-                TextEditor(text: $customTrackersText)
-                    .font(.caption.monospaced())
-                    .frame(height: 72)
-                    .border(Color.secondary.opacity(0.25))
-                Button("Сохранить свои трекеры", action: saveCustomTrackers)
-                    .controlSize(.small)
-                Stepper("TCP port: \(manager.settings.torrentNetwork.torrentPort == 0 ? "random" : String(manager.settings.torrentNetwork.torrentPort))", value: $manager.settings.torrentNetwork.torrentPort, in: 0...65535)
-                Stepper("DHT port: \(manager.settings.torrentNetwork.dhtPort == 0 ? "random" : String(manager.settings.torrentNetwork.dhtPort))", value: $manager.settings.torrentNetwork.dhtPort, in: 0...65535)
-                Stepper("Максимум peers: \(manager.settings.torrentNetwork.maxConnections)", value: $manager.settings.torrentNetwork.maxConnections, in: 10...500)
-                Toggle("UPnP port mapping", isOn: $manager.settings.torrentNetwork.enableUPnP)
-                Toggle("NAT-PMP port mapping", isOn: $manager.settings.torrentNetwork.enableNATpmp)
-                Text("Порты применяются к новым torrent-загрузкам. UPnP/NAT-PMP выполняет WebTorrent; доступность зависит от роутера.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
             Section("Внешние загрузчики") {
                 toolRow(.node, description: "WebTorrent cinema mode и потоковое воспроизведение torrent")
                 toolRow(.aria2, description: "Резервный magnet/torrent-загрузчик")
@@ -255,10 +263,7 @@ struct SettingsView: View {
             }
 
             Section("Проверка") {
-                HStack {
-                    Button("Проверить API") { checkRemoteAPI() }
-                    Button("Диагностика сети") { showingNetworkDiagnostics = true }
-                }
+                Button("Проверить API") { checkRemoteAPI() }
                 if let apiCheckMessage {
                     Text(apiCheckMessage)
                         .font(.caption)

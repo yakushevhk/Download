@@ -25,20 +25,60 @@ struct AppKitVideoPlayer: NSViewRepresentable {
 }
 #endif
 
+@MainActor
+final class SubtitlePlaybackController: ObservableObject {
+    @Published private(set) var cues: [SubtitleCue] = []
+    @Published private(set) var currentText: String?
+
+    private weak var player: AVPlayer?
+    private var timeObserver: Any?
+
+    func attach(to player: AVPlayer) {
+        detach()
+        self.player = player
+        timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.25, preferredTimescale: 20), queue: .main) { [weak self] time in
+            Task { @MainActor in
+                self?.update(time: time.seconds)
+            }
+        }
+    }
+
+    func setCues(_ cues: [SubtitleCue]) {
+        self.cues = cues
+        if let player {
+            update(time: player.currentTime().seconds)
+        }
+    }
+
+    func detach() {
+        if let timeObserver, let player {
+            player.removeTimeObserver(timeObserver)
+        }
+        timeObserver = nil
+        player = nil
+        currentText = nil
+    }
+
+    private func update(time: TimeInterval) {
+        guard time.isFinite else { return }
+        currentText = cues.first(where: { $0.contains(time: time) })?.text
+    }
+}
+
 struct StreamingPlayerView: View {
     @EnvironmentObject private var manager: DownloadManager
     @Environment(\.dismiss) private var dismiss
 
     let item: DownloadItem
 
+    @StateObject private var subtitles = SubtitlePlaybackController()
     @State private var player: AVPlayer?
     @State private var streamURL: URL?
     @State private var errorMessage: String?
     @State private var isResolving = false
     @State private var resolutionTask: Task<Void, Never>?
-    @State private var subtitleCues: [SubtitleCue] = []
-    @State private var currentSubtitle: String?
-    @State private var timeObserver: Any?
+    @State private var playbackStallSince: Date?
+    @State private var lastRecoveryAt = Date.distantPast
 
     private let retryTimer = Timer.publish(every: 2, on: .main, in: .common).autoconnect()
 
@@ -54,7 +94,7 @@ struct StreamingPlayerView: View {
                     .frame(minWidth: 640, minHeight: 380)
                     .background(Color.black)
                     .overlay(alignment: .bottom) {
-                        if let currentSubtitle {
+                        if let currentSubtitle = subtitles.currentText {
                             Text(currentSubtitle)
                                 .font(.title3.weight(.semibold))
                                 .multilineTextAlignment(.center)
@@ -126,15 +166,14 @@ struct StreamingPlayerView: View {
             if player == nil {
                 prepareStream()
             }
-            if subtitleCues.isEmpty {
+            if subtitles.cues.isEmpty {
                 loadSubtitles()
             }
+            recoverStalledPlaybackIfNeeded()
         }
         .onDisappear {
             resolutionTask?.cancel()
-            if let timeObserver, let player {
-                player.removeTimeObserver(timeObserver)
-            }
+            subtitles.detach()
             player?.pause()
         }
     }
@@ -160,28 +199,43 @@ struct StreamingPlayerView: View {
         guard player == nil else { return }
         let newPlayer = AVPlayer(url: url)
         newPlayer.automaticallyWaitsToMinimizeStalling = true
-        let observer = newPlayer.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.25, preferredTimescale: 20), queue: .main) { time in
-            let seconds = time.seconds
-            if let cue = subtitleCues.first(where: { $0.contains(time: seconds) }) {
-                currentSubtitle = cue.text
-            } else {
-                currentSubtitle = nil
-            }
-        }
-        timeObserver = observer
+        subtitles.attach(to: newPlayer)
         player = newPlayer
+        playbackStallSince = nil
         loadSubtitles()
         newPlayer.play()
     }
 
     private func loadSubtitles() {
-        guard subtitleCues.isEmpty else { return }
+        guard subtitles.cues.isEmpty else { return }
         let current = liveItem
         guard let videoURL = manager.playbackFileURL(for: current),
               let subtitleURL = SubtitleFinder.subtitleURL(forVideo: videoURL),
               let cues = try? SubtitleParser.parse(fileAt: subtitleURL),
               !cues.isEmpty else { return }
-        subtitleCues = cues
+        subtitles.setCues(cues)
+    }
+
+    private func recoverStalledPlaybackIfNeeded() {
+        guard let player else {
+            playbackStallSince = nil
+            return
+        }
+        guard player.timeControlStatus == .waitingToPlayAtSpecifiedRate else {
+            playbackStallSince = nil
+            return
+        }
+        let now = Date()
+        if playbackStallSince == nil {
+            playbackStallSince = now
+            return
+        }
+        guard now.timeIntervalSince(playbackStallSince ?? now) > 10,
+              now.timeIntervalSince(lastRecoveryAt) > 20 else { return }
+        lastRecoveryAt = now
+        playbackStallSince = now
+        player.pause()
+        player.play()
     }
 
     private func prepareStream(force: Bool = false) {

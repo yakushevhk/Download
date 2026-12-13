@@ -18,7 +18,7 @@ const [
 ] = process.argv.slice(2)
 
 if (!torrentId || !outputDirectory) {
-  console.error('usage: node helper.mjs <torrent-id> <output-directory> [selected-indexes] [download-limit] [seed-minutes] [sequential] [trackers] [torrent-port] [dht-port] [upnp] [nat-pmp] [max-connections]')
+  console.error('usage: node helper.mjs <torrent-id> <output-directory> [selected-indexes] [download-limit] [seed-minutes] [sequential] [trackers] [torrent-port] [dht-port] [upnp] [nat-pmp] [max-connections] [preferred-playback-index]')
   process.exit(2)
 }
 
@@ -148,6 +148,11 @@ torrent.on('ready', () => {
     playbackNextPiece = null
   }
 
+  function playbackWindowPieces() {
+    const piecesForEightSeconds = Math.ceil(Math.max(1, torrent.downloadSpeed) * 8 / torrent.pieceLength)
+    return Math.max(32, Math.min(96, piecesForEightSeconds))
+  }
+
   function updatePlaybackBoost() {
     if (!sequentialPlayback || playbackNextPiece === null) return
     const endPiece = playbackFile._endPiece
@@ -158,7 +163,7 @@ torrent.on('ready', () => {
       clearPlaybackBoost()
       return
     }
-    const to = Math.min(playbackNextPiece + 11, endPiece)
+    const to = Math.min(playbackNextPiece + playbackWindowPieces() - 1, endPiece)
     if (playbackBoostFrom !== playbackNextPiece || playbackBoostTo !== to) {
       if (playbackBoostFrom !== null) torrent._deselect(playbackBoostFrom, playbackBoostTo, true)
       torrent._select(playbackNextPiece, to, 30, null, true)
@@ -168,8 +173,18 @@ torrent.on('ready', () => {
     }
   }
 
+  function neutralizeIteratorSelection(iterator) {
+    if (!iterator || iterator.__swiftLoadSelectionNeutralized) return
+    const start = iterator._startPiece
+    const end = iterator._endPiece
+    if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end < start) return
+    iterator.__swiftLoadSelectionNeutralized = true
+    torrent._deselect(start, end, true)
+  }
+
   function noteStreamingRequest(event) {
     if (!sequentialPlayback) return
+    neutralizeIteratorSelection(event?.iterator)
     if (event?.iterator?.once) {
       activeStreamingIterators += 1
       event.iterator.once('return', () => {
@@ -234,15 +249,18 @@ torrent.on('ready', () => {
       return
     }
 
-    if (playbackStuckPiece !== playbackNextPiece || playbackStuckMissing === null || piece.missing < playbackStuckMissing) {
+    if (playbackStuckPiece !== playbackNextPiece || playbackStuckMissing === null) {
       playbackStuckPiece = playbackNextPiece
       playbackStuckMissing = piece.missing
       playbackStuckSeconds = 0
       return
     }
+    if (piece.missing < playbackStuckMissing) {
+      playbackStuckMissing = piece.missing
+    }
 
     playbackStuckSeconds += 1
-    if (playbackStuckSeconds < 16) return
+    if (playbackStuckSeconds < 8) return
 
     log({ type: 'playbackWatchdog', piece: playbackNextPiece, missing: piece.missing })
     cancelPieceRequests(playbackNextPiece)
