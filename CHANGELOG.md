@@ -15,6 +15,11 @@ All notable changes to SwiftLoad are documented here. The format is inspired by 
 - Browser-extension-compatible loopback API with an enable/disable setting, configurable port, redacted per-download header values, user-private state/export files, import/export JSON state and portable macOS/Linux/Windows packaging scripts.
 - Universal macOS packaging when both Rust targets are installed; CI coverage for strict formatting, Clippy, tests and native packages on macOS, Ubuntu and Windows.
 
+### Fixed
+
+- Settings action controls use a two-column grid so the completion action remains visible at normal window widths.
+- Very small transparent images are previewed on a magnified checkerboard instead of falling through to the unavailable state.
+
 ## [0.7.4] - 2026-12-14
 
 ### Fixed

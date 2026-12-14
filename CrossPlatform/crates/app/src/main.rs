@@ -57,6 +57,65 @@ fn open_url(url: &str) {
     }
 }
 
+fn preview_image_path(path: &std::path::Path) -> std::path::PathBuf {
+    use image::{GenericImageView as _, imageops::FilterType};
+
+    let Ok(image) = image::open(path) else {
+        return path.to_path_buf();
+    };
+    let (width, height) = image.dimensions();
+    if width >= 16 && height >= 16 {
+        return path.to_path_buf();
+    }
+
+    let scale = (32_u32 / width.max(height)).max(2);
+    let width = width.saturating_mul(scale).max(1);
+    let height = height.saturating_mul(scale).max(1);
+    let resized = image
+        .resize_exact(width, height, FilterType::Nearest)
+        .to_rgba8();
+    let mut composited = image::RgbaImage::new(width, height);
+    for y in 0..height {
+        for x in 0..width {
+            let checker = if ((x / 4) + (y / 4)) % 2 == 0 {
+                210_u8
+            } else {
+                245_u8
+            };
+            let source = resized.get_pixel(x, y);
+            let alpha = source[3] as u32;
+            let blend = |channel: u8| {
+                ((channel as u32 * alpha + checker as u32 * (255 - alpha) + 127) / 255) as u8
+            };
+            composited.put_pixel(
+                x,
+                y,
+                image::Rgba([blend(source[0]), blend(source[1]), blend(source[2]), 255]),
+            );
+        }
+    }
+
+    use std::hash::{Hash as _, Hasher as _};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    path.hash(&mut hasher);
+    path.metadata()
+        .and_then(|metadata| metadata.modified())
+        .ok()
+        .hash(&mut hasher);
+    let cache_dir = dirs::config_dir()
+        .unwrap_or_else(std::env::temp_dir)
+        .join("SwiftLoad")
+        .join("image-previews");
+    if std::fs::create_dir_all(&cache_dir).is_err() {
+        return path.to_path_buf();
+    }
+    let cache_path = cache_dir.join(format!("tiny-{:x}.png", hasher.finish()));
+    if !cache_path.exists() && composited.save(&cache_path).is_err() {
+        return path.to_path_buf();
+    }
+    cache_path
+}
+
 fn start_api(
     manager: &DownloadManager,
     enabled: bool,
@@ -1547,6 +1606,8 @@ impl SwiftLoadApp {
             .flex_col()
             .gap_4()
             .flex_1()
+            .min_w_0()
+            .w_full()
             .h_full()
             .min_h_0()
             .overflow_y_scroll()
@@ -1573,6 +1634,8 @@ impl SwiftLoadApp {
                     .flex()
                     .flex_wrap()
                     .gap_2()
+                    .w_full()
+                    .min_w_0()
                     .child(
                         Button::new("save-settings")
                             .primary()
@@ -2201,7 +2264,7 @@ impl SwiftLoadApp {
                                         .rounded_md()
                                         .when(is_image, |this| {
                                             this.child(
-                                                img(path.clone())
+                                                img(preview_image_path(&path))
                                                     .id(format!("preview-image-{}", item.id))
                                                     .w_full()
                                                     .h(px(180.))
