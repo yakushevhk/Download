@@ -66,7 +66,8 @@ For UI-affecting changes, verify at least:
 - check light/dark appearance if UI colors changed;
 - check menu-bar behavior;
 - exercise browser-extension handoff if API/extension code changed;
-- exercise cinema startup and a seek if WebTorrent code changed.
+- exercise cinema startup and a seek if WebTorrent code changed;
+- hover the speed graph, click segment/piece-map parts, copy external logs and exercise file-row Open/Reveal/Copy actions when interactive details changed.
 
 For a release candidate, use the published DMG rather than the development build and run the broader checklist:
 

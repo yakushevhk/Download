@@ -289,6 +289,8 @@ struct RefreshLinkView: View {
 struct SegmentMapDetailView: View {
     @EnvironmentObject private var manager: DownloadManager
     let item: DownloadItem
+    @State private var selectedSegmentIndex: Int?
+    @State private var selectedPieceIndex: Int?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -305,23 +307,37 @@ struct SegmentMapDetailView: View {
             if item.segments.isEmpty {
                 externalProgressMap
                 if let pieceMap = manager.torrentPieceMaps[item.id], !pieceMap.isEmpty {
-                    PieceMapView(pieces: pieceMap)
+                    PieceMapView(pieces: pieceMap, selectedIndex: $selectedPieceIndex)
                         .frame(height: 34)
                         .padding(.horizontal, 8)
                     Text("Карта pieces torrent: \(Int((pieceMap.reduce(0, +) / Double(pieceMap.count)) * 100))% verified, \(pieceMap.count) усреднённых блоков")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 8)
+                    if let selectedPieceIndex, pieceMap.indices.contains(selectedPieceIndex) {
+                        Text("Выбран блок #\(selectedPieceIndex + 1): \(ByteFormat.percent(pieceMap[selectedPieceIndex])) verified")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(.blue)
+                            .padding(.horizontal, 8)
+                    }
                 }
                 Text(itemUsesExternalDownloader ? "Для torrent/video/FTP показывается агрегированный прогресс; файловая карта во вкладке «Файлы»." : "Сегментная карта появится после анализа HTTP-файла.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 8)
             } else {
-                SegmentMapView(segments: item.segments)
+                SegmentMapView(segments: item.segments, selectedIndex: $selectedSegmentIndex)
                     .frame(height: 26)
                     .padding(.horizontal, 8)
                 legend
+                if let selectedSegmentIndex,
+                   let segment = item.segments.first(where: { $0.index == selectedSegmentIndex }) {
+                    segmentRow(segment)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(Color.blue.opacity(0.08), in: RoundedRectangle(cornerRadius: 7))
+                        .padding(.horizontal, 8)
+                }
                 ScrollView {
                     LazyVStack(spacing: 4) {
                         ForEach(item.segments, id: \.index) { segment in
@@ -402,10 +418,11 @@ struct SegmentMapDetailView: View {
 
 struct PieceMapView: View {
     let pieces: [Double]
+    @Binding var selectedIndex: Int?
 
     var body: some View {
         HStack(spacing: 1) {
-            ForEach(Array(pieces.enumerated()), id: \.offset) { _, progress in
+            ForEach(Array(pieces.enumerated()), id: \.offset) { index, progress in
                 GeometryReader { geometry in
                     ZStack(alignment: .leading) {
                         Rectangle()
@@ -416,6 +433,18 @@ struct PieceMapView: View {
                     }
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 1.5))
+                .overlay {
+                    if selectedIndex == index {
+                        RoundedRectangle(cornerRadius: 1.5)
+                            .stroke(Color.white, lineWidth: 1.2)
+                            .shadow(color: .black.opacity(0.3), radius: 1)
+                    }
+                }
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    selectedIndex = selectedIndex == index ? nil : index
+                }
+                .help("Блок #\(index + 1): \(ByteFormat.percent(progress)) verified. Нажмите для деталей.")
             }
         }
     }
@@ -423,6 +452,7 @@ struct PieceMapView: View {
 
 struct SegmentMapView: View {
     let segments: [SegmentProgress]
+    @Binding var selectedIndex: Int?
 
     var body: some View {
         HStack(spacing: 1) {
@@ -437,6 +467,18 @@ struct SegmentMapView: View {
                     }
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 2))
+                .overlay {
+                    if selectedIndex == segment.index {
+                        RoundedRectangle(cornerRadius: 2)
+                            .stroke(Color.white, lineWidth: 1.3)
+                            .shadow(color: .black.opacity(0.3), radius: 1)
+                    }
+                }
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    selectedIndex = selectedIndex == segment.index ? nil : segment.index
+                }
+                .help("Сегмент #\(segment.index + 1): \(ByteFormat.percent(segment.progress)), \(ByteFormat.string(segment.downloaded)) / \(ByteFormat.string(segment.end - segment.start)). Нажмите для деталей.")
             }
         }
     }
@@ -574,6 +616,13 @@ struct TorrentFilesDetailView: View {
                 .frame(width: 135, alignment: .trailing)
             if let url = existingFileURL(for: file) {
                 Button {
+                    NSWorkspace.shared.open(url)
+                } label: {
+                    Image(systemName: "arrow.up.forward.app")
+                }
+                .controlSize(.mini)
+                .help("Открыть файл")
+                Button {
                     NSWorkspace.shared.activateFileViewerSelecting([url])
                 } label: {
                     Image(systemName: "finder")
@@ -583,10 +632,20 @@ struct TorrentFilesDetailView: View {
             }
         }
         .padding(.vertical, 2)
+        .contextMenu {
+            if let url = existingFileURL(for: file) {
+                Button("Открыть файл") { NSWorkspace.shared.open(url) }
+                Button("Показать в Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+                Button("Копировать путь") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(url.path, forType: .string)
+                }
+            }
+        }
     }
 
     private func existingFileURL(for file: DisplayTorrentFile) -> URL? {
-        guard let root = item.finalPath else { return nil }
+        guard let root = item.finalPath ?? manager.externalFinalPath(for: item.id) else { return nil }
         let relative = file.path.replacingOccurrences(of: "\\", with: "/")
         var candidates = [root.appendingPathComponent(relative)]
         let parts = relative.split(separator: "/").map(String.init)
@@ -606,17 +665,30 @@ struct ExternalLogDetailView: View {
 
     var body: some View {
         let log = manager.externalOutputLog(for: item.id)
-        ScrollView {
-            Text(log.isEmpty ? "Лог внешнего загрузчика появится для torrent/video/FTP задач во время работы." : log)
-                .font(.system(size: 10, design: .monospaced))
-                .foregroundStyle(log.isEmpty ? .secondary : .primary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .textSelection(.enabled)
-                .padding(8)
+        VStack(alignment: .trailing, spacing: 6) {
+            if !log.isEmpty {
+                Button {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(log, forType: .string)
+                } label: {
+                    Label("Копировать лог", systemImage: "doc.on.doc")
+                }
+                .controlSize(.small)
+                .padding(.horizontal, 8)
+            }
+            ScrollView {
+                Text(log.isEmpty ? "Лог внешнего загрузчика появится для torrent/video/FTP задач во время работы." : log)
+                    .font(.system(size: 10, design: .monospaced))
+                    .foregroundStyle(log.isEmpty ? .secondary : .primary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .textSelection(.enabled)
+                    .padding(8)
+            }
+            .background(Color.black.opacity(0.04))
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+            .padding(.horizontal, 8)
+            .padding(.bottom, 8)
         }
-        .background(Color.black.opacity(0.04))
-        .clipShape(RoundedRectangle(cornerRadius: 8))
-        .padding(8)
     }
 }
 

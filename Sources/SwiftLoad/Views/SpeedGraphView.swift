@@ -4,6 +4,7 @@ import SwiftLoadCore
 struct SpeedGraphView: View {
     let samples: [SpeedSample]
     var height: CGFloat = 54
+    @State private var hoverLocation: CGPoint?
 
     private var peak: Double {
         max(1, samples.map(\.bytesPerSecond).max() ?? 0)
@@ -30,6 +31,31 @@ struct SpeedGraphView: View {
                         .fill(LinearGradient(colors: [.blue.opacity(0.28), .blue.opacity(0.03)], startPoint: .top, endPoint: .bottom))
                     graphLine(in: geometry.size)
                         .stroke(Color.blue, lineWidth: 1.6)
+                    if let hoverLocation, let hover = hoverSample(at: hoverLocation.x, in: geometry.size) {
+                        Rectangle()
+                            .fill(Color.white.opacity(0.72))
+                            .frame(width: 1)
+                            .position(x: hover.point.x, y: geometry.size.height / 2)
+                        Circle()
+                            .fill(Color.blue)
+                            .overlay(Circle().stroke(Color.white, lineWidth: 1))
+                            .frame(width: 8, height: 8)
+                            .position(hover.point)
+                        hoverTooltip(hover.sample, compact: geometry.size.height < 44)
+                            .position(
+                                x: min(max(hover.point.x, 48), max(48, geometry.size.width - 48)),
+                                y: max(15, hover.point.y - 20)
+                            )
+                    }
+                }
+                .contentShape(Rectangle())
+                .onContinuousHover(coordinateSpace: .local) { phase in
+                    switch phase {
+                    case .active(let location):
+                        hoverLocation = location
+                    case .ended:
+                        hoverLocation = nil
+                    }
                 }
             }
             .frame(height: height)
@@ -37,6 +63,32 @@ struct SpeedGraphView: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("График скорости")
         .accessibilityValue(ByteFormat.speed(samples.last?.bytesPerSecond ?? 0))
+    }
+
+    private func hoverTooltip(_ sample: SpeedSample, compact: Bool) -> some View {
+        VStack(spacing: 1) {
+            Text(ByteFormat.speed(sample.bytesPerSecond))
+                .font(.system(size: 10, weight: .semibold).monospacedDigit())
+            if !compact {
+                Text(sample.date.formatted(date: .omitted, time: .standard))
+                    .font(.system(size: 8))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 3)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 5))
+        .overlay(RoundedRectangle(cornerRadius: 5).stroke(Color.primary.opacity(0.08), lineWidth: 1))
+        .shadow(color: .black.opacity(0.12), radius: 3, y: 1)
+    }
+
+    private func hoverSample(at x: CGFloat, in size: CGSize) -> (sample: SpeedSample, point: CGPoint)? {
+        let points = points(in: size)
+        guard !points.isEmpty else { return nil }
+        let index = points.indices.min { lhs, rhs in
+            abs(points[lhs].x - x) < abs(points[rhs].x - x)
+        } ?? 0
+        return (samples[index], points[index])
     }
 
     private func points(in size: CGSize) -> [CGPoint] {

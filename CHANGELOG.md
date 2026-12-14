@@ -4,6 +4,16 @@ All notable changes to SwiftLoad are documented here. The format is inspired by 
 
 ## [Unreleased]
 
+## [0.7.3] - 2026-12-14
+
+### Improved
+
+- Speed graphs are interactive: hovering shows a scrubber, exact point and timestamped speed tooltip.
+- Segment and torrent piece maps are clickable, with selection details and native per-part tooltips.
+- Torrent file rows now provide quick Open/Reveal actions plus a context menu for opening, revealing and copying paths.
+- Existing torrent component files can be opened or revealed even while the overall torrent is still incomplete.
+- External downloader logs can be copied with one click.
+
 ## [0.7.2] - 2026-12-13
 
 ### Improved

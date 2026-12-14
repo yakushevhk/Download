@@ -929,6 +929,10 @@ public final class DownloadManager: ObservableObject {
         externalOutputLogs[id] ?? ""
     }
 
+    public func externalFinalPath(for id: UUID) -> URL? {
+        externalFinalPaths[id]
+    }
+
     private func externalKind(for item: DownloadItem) -> ExternalDownloadKind? {
         item.externalDownloadKind ?? detectedExternalKind(for: item.url)
     }
