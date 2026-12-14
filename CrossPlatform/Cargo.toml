@@ -1,0 +1,40 @@
+[workspace]
+members = [
+    "crates/app",
+    "crates/core",
+]
+resolver = "2"
+
+[workspace.package]
+edition = "2024"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/yakushevhk/Download"
+
+[workspace.dependencies]
+gpui-kit = "1.0.0"
+serde = { version = "1.0.219", features = ["derive"] }
+serde_json = "1"
+uuid = { version = "1", features = ["v4", "serde"] }
+chrono = { version = "0.4", features = ["serde"] }
+reqwest = { version = "0.12.15", default-features = false, features = ["blocking", "rustls-tls-native-roots", "stream"] }
+sha2 = "0.10"
+hex = "0.4"
+fs2 = "0.4"
+url = "2"
+dirs = "6"
+parking_lot = "0.12"
+log = "0.4"
+env_logger = "0.11"
+smol = "2"
+anyhow = "1"
+regex = "1"
+rfd = "0.15"
+
+[profile.release]
+strip = true
+lto = "thin"
+codegen-units = 1
+
+[profile.dev]
+debug = 0
+incremental = false

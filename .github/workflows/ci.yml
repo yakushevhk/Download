@@ -48,3 +48,96 @@ jobs:
             dist/SwiftLoad-*.dmg
             dist/SwiftLoad-*-SHA256SUMS.txt
           retention-days: 14
+  crossplatform-rust:
+    name: Cross-platform Rust core and GPUI app
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            CrossPlatform/target
+          key: crossplatform-cargo-${{ runner.os }}-${{ hashFiles('CrossPlatform/Cargo.lock', 'CrossPlatform/Cargo.toml') }}
+          restore-keys: crossplatform-cargo-${{ runner.os }}-
+
+      - name: Format check
+        run: cargo fmt --all -- --check
+        working-directory: CrossPlatform
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+        working-directory: CrossPlatform
+
+      - name: Test
+        run: cargo test --workspace
+        working-directory: CrossPlatform
+
+      - name: Release build
+        run: cargo build --release -p swiftload-crossplatform
+        working-directory: CrossPlatform
+
+
+  crossplatform-native-packages:
+    name: Cross-platform package (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Linux dependencies
+        if: ${{ matrix.os == 'ubuntu-latest' }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc g++ clang libfontconfig-dev libwayland-dev libxkbcommon-x11-dev libx11-xcb-dev libssl-dev libzstd-dev libasound2-dev libvulkan1
+
+      - name: Cache Cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            CrossPlatform/target
+          key: crossplatform-package-${{ runner.os }}-${{ hashFiles('CrossPlatform/Cargo.lock', 'CrossPlatform/Cargo.toml') }}
+          restore-keys: crossplatform-package-${{ runner.os }}-
+
+      - name: Install WebTorrent bridge dependencies
+        run: npm ci
+        working-directory: Resources/WebTorrentBridge
+
+      - name: Build release binary
+        run: cargo build --release -p swiftload-crossplatform
+        working-directory: CrossPlatform
+
+      - name: Package native artifact
+        run: ./scripts/package.sh
+        working-directory: CrossPlatform
+
+      - name: Upload cross-platform artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: swiftload-crossplatform-${{ runner.os }}
+          path: |
+            CrossPlatform/dist/SwiftLoad-CrossPlatform-macOS.zip
+            CrossPlatform/dist/SwiftLoad-CrossPlatform-linux.tar.gz
+            CrossPlatform/dist/SwiftLoad-CrossPlatform-windows.zip
+          retention-days: 14

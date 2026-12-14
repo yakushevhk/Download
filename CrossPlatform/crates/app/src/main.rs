@@ -1,0 +1,2519 @@
+use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::label::Label;
+use gpui_kit::component::notification::Notification;
+use gpui_kit::component::progress::Progress;
+use gpui_kit::component::{ActiveTheme, IconName, Sizable, Theme, ThemeMode, WindowExt as _};
+use gpui_kit::prelude::FluentBuilder;
+use gpui_kit::*;
+use regex::Regex;
+use smol::Timer;
+use std::collections::{HashMap, VecDeque};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use swiftload_core::{
+    AddDownloadOptions, ApiServer, DownloadItem, DownloadManager, DownloadSnapshot, DownloadStatus,
+    WebsiteCopyOptions, copy_website, expand_batch_urls, format_bytes, format_eta, format_speed,
+};
+use uuid::Uuid;
+
+actions!(
+    swiftload,
+    [
+        AddFromClipboard,
+        FocusUrlInput,
+        PauseOrResumeSelected,
+        PauseAll,
+        ResumeAll,
+        RetrySelected,
+        RemoveSelected,
+        OpenSelected,
+        RevealSelected,
+        ClearCompleted,
+        FocusSearch,
+        MoveSelectionUp,
+        MoveSelectionDown,
+        IncreasePriority,
+        DecreasePriority,
+        ToggleMonochromeTheme,
+        Quit,
+    ]
+);
+
+fn open_url(url: &str) {
+    #[cfg(target_os = "macos")]
+    {
+        let _ = Command::new("open").arg(url).spawn();
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let _ = Command::new("cmd").args(["/C", "start", "", url]).spawn();
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let _ = Command::new("xdg-open").arg(url).spawn();
+    }
+}
+
+fn main() {
+    env_logger::init();
+    gpui_kit::application()
+        .with_assets(gpui_kit::assets::Assets)
+        .run(|cx| {
+            gpui_kit::init(cx);
+            apply_monochrome_theme(false, cx);
+            bind_keys(cx);
+
+            let manager = DownloadManager::new(DownloadManager::default_state_dir(), true)
+                .expect("failed to initialize SwiftLoad state");
+            if manager.snapshot().settings.monochrome_dark {
+                apply_monochrome_theme(true, cx);
+            }
+            let options = WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+                    None,
+                    size(px(1180.), px(760.)),
+                    cx,
+                ))),
+                ..WindowOptions::default()
+            };
+            cx.on_action(|_: &Quit, cx: &mut App| cx.quit());
+            cx.on_window_closed(|cx, _| {
+                if cx.windows().is_empty() {
+                    cx.quit();
+                }
+            })
+            .detach();
+            gpui_kit::open_window(options, cx, |window, cx| {
+                cx.new(|cx| SwiftLoadApp::new(manager, window, cx))
+            })
+            .detach_and_log_err(cx);
+        });
+}
+
+fn bind_keys(cx: &mut App) {
+    let keys = if cx.platform_info().is_mac() {
+        vec![
+            KeyBinding::new("cmd-v", AddFromClipboard, Some("SwiftLoad")),
+            KeyBinding::new("cmd-n", FocusUrlInput, Some("SwiftLoad")),
+            KeyBinding::new("cmd-f", FocusSearch, Some("SwiftLoad")),
+            KeyBinding::new("space", PauseOrResumeSelected, Some("SwiftLoad")),
+            KeyBinding::new("cmd-shift-p", PauseAll, Some("SwiftLoad")),
+            KeyBinding::new("cmd-shift-r", ResumeAll, Some("SwiftLoad")),
+            KeyBinding::new("cmd-r", RetrySelected, Some("SwiftLoad")),
+            KeyBinding::new("cmd-backspace", RemoveSelected, Some("SwiftLoad")),
+            KeyBinding::new("cmd-o", OpenSelected, Some("SwiftLoad")),
+            KeyBinding::new("cmd-shift-o", RevealSelected, Some("SwiftLoad")),
+            KeyBinding::new("cmd-shift-backspace", ClearCompleted, Some("SwiftLoad")),
+            KeyBinding::new("up", MoveSelectionUp, Some("SwiftLoad")),
+            KeyBinding::new("down", MoveSelectionDown, Some("SwiftLoad")),
+            KeyBinding::new("cmd-alt-up", IncreasePriority, Some("SwiftLoad")),
+            KeyBinding::new("cmd-alt-down", DecreasePriority, Some("SwiftLoad")),
+            KeyBinding::new("cmd-shift-d", ToggleMonochromeTheme, Some("SwiftLoad")),
+            KeyBinding::new("cmd-q", Quit, None),
+        ]
+    } else {
+        vec![
+            KeyBinding::new("ctrl-v", AddFromClipboard, Some("SwiftLoad")),
+            KeyBinding::new("ctrl-n", FocusUrlInput, Some("SwiftLoad")),
+            KeyBinding::new("ctrl-f", FocusSearch, Some("SwiftLoad")),
+            KeyBinding::new("space", PauseOrResumeSelected, Some("SwiftLoad")),
+            KeyBinding::new("ctrl-shift-p", PauseAll, Some("SwiftLoad")),
+            KeyBinding::new("ctrl-shift-r", ResumeAll, Some("SwiftLoad")),
+            KeyBinding::new("ctrl-r", RetrySelected, Some("SwiftLoad")),
+            KeyBinding::new("ctrl-backspace", RemoveSelected, Some("SwiftLoad")),
+            KeyBinding::new("ctrl-o", OpenSelected, Some("SwiftLoad")),
+            KeyBinding::new("ctrl-shift-o", RevealSelected, Some("SwiftLoad")),
+            KeyBinding::new("ctrl-shift-backspace", ClearCompleted, Some("SwiftLoad")),
+            KeyBinding::new("up", MoveSelectionUp, Some("SwiftLoad")),
+            KeyBinding::new("down", MoveSelectionDown, Some("SwiftLoad")),
+            KeyBinding::new("ctrl-alt-up", IncreasePriority, Some("SwiftLoad")),
+            KeyBinding::new("ctrl-alt-down", DecreasePriority, Some("SwiftLoad")),
+            KeyBinding::new("ctrl-shift-d", ToggleMonochromeTheme, Some("SwiftLoad")),
+            KeyBinding::new("ctrl-q", Quit, None),
+            KeyBinding::new("alt-f4", Quit, None),
+        ]
+    };
+    cx.bind_keys(keys);
+}
+
+fn apply_monochrome_theme(dark: bool, cx: &mut App) {
+    Theme::change(
+        if dark {
+            ThemeMode::Dark
+        } else {
+            ThemeMode::Light
+        },
+        None,
+        cx,
+    );
+    Theme::update(cx, |theme| {
+        let (background, foreground, subtle, muted, inverse) = if dark {
+            (
+                rgb(0x111111),
+                rgb(0xf2f2f2),
+                rgb(0x1c1c1c),
+                rgb(0x909090),
+                rgb(0x050505),
+            )
+        } else {
+            (
+                rgb(0xf7f7f7),
+                rgb(0x161616),
+                rgb(0xececec),
+                rgb(0x6a6a6a),
+                rgb(0xffffff),
+            )
+        };
+        theme.colors.background = background.into();
+        theme.colors.foreground = foreground.into();
+        theme.colors.sidebar = subtle.into();
+        theme.colors.sidebar_foreground = foreground.into();
+        theme.colors.sidebar_border = muted.into();
+        theme.colors.popover = background.into();
+        theme.colors.popover_foreground = foreground.into();
+        theme.colors.border = muted.into();
+        theme.colors.input = muted.into();
+        theme.colors.muted = subtle.into();
+        theme.colors.muted_foreground = muted.into();
+        theme.colors.accent = subtle.into();
+        theme.colors.accent_foreground = foreground.into();
+        theme.colors.list = background.into();
+        theme.colors.list_hover = subtle.into();
+        theme.colors.list_active = subtle.into();
+        theme.colors.list_active_border = foreground.into();
+        theme.colors.primary = foreground.into();
+        theme.colors.primary_foreground = inverse.into();
+        theme.colors.primary_hover = muted.into();
+        theme.colors.primary_active = muted.into();
+        theme.colors.secondary = subtle.into();
+        theme.colors.secondary_foreground = foreground.into();
+        theme.colors.secondary_hover = muted.into();
+        theme.colors.secondary_active = muted.into();
+        theme.colors.button = subtle.into();
+        theme.colors.button_foreground = foreground.into();
+        theme.colors.button_hover = muted.into();
+        theme.colors.button_active = muted.into();
+        theme.colors.progress_bar = foreground.into();
+        theme.colors.ring = foreground.into();
+        theme.colors.caret = foreground.into();
+        theme.colors.selection = muted.into();
+        theme.colors.link = foreground.into();
+        theme.colors.link_hover = muted.into();
+        theme.colors.link_active = muted.into();
+        theme.colors.success = foreground.into();
+        theme.colors.success_foreground = inverse.into();
+        theme.colors.warning = foreground.into();
+        theme.colors.warning_foreground = inverse.into();
+        theme.colors.danger = foreground.into();
+        theme.colors.danger_foreground = inverse.into();
+        theme.colors.info = foreground.into();
+        theme.colors.info_foreground = inverse.into();
+        theme.radius = px(5.);
+        theme.radius_lg = px(7.);
+        theme.shadow = false;
+    });
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TransferSortMode {
+    Queue,
+    Name,
+    Progress,
+    Status,
+    Size,
+}
+
+impl TransferSortMode {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Queue => "queue",
+            Self::Name => "name",
+            Self::Progress => "progress",
+            Self::Status => "status",
+            Self::Size => "size",
+        }
+    }
+
+    fn next(self) -> Self {
+        match self {
+            Self::Queue => Self::Name,
+            Self::Name => Self::Progress,
+            Self::Progress => Self::Status,
+            Self::Status => Self::Size,
+            Self::Size => Self::Queue,
+        }
+    }
+}
+
+struct SwiftLoadApp {
+    manager: DownloadManager,
+    _api: Option<ApiServer>,
+    snapshot: DownloadSnapshot,
+    selected: Option<Uuid>,
+    url_input: Entity<InputState>,
+    search_input: Entity<InputState>,
+    download_dir_input: Entity<InputState>,
+    max_concurrent_input: Entity<InputState>,
+    parts_input: Entity<InputState>,
+    speed_limit_input: Entity<InputState>,
+    retry_limit_input: Entity<InputState>,
+    user_agent_input: Entity<InputState>,
+    proxy_input: Entity<InputState>,
+    video_quality_input: Entity<InputState>,
+    torrent_seed_input: Entity<InputState>,
+    torrent_port_input: Entity<InputState>,
+    dht_port_input: Entity<InputState>,
+    torrent_connections_input: Entity<InputState>,
+    trackers_input: Entity<InputState>,
+    schedule_start_input: Entity<InputState>,
+    schedule_end_input: Entity<InputState>,
+    focus_handle: FocusHandle,
+    speed_history: VecDeque<f64>,
+    item_speed_history: HashMap<Uuid, VecDeque<f64>>,
+    known_statuses: HashMap<Uuid, DownloadStatus>,
+    last_clipboard_text: String,
+    site_copy_result: Arc<Mutex<Option<String>>>,
+    show_settings: bool,
+    confirm_remove: Option<Uuid>,
+    confirm_clear_completed: bool,
+    sort_mode: TransferSortMode,
+    status_message: SharedString,
+    dark: bool,
+}
+
+impl SwiftLoadApp {
+    fn new(manager: DownloadManager, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let api = ApiServer::start(manager.clone(), 46123)
+            .or_else(|_| ApiServer::start(manager.clone(), 0))
+            .ok();
+        let api_status = match api.as_ref().map(ApiServer::port) {
+            Some(46123) => "Ready".to_string(),
+            Some(port) => format!("API port 46123 is busy; using localhost port {port}"),
+            None => "Local API unavailable".to_string(),
+        };
+        let snapshot = manager.snapshot();
+        let url_input = cx.new(|cx| InputState::new(window, cx).placeholder("https://…"));
+        cx.subscribe_in(
+            &url_input,
+            window,
+            |this, input, event: &InputEvent, window, cx| {
+                if matches!(event, InputEvent::PressEnter { .. }) {
+                    let value = input.read(cx).value();
+                    this.add_url(value.to_string(), window, cx);
+                }
+            },
+        )
+        .detach();
+        let search_input = cx.new(|cx| InputState::new(window, cx).placeholder("Search downloads"));
+        cx.subscribe(&search_input, |_, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                cx.notify();
+            }
+        })
+        .detach();
+        let download_dir_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Download directory"));
+        let max_concurrent_input = cx.new(|cx| InputState::new(window, cx).placeholder("3"));
+        let parts_input = cx.new(|cx| InputState::new(window, cx).placeholder("8"));
+        let speed_limit_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("0 = unlimited"));
+        let retry_limit_input = cx.new(|cx| InputState::new(window, cx).placeholder("8"));
+        let user_agent_input = cx.new(|cx| InputState::new(window, cx).placeholder("User-Agent"));
+        let proxy_input = cx.new(|cx| {
+            InputState::new(window, cx).placeholder("http://host:port or socks5://host:port")
+        });
+        let video_quality_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("best, mp4, 1080p, 720p, audio"));
+        let torrent_seed_input = cx.new(|cx| InputState::new(window, cx).placeholder("0"));
+        let torrent_port_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("0 = automatic"));
+        let dht_port_input = cx.new(|cx| InputState::new(window, cx).placeholder("0 = automatic"));
+        let torrent_connections_input = cx.new(|cx| InputState::new(window, cx).placeholder("55"));
+        let trackers_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Extra trackers, comma separated"));
+        let schedule_start_input = cx.new(|cx| InputState::new(window, cx).placeholder("00:00"));
+        let schedule_end_input = cx.new(|cx| InputState::new(window, cx).placeholder("00:00"));
+        download_dir_input.update(cx, |input, cx| {
+            input.set_value(
+                snapshot
+                    .settings
+                    .download_directory
+                    .to_string_lossy()
+                    .to_string(),
+                window,
+                cx,
+            );
+        });
+        max_concurrent_input.update(cx, |input, cx| {
+            input.set_value(
+                snapshot.settings.max_concurrent_downloads.to_string(),
+                window,
+                cx,
+            );
+        });
+        parts_input.update(cx, |input, cx| {
+            input.set_value(snapshot.settings.default_parts.to_string(), window, cx);
+        });
+        speed_limit_input.update(cx, |input, cx| {
+            input.set_value(
+                snapshot
+                    .settings
+                    .global_speed_limit_bytes_per_second
+                    .map(|value| value.to_string())
+                    .unwrap_or_else(|| "0".into()),
+                window,
+                cx,
+            );
+        });
+        retry_limit_input.update(cx, |input, cx| {
+            input.set_value(snapshot.settings.retry_limit.to_string(), window, cx);
+        });
+        user_agent_input.update(cx, |input, cx| {
+            input.set_value(snapshot.settings.user_agent.clone(), window, cx);
+        });
+        proxy_input.update(cx, |input, cx| {
+            input.set_value(
+                snapshot.settings.proxy.clone().unwrap_or_default(),
+                window,
+                cx,
+            );
+        });
+        video_quality_input.update(cx, |input, cx| {
+            input.set_value(snapshot.settings.video_quality.clone(), window, cx);
+        });
+        torrent_seed_input.update(cx, |input, cx| {
+            input.set_value(
+                snapshot.settings.torrent_seed_minutes.to_string(),
+                window,
+                cx,
+            );
+        });
+        torrent_port_input.update(cx, |input, cx| {
+            input.set_value(snapshot.settings.torrent_port.to_string(), window, cx);
+        });
+        dht_port_input.update(cx, |input, cx| {
+            input.set_value(snapshot.settings.dht_port.to_string(), window, cx);
+        });
+        torrent_connections_input.update(cx, |input, cx| {
+            input.set_value(
+                snapshot.settings.torrent_max_connections.to_string(),
+                window,
+                cx,
+            );
+        });
+        trackers_input.update(cx, |input, cx| {
+            input.set_value(snapshot.settings.custom_trackers.clone(), window, cx);
+        });
+        schedule_start_input.update(cx, |input, cx| {
+            input.set_value(snapshot.settings.schedule_start.clone(), window, cx);
+        });
+        schedule_end_input.update(cx, |input, cx| {
+            input.set_value(snapshot.settings.schedule_end.clone(), window, cx);
+        });
+
+        let initial_dark = snapshot.settings.monochrome_dark;
+        let focus_handle = cx.focus_handle().tab_stop(true);
+        focus_handle.focus(window, cx);
+        cx.spawn(async move |this, cx| {
+            loop {
+                Timer::after(Duration::from_millis(500)).await;
+                let result = this.update(cx, |this, cx| {
+                    this.monitor_clipboard(cx);
+                    this.poll_site_copy(cx);
+                    this.refresh_snapshot();
+                    cx.notify();
+                });
+                if result.is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+
+        Self {
+            manager,
+            _api: api,
+            snapshot,
+            selected: None,
+            url_input,
+            search_input,
+            download_dir_input,
+            max_concurrent_input,
+            parts_input,
+            speed_limit_input,
+            retry_limit_input,
+            user_agent_input,
+            proxy_input,
+            video_quality_input,
+            torrent_seed_input,
+            torrent_port_input,
+            dht_port_input,
+            torrent_connections_input,
+            trackers_input,
+            schedule_start_input,
+            schedule_end_input,
+            focus_handle,
+            speed_history: VecDeque::with_capacity(120),
+            item_speed_history: HashMap::new(),
+            known_statuses: HashMap::new(),
+            last_clipboard_text: String::new(),
+            site_copy_result: Arc::new(Mutex::new(None)),
+            show_settings: false,
+            confirm_remove: None,
+            confirm_clear_completed: false,
+            sort_mode: TransferSortMode::Queue,
+            status_message: api_status.into(),
+            dark: initial_dark,
+        }
+    }
+
+    fn start_site_copy(&mut self, cx: &mut Context<Self>) {
+        let url = self.url_input.read(cx).value().trim().to_string();
+        if !url.starts_with("http://") && !url.starts_with("https://") {
+            self.status_message = "Enter an HTTP or HTTPS website URL first".into();
+            cx.notify();
+            return;
+        }
+        let settings = self.snapshot.settings.clone();
+        let result_slot = self.site_copy_result.clone();
+        self.status_message = "Website copy started".into();
+        std::thread::spawn(move || {
+            let host = url::Url::parse(&url)
+                .ok()
+                .and_then(|url| url.host_str().map(str::to_string))
+                .unwrap_or_else(|| "site".into());
+            let destination = settings
+                .download_directory
+                .join("Websites")
+                .join(swiftload_core::sanitize_file_name(&host));
+            let message = match reqwest::blocking::Client::builder()
+                .user_agent(settings.user_agent)
+                .build()
+            {
+                Ok(client) => {
+                    match copy_website(&url, &destination, WebsiteCopyOptions::default(), &client) {
+                        Ok(result) => format!(
+                            "Website copied: {} pages, {} assets, {} errors — {}",
+                            result.pages.len(),
+                            result.assets.len(),
+                            result.errors.len(),
+                            destination.display()
+                        ),
+                        Err(err) => format!("Website copy failed: {err}"),
+                    }
+                }
+                Err(err) => format!("Website copy failed: {err}"),
+            };
+            if let Ok(mut slot) = result_slot.lock() {
+                *slot = Some(message);
+            }
+        });
+        cx.notify();
+    }
+
+    fn poll_site_copy(&mut self, cx: &mut Context<Self>) {
+        let message = self
+            .site_copy_result
+            .lock()
+            .ok()
+            .and_then(|mut slot| slot.take());
+        if let Some(message) = message {
+            self.status_message = message.into();
+            cx.notify();
+        }
+    }
+
+    fn monitor_clipboard(&mut self, cx: &mut Context<Self>) {
+        if !self.snapshot.settings.monitor_clipboard {
+            return;
+        }
+        let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) else {
+            return;
+        };
+        if text == self.last_clipboard_text {
+            return;
+        }
+        self.last_clipboard_text = text.clone();
+        let urls = extract_downloadable_urls(&text);
+        let urls: Vec<String> = urls
+            .into_iter()
+            .filter(|url| !self.manager.contains_url(url))
+            .collect();
+        if urls.is_empty() {
+            return;
+        }
+        let mut added = 0usize;
+        for url in urls {
+            if self
+                .manager
+                .add_download(AddDownloadOptions::new(url))
+                .is_ok()
+            {
+                added += 1;
+            }
+        }
+        if added > 0 {
+            self.status_message = format!("Added {added} download(s) from clipboard").into();
+            cx.notify();
+        }
+    }
+
+    fn add_dropped_paths(&mut self, paths: &ExternalPaths, cx: &mut Context<Self>) {
+        let mut added = 0usize;
+        let mut skipped = 0usize;
+        for path in paths.paths() {
+            if path.is_dir() {
+                skipped += 1;
+                continue;
+            }
+            let extension = path
+                .extension()
+                .and_then(|value| value.to_str())
+                .unwrap_or_default()
+                .to_ascii_lowercase();
+            if extension == "torrent" {
+                if self
+                    .manager
+                    .add_download(AddDownloadOptions::new(path.to_string_lossy().to_string()))
+                    .is_ok()
+                {
+                    added += 1;
+                } else {
+                    skipped += 1;
+                }
+                continue;
+            }
+            let Ok(bytes) = std::fs::read(path) else {
+                skipped += 1;
+                continue;
+            };
+            if bytes.len() > 1024 * 1024 {
+                skipped += 1;
+                continue;
+            }
+            let text = String::from_utf8_lossy(&bytes);
+            let mut file_added = 0usize;
+            for url in extract_downloadable_urls(&text) {
+                if self
+                    .manager
+                    .add_download(AddDownloadOptions::new(url))
+                    .is_ok()
+                {
+                    file_added += 1;
+                }
+            }
+            if file_added == 0 {
+                skipped += 1;
+            }
+            added += file_added;
+        }
+        self.status_message = if added > 0 {
+            format!("Added {added} dropped download(s)").into()
+        } else {
+            "Drop .torrent files or text files containing download URLs".into()
+        };
+        if skipped > 0 && added > 0 {
+            self.status_message = format!("{} · {skipped} skipped", self.status_message).into();
+        }
+        self.refresh_snapshot();
+        cx.notify();
+    }
+
+    fn refresh_snapshot(&mut self) {
+        self.snapshot = self.manager.snapshot();
+        let total_speed: f64 = self
+            .snapshot
+            .items
+            .iter()
+            .filter(|item| item.status.is_active())
+            .map(|item| item.speed_bytes_per_second)
+            .sum();
+        self.speed_history.push_back(total_speed);
+        while self.speed_history.len() > 120 {
+            self.speed_history.pop_front();
+        }
+        for item in &self.snapshot.items {
+            let history = self.item_speed_history.entry(item.id).or_default();
+            history.push_back(if item.status.is_active() {
+                item.speed_bytes_per_second
+            } else {
+                0.0
+            });
+            while history.len() > 120 {
+                history.pop_front();
+            }
+        }
+        self.item_speed_history
+            .retain(|id, _| self.snapshot.items.iter().any(|item| item.id == *id));
+        if let Some(selected) = self.selected
+            && !self.snapshot.items.iter().any(|item| item.id == selected)
+        {
+            self.selected = None;
+        }
+    }
+
+    fn add_url(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
+        let urls = extract_downloadable_urls(&text);
+        if urls.is_empty() {
+            return;
+        }
+        let urls: Vec<String> = urls
+            .iter()
+            .flat_map(|url| expand_batch_urls(url, 5000))
+            .collect();
+        let mut added = 0_usize;
+        let mut errors = Vec::new();
+        for url in &urls {
+            match self
+                .manager
+                .add_download(AddDownloadOptions::new(url.clone()))
+            {
+                Ok(id) => {
+                    self.selected = Some(id);
+                    added += 1;
+                }
+                Err(err) => errors.push(err),
+            }
+        }
+        if added > 0 {
+            self.status_message = if urls.len() == 1 {
+                format!("Added {}", urls[0])
+            } else {
+                format!("Added {added} downloads")
+            }
+            .into();
+            self.url_input
+                .update(cx, |input, cx| input.set_value("", window, cx));
+        }
+        if let Some(error) = errors.first() {
+            self.status_message = format!("{} · {}", self.status_message, error).into();
+        }
+        self.refresh_snapshot();
+        cx.notify();
+    }
+
+    fn add_from_input(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let value = self.url_input.read(cx).value().to_string();
+        self.add_url(value, window, cx);
+    }
+
+    fn visible_items(&self, cx: &Context<Self>) -> Vec<DownloadItem> {
+        let query = self
+            .search_input
+            .read(cx)
+            .value()
+            .to_string()
+            .to_lowercase();
+        let mut items: Vec<DownloadItem> = self.snapshot.items.to_vec();
+        if !query.trim().is_empty() {
+            items.retain(|item| {
+                item.display_name().to_lowercase().contains(&query)
+                    || item.url.to_lowercase().contains(&query)
+                    || item
+                        .category
+                        .as_deref()
+                        .unwrap_or("")
+                        .to_lowercase()
+                        .contains(&query)
+                    || status_name(item.status).contains(&query)
+            });
+        }
+        match self.sort_mode {
+            TransferSortMode::Queue => {}
+            TransferSortMode::Name => items.sort_by_key(|item| item.display_name().to_lowercase()),
+            TransferSortMode::Progress => items.sort_by(|a, b| {
+                b.progress()
+                    .partial_cmp(&a.progress())
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            }),
+            TransferSortMode::Status => items.sort_by_key(|item| status_name(item.status)),
+            TransferSortMode::Size => items.sort_by_key(|item| item.total_size.unwrap_or(0)),
+        }
+        items
+    }
+
+    fn move_selection(&mut self, direction: isize, cx: &mut Context<Self>) {
+        let items = self.visible_items(cx);
+        if items.is_empty() {
+            return;
+        }
+        let current = self
+            .selected
+            .and_then(|id| items.iter().position(|item| item.id == id));
+        let next = match current {
+            Some(index) => (index as isize + direction).clamp(0, items.len() as isize - 1) as usize,
+            None => 0,
+        };
+        self.selected = Some(items[next].id);
+        self.show_settings = false;
+        cx.notify();
+    }
+
+    fn change_priority(&mut self, delta: i32, cx: &mut Context<Self>) {
+        let Some(item) = self.selected_item().cloned() else {
+            return;
+        };
+        let priority = (item.priority + delta).clamp(-10, 10);
+        self.manager.set_priority(item.id, priority);
+        self.status_message = format!("Priority {priority}").into();
+        self.refresh_snapshot();
+        cx.notify();
+    }
+
+    fn export_downloads(&mut self, cx: &mut Context<Self>) {
+        let Some(path) = rfd::FileDialog::new()
+            .set_title("Export SwiftLoad downloads")
+            .set_file_name("swiftload-downloads.json")
+            .save_file()
+        else {
+            return;
+        };
+        self.status_message = match self.manager.export_state(&path) {
+            Ok(()) => format!("Exported to {}", path.display()).into(),
+            Err(err) => err.into(),
+        };
+        cx.notify();
+    }
+
+    fn import_downloads(&mut self, cx: &mut Context<Self>) {
+        let Some(path) = rfd::FileDialog::new()
+            .set_title("Import SwiftLoad downloads")
+            .add_filter("SwiftLoad state", &["json"])
+            .pick_file()
+        else {
+            return;
+        };
+        self.status_message = match self.manager.import_state(&path) {
+            Ok(count) => format!("Imported {count} downloads").into(),
+            Err(err) => err.into(),
+        };
+        self.refresh_snapshot();
+        cx.notify();
+    }
+
+    fn selected_item(&self) -> Option<&DownloadItem> {
+        self.selected
+            .and_then(|id| self.snapshot.items.iter().find(|item| item.id == id))
+    }
+
+    fn pause_or_resume(&mut self, id: Uuid, cx: &mut Context<Self>) {
+        if let Some(item) = self.snapshot.items.iter().find(|item| item.id == id) {
+            match item.status {
+                DownloadStatus::Downloading
+                | DownloadStatus::Queued
+                | DownloadStatus::Merging
+                | DownloadStatus::WaitingRetry => {
+                    self.manager.pause(id);
+                    self.status_message = "Paused".into();
+                }
+                _ => {
+                    self.manager.resume(id);
+                    self.status_message = "Resumed".into();
+                }
+            }
+            self.refresh_snapshot();
+            cx.notify();
+        }
+    }
+
+    fn remove_selected(&mut self, delete_file: bool, cx: &mut Context<Self>) {
+        if let Some(id) = self.selected {
+            self.manager.remove(id, delete_file);
+            self.confirm_remove = None;
+            self.selected = None;
+            self.status_message = if delete_file {
+                "Removed with file"
+            } else {
+                "Removed"
+            }
+            .into();
+            self.refresh_snapshot();
+            cx.notify();
+        }
+    }
+
+    fn open_selected_path(&mut self, reveal: bool, cx: &mut Context<Self>) {
+        let Some(item) = self.selected_item().cloned() else {
+            return;
+        };
+        let path = item
+            .final_path
+            .clone()
+            .unwrap_or_else(|| item.destination.join(&item.file_name));
+        open_path(&path, reveal);
+        self.status_message = if reveal {
+            "Revealed in file manager"
+        } else {
+            "Opened"
+        }
+        .into();
+        cx.notify();
+    }
+
+    fn save_settings(&mut self, cx: &mut Context<Self>) {
+        let dir = self.download_dir_input.read(cx).value().to_string();
+        let max = self
+            .max_concurrent_input
+            .read(cx)
+            .value()
+            .parse::<usize>()
+            .unwrap_or(3)
+            .clamp(1, 16);
+        let parts = self
+            .parts_input
+            .read(cx)
+            .value()
+            .parse::<usize>()
+            .unwrap_or(8)
+            .clamp(1, 64);
+        let speed = self
+            .speed_limit_input
+            .read(cx)
+            .value()
+            .parse::<u64>()
+            .unwrap_or(0);
+        let retry_limit = self
+            .retry_limit_input
+            .read(cx)
+            .value()
+            .parse::<u32>()
+            .unwrap_or(8)
+            .clamp(0, 100);
+        let user_agent = self.user_agent_input.read(cx).value().to_string();
+        let proxy = self.proxy_input.read(cx).value().to_string();
+        let video_quality = self.video_quality_input.read(cx).value().to_string();
+        let torrent_seed = self
+            .torrent_seed_input
+            .read(cx)
+            .value()
+            .parse::<u32>()
+            .unwrap_or(0);
+        let torrent_port = self
+            .torrent_port_input
+            .read(cx)
+            .value()
+            .parse::<u16>()
+            .unwrap_or(0);
+        let dht_port = self
+            .dht_port_input
+            .read(cx)
+            .value()
+            .parse::<u16>()
+            .unwrap_or(0);
+        let torrent_connections = self
+            .torrent_connections_input
+            .read(cx)
+            .value()
+            .parse::<u32>()
+            .unwrap_or(55)
+            .clamp(1, 500);
+        let trackers = self.trackers_input.read(cx).value().to_string();
+        let schedule_start = self.schedule_start_input.read(cx).value().to_string();
+        let schedule_end = self.schedule_end_input.read(cx).value().to_string();
+        self.manager.update_settings(|settings| {
+            if !dir.trim().is_empty() {
+                settings.download_directory = PathBuf::from(dir.trim());
+            }
+            settings.max_concurrent_downloads = max;
+            settings.default_parts = parts;
+            settings.global_speed_limit_bytes_per_second = (speed > 0).then_some(speed);
+            settings.retry_limit = retry_limit;
+            if !user_agent.trim().is_empty() {
+                settings.user_agent = user_agent.trim().to_string();
+            }
+            settings.proxy = (!proxy.trim().is_empty()).then(|| proxy.trim().to_string());
+            settings.video_quality = match video_quality.trim() {
+                "audio" | "720p" | "1080p" | "mp4" => video_quality.trim().into(),
+                _ => "best".into(),
+            };
+            settings.torrent_seed_minutes = torrent_seed;
+            settings.torrent_port = torrent_port;
+            settings.dht_port = dht_port;
+            settings.torrent_max_connections = torrent_connections;
+            settings.custom_trackers = trackers.trim().to_string();
+            settings.schedule_start = schedule_start.trim().to_string();
+            settings.schedule_end = schedule_end.trim().to_string();
+        });
+        self.status_message = "Settings saved".into();
+        self.refresh_snapshot();
+        cx.notify();
+    }
+}
+
+fn open_path(path: &Path, reveal: bool) {
+    #[cfg(target_os = "macos")]
+    {
+        if reveal {
+            let _ = Command::new("open").arg("-R").arg(path).spawn();
+        } else {
+            let _ = Command::new("open").arg(path).spawn();
+        }
+    }
+    #[cfg(target_os = "windows")]
+    {
+        if reveal {
+            let _ = Command::new("explorer")
+                .arg(format!("/select,{}", path.display()))
+                .spawn();
+        } else {
+            let _ = Command::new("cmd")
+                .arg("/C")
+                .arg("start")
+                .arg("")
+                .arg(path)
+                .spawn();
+        }
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let target = if reveal {
+            path.parent().unwrap_or(path)
+        } else {
+            path
+        };
+        let _ = Command::new("xdg-open").arg(target).spawn();
+    }
+}
+
+impl SwiftLoadApp {
+    fn notify_status_transitions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        for item in &self.snapshot.items {
+            let previous = self.known_statuses.insert(item.id, item.status);
+            let was_active = previous.is_some_and(|status| {
+                status.is_active()
+                    || matches!(
+                        status,
+                        DownloadStatus::Queued | DownloadStatus::WaitingRetry
+                    )
+            });
+            if !was_active {
+                continue;
+            }
+            let name = item.display_name().to_string();
+            match item.status {
+                DownloadStatus::Completed => {
+                    window.push_notification(
+                        Notification::success(format!("{name} completed"))
+                            .title("Download finished")
+                            .in_app_and_system(),
+                        cx,
+                    );
+                    if let Some(path) = item.final_path.clone() {
+                        match self.snapshot.settings.completion_action.as_str() {
+                            "open" => open_path(&path, false),
+                            "reveal" => open_path(&path, true),
+                            _ => {}
+                        }
+                    }
+                }
+                DownloadStatus::Failed => window.push_notification(
+                    Notification::error(format!("{name} failed"))
+                        .title("Download failed")
+                        .in_app_and_system(),
+                    cx,
+                ),
+                _ => {}
+            }
+        }
+    }
+}
+
+impl Render for SwiftLoadApp {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.refresh_snapshot();
+        self.notify_status_transitions(window, cx);
+        let query = self
+            .search_input
+            .read(cx)
+            .value()
+            .to_string()
+            .to_lowercase();
+        let items = self.visible_items(cx);
+        if !query.trim().is_empty()
+            && self
+                .selected
+                .is_some_and(|selected| !items.iter().any(|item| item.id == selected))
+        {
+            self.selected = items.first().map(|item| item.id);
+        }
+        let active = self
+            .snapshot
+            .items
+            .iter()
+            .filter(|item| item.status.is_active())
+            .count();
+        let completed = self
+            .snapshot
+            .items
+            .iter()
+            .filter(|item| item.status == DownloadStatus::Completed)
+            .count();
+        let total_speed: f64 = self
+            .snapshot
+            .items
+            .iter()
+            .map(|item| item.speed_bytes_per_second)
+            .sum();
+        let selected_id = self.selected;
+
+        div()
+            .flex()
+            .flex_col()
+            .size_full()
+            .bg(cx.theme().background)
+            .text_color(cx.theme().foreground)
+            .track_focus(&self.focus_handle)
+            .key_context("SwiftLoad")
+            .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
+                this.add_dropped_paths(paths, cx);
+            }))
+            .on_action(cx.listener(|this, _: &AddFromClipboard, window, cx| {
+                if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
+                    this.add_url(text.to_string(), window, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &FocusUrlInput, window, cx| {
+                this.url_input
+                    .update(cx, |input, cx| input.focus(window, cx));
+            }))
+            .on_action(cx.listener(|this, _: &FocusSearch, window, cx| {
+                this.search_input
+                    .update(cx, |input, cx| input.focus(window, cx));
+            }))
+            .on_action(cx.listener(|this, _: &PauseOrResumeSelected, _, cx| {
+                if let Some(id) = this.selected {
+                    this.pause_or_resume(id, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &PauseAll, _, cx| {
+                let ids: Vec<_> = this
+                    .snapshot
+                    .items
+                    .iter()
+                    .filter(|item| {
+                        item.status.is_active() || item.status == DownloadStatus::WaitingRetry
+                    })
+                    .map(|item| item.id)
+                    .collect();
+                let count = ids.into_iter().filter(|id| this.manager.pause(*id)).count();
+                this.status_message = format!("Paused {count} downloads").into();
+                this.refresh_snapshot();
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &ResumeAll, _, cx| {
+                let ids: Vec<_> = this
+                    .snapshot
+                    .items
+                    .iter()
+                    .filter(|item| item.status.can_resume())
+                    .map(|item| item.id)
+                    .collect();
+                let count = ids
+                    .into_iter()
+                    .filter(|id| this.manager.resume(*id))
+                    .count();
+                this.status_message = format!("Resumed {count} downloads").into();
+                this.refresh_snapshot();
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &RetrySelected, _, cx| {
+                if let Some(id) = this.selected {
+                    this.manager.retry(id);
+                    this.refresh_snapshot();
+                    cx.notify();
+                }
+            }))
+            .on_action(cx.listener(|this, _: &RemoveSelected, _, cx| {
+                if this.selected.is_some() {
+                    this.confirm_remove = this.selected;
+                    cx.notify();
+                }
+            }))
+            .on_action(
+                cx.listener(|this, _: &OpenSelected, _, cx| this.open_selected_path(false, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &RevealSelected, _, cx| this.open_selected_path(true, cx)),
+            )
+            .on_action(cx.listener(|this, _: &ClearCompleted, _, cx| {
+                this.confirm_clear_completed = true;
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &MoveSelectionUp, _, cx| {
+                this.move_selection(-1, cx);
+            }))
+            .on_action(cx.listener(|this, _: &MoveSelectionDown, _, cx| {
+                this.move_selection(1, cx);
+            }))
+            .on_action(cx.listener(|this, _: &IncreasePriority, _, cx| {
+                this.change_priority(1, cx);
+            }))
+            .on_action(cx.listener(|this, _: &DecreasePriority, _, cx| {
+                this.change_priority(-1, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ToggleMonochromeTheme, _, cx| {
+                this.dark = !this.dark;
+                let dark = this.dark;
+                this.manager.update_settings(|settings| {
+                    settings.monochrome_dark = dark;
+                });
+                apply_monochrome_theme(dark, cx);
+                cx.notify();
+            }))
+            .child(self.render_toolbar(active, completed, total_speed, cx))
+            .when_some(self.confirm_remove, |this, _id| {
+                this.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .px_4()
+                        .py_2()
+                        .bg(cx.theme().secondary)
+                        .child("Remove this download?")
+                        .child(
+                            Button::new("remove-entry")
+                                .small()
+                                .label("Remove entry")
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.remove_selected(false, cx)
+                                })),
+                        )
+                        .child(
+                            Button::new("remove-file")
+                                .small()
+                                .danger()
+                                .label("Remove + file")
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.remove_selected(true, cx)
+                                })),
+                        )
+                        .child(
+                            Button::new("cancel-remove")
+                                .small()
+                                .ghost()
+                                .label("Cancel")
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.confirm_remove = None;
+                                    cx.notify();
+                                })),
+                        ),
+                )
+            })
+            .when(self.confirm_clear_completed, |this| {
+                this.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .px_4()
+                        .py_2()
+                        .bg(cx.theme().secondary)
+                        .child("Clear all completed entries? Downloaded files stay on disk.")
+                        .child(
+                            Button::new("confirm-clear-completed")
+                                .small()
+                                .danger()
+                                .label("Clear completed")
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    let count = this.manager.clear_completed();
+                                    this.confirm_clear_completed = false;
+                                    this.status_message =
+                                        format!("Cleared {count} completed").into();
+                                    this.refresh_snapshot();
+                                    cx.notify();
+                                })),
+                        )
+                        .child(
+                            Button::new("cancel-clear-completed")
+                                .small()
+                                .ghost()
+                                .label("Cancel")
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.confirm_clear_completed = false;
+                                    cx.notify();
+                                })),
+                        ),
+                )
+            })
+            .child(
+                div()
+                    .flex()
+                    .flex_1()
+                    .min_h_0()
+                    .child(self.render_transfer_list(items, selected_id, cx))
+                    .child(self.render_detail_or_settings(cx)),
+            )
+            .child(self.render_footer(cx))
+    }
+}
+
+impl SwiftLoadApp {
+    fn render_toolbar(
+        &mut self,
+        active: usize,
+        completed: usize,
+        total_speed: f64,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        div()
+            .flex()
+            .items_center()
+            .gap_3()
+            .px_4()
+            .py_3()
+            .border_b_1()
+            .border_color(cx.theme().border)
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .w(px(170.))
+                    .child(Label::new("SwiftLoad").text_lg())
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(format!(
+                                "{active} active · {completed} done · {}",
+                                format_speed(total_speed)
+                            )),
+                    ),
+            )
+            .child(div().flex_1().child(Input::new(&self.url_input)))
+            .child(
+                Button::new("add")
+                    .primary()
+                    .label("Add")
+                    .icon(IconName::Plus)
+                    .on_click(cx.listener(|this, _, window, cx| this.add_from_input(window, cx))),
+            )
+            .child(
+                Button::new("paste-add")
+                    .outline()
+                    .label("Paste")
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
+                            this.add_url(text.to_string(), window, cx);
+                        }
+                    })),
+            )
+            .child(
+                Button::new("copy-site")
+                    .outline()
+                    .label("Copy site")
+                    .on_click(cx.listener(|this, _, _, cx| this.start_site_copy(cx))),
+            )
+            .child(div().w(px(210.)).child(Input::new(&self.search_input)))
+            .child(
+                Button::new("settings-toggle")
+                    .ghost()
+                    .label(if self.show_settings {
+                        "Details"
+                    } else {
+                        "Settings"
+                    })
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.show_settings = !this.show_settings;
+                        cx.notify();
+                    })),
+            )
+    }
+
+    fn render_transfer_list(
+        &mut self,
+        items: Vec<DownloadItem>,
+        selected_id: Option<Uuid>,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let row_count = items.len();
+        let rows = items.into_iter().map(|item| {
+            let id = item.id;
+            let selected = selected_id == Some(id);
+            let status = status_name(item.status);
+            div()
+                .id(format!("download-{}", id))
+                .flex()
+                .flex_col()
+                .gap_1()
+                .px_3()
+                .py_2()
+                .border_b_1()
+                .border_color(cx.theme().border)
+                .when(selected, |this| this.bg(cx.theme().list_active))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.selected = Some(id);
+                    this.show_settings = false;
+                    let focus = this.focus_handle.clone();
+                    focus.focus(window, cx);
+                    cx.notify();
+                }))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            div()
+                                .flex_1()
+                                .text_sm()
+                                .child(item.display_name().to_string()),
+                        )
+                        .child(
+                            div()
+                                .px_2()
+                                .py_0p5()
+                                .rounded(cx.theme().radius)
+                                .bg(cx.theme().secondary)
+                                .text_xs()
+                                .child(status),
+                        )
+                        .when(item.status.is_active(), |this| {
+                            this.child(
+                                Button::new(format!("row-pause-{id}"))
+                                    .small()
+                                    .ghost()
+                                    .label("Pause")
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.manager.pause(id);
+                                        this.refresh_snapshot();
+                                        cx.notify();
+                                    })),
+                            )
+                        })
+                        .when(item.status.can_resume(), |this| {
+                            this.child(
+                                Button::new(format!("row-resume-{id}"))
+                                    .small()
+                                    .ghost()
+                                    .label("Resume")
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.manager.resume(id);
+                                        this.refresh_snapshot();
+                                        cx.notify();
+                                    })),
+                            )
+                        })
+                        .child(
+                            Button::new(format!("row-remove-{id}"))
+                                .small()
+                                .ghost()
+                                .label("×")
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.selected = Some(id);
+                                    this.confirm_remove = Some(id);
+                                    cx.notify();
+                                })),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            div().flex_1().child(
+                                Progress::new(format!("progress-{id}"))
+                                    .small()
+                                    .color(cx.theme().muted_foreground)
+                                    .value(item.progress() * 100.),
+                            ),
+                        )
+                        .child(
+                            div()
+                                .w(px(170.))
+                                .text_xs()
+                                .text_color(cx.theme().muted_foreground)
+                                .child(format!(
+                                    "{} / {} · {}",
+                                    format_bytes(item.downloaded),
+                                    item.total_size
+                                        .map(format_bytes)
+                                        .unwrap_or_else(|| "unknown".into()),
+                                    format_speed(item.speed_bytes_per_second)
+                                )),
+                        ),
+                )
+        });
+        div()
+            .flex()
+            .flex_col()
+            .w(px(430.))
+            .h_full()
+            .border_r_1()
+            .border_color(cx.theme().border)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .px_3()
+                    .py_2()
+                    .border_b_1()
+                    .border_color(cx.theme().border)
+                    .text_sm()
+                    .child(div().flex_1().child(format!("Transfers ({row_count})")))
+                    .child(
+                        Button::new("cycle-sort")
+                            .small()
+                            .ghost()
+                            .label(format!("Sort: {}", self.sort_mode.label()))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.sort_mode = this.sort_mode.next();
+                                cx.notify();
+                            })),
+                    ),
+            )
+            .child(
+                div()
+                    .id("transfer-list")
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        let focus = this.focus_handle.clone();
+                        focus.focus(window, cx);
+                    }))
+                    .children(rows),
+            )
+    }
+
+    fn render_detail_or_settings(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.show_settings {
+            return self.render_settings(cx).into_any_element();
+        }
+        self.render_detail(cx).into_any_element()
+    }
+
+    fn render_settings(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .id("settings-scroll")
+            .flex()
+            .flex_col()
+            .gap_4()
+            .flex_1()
+            .h_full()
+            .min_h_0()
+            .overflow_y_scroll()
+            .p_4()
+            .child(Label::new("Settings").text_lg())
+            .child(setting_row("Download directory", Input::new(&self.download_dir_input).into_any_element()))
+            .child(setting_row("Concurrent downloads", Input::new(&self.max_concurrent_input).into_any_element()))
+            .child(setting_row("Segments per download", Input::new(&self.parts_input).into_any_element()))
+            .child(setting_row("Global speed limit, bytes/s", Input::new(&self.speed_limit_input).into_any_element()))
+            .child(setting_row("Automatic retry limit", Input::new(&self.retry_limit_input).into_any_element()))
+            .child(setting_row("User-Agent", Input::new(&self.user_agent_input).into_any_element()))
+            .child(setting_row("Proxy", Input::new(&self.proxy_input).into_any_element()))
+            .child(setting_row("Video quality", Input::new(&self.video_quality_input).into_any_element()))
+            .child(setting_row("Torrent seed minutes", Input::new(&self.torrent_seed_input).into_any_element()))
+            .child(setting_row("Torrent TCP port", Input::new(&self.torrent_port_input).into_any_element()))
+            .child(setting_row("Torrent DHT port", Input::new(&self.dht_port_input).into_any_element()))
+            .child(setting_row("Torrent peer limit", Input::new(&self.torrent_connections_input).into_any_element()))
+            .child(setting_row("Extra trackers", Input::new(&self.trackers_input).into_any_element()))
+            .child(setting_row("Schedule start HH:MM", Input::new(&self.schedule_start_input).into_any_element()))
+            .child(setting_row("Schedule end HH:MM", Input::new(&self.schedule_end_input).into_any_element()))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_2()
+                    .child(
+                        Button::new("save-settings")
+                            .primary()
+                            .label("Save settings")
+                            .on_click(cx.listener(|this, _, _, cx| this.save_settings(cx))),
+                    )
+                    .child(
+                        Button::new("auto-retry-toggle")
+                            .outline()
+                            .label(if self.snapshot.settings.auto_retry { "Auto retry on" } else { "Auto retry off" })
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let enabled = !this.snapshot.settings.auto_retry;
+                                this.manager.update_settings(|settings| {
+                                    settings.auto_retry = enabled;
+                                });
+                                this.status_message = if enabled { "Auto retry enabled" } else { "Auto retry disabled" }.into();
+                                this.refresh_snapshot();
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        Button::new("clipboard-monitor-toggle")
+                            .outline()
+                            .label(if self.snapshot.settings.monitor_clipboard { "Clipboard monitor on" } else { "Clipboard monitor off" })
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let enabled = !this.snapshot.settings.monitor_clipboard;
+                                this.manager.update_settings(|settings| {
+                                    settings.monitor_clipboard = enabled;
+                                });
+                                this.refresh_snapshot();
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        Button::new("auto-categorize-toggle")
+                            .outline()
+                            .label(if self.snapshot.settings.auto_categorize_downloads { "Auto categories on" } else { "Auto categories off" })
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let enabled = !this.snapshot.settings.auto_categorize_downloads;
+                                this.manager.update_settings(|settings| {
+                                    settings.auto_categorize_downloads = enabled;
+                                });
+                                this.refresh_snapshot();
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        Button::new("category-subfolders-toggle")
+                            .outline()
+                            .label(if self.snapshot.settings.use_category_subfolders { "Category folders on" } else { "Category folders off" })
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let enabled = !this.snapshot.settings.use_category_subfolders;
+                                this.manager.update_settings(|settings| {
+                                    settings.use_category_subfolders = enabled;
+                                });
+                                this.refresh_snapshot();
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        Button::new("completion-action-toggle")
+                            .outline()
+                            .label(format!("Completion: {}", self.snapshot.settings.completion_action))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let next = match this.snapshot.settings.completion_action.as_str() {
+                                    "none" => "reveal",
+                                    "reveal" => "open",
+                                    _ => "none",
+                                };
+                                this.manager.update_settings(|settings| {
+                                    settings.completion_action = next.into();
+                                });
+                                this.status_message = format!("Completion action: {next}").into();
+                                this.refresh_snapshot();
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        Button::new("schedule-toggle")
+                            .outline()
+                            .label(if self.snapshot.settings.schedule_enabled { "Schedule on" } else { "Schedule off" })
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let enabled = !this.snapshot.settings.schedule_enabled;
+                                this.manager.update_settings(|settings| {
+                                    settings.schedule_enabled = enabled;
+                                });
+                                this.refresh_snapshot();
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        Button::new("torrent-sequential-toggle")
+                            .outline()
+                            .label(if self.snapshot.settings.torrent_sequential { "Sequential on" } else { "Sequential off" })
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let enabled = !this.snapshot.settings.torrent_sequential;
+                                this.manager.update_settings(|settings| {
+                                    settings.torrent_sequential = enabled;
+                                });
+                                this.refresh_snapshot();
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        Button::new("torrent-upnp-toggle")
+                            .outline()
+                            .label(if self.snapshot.settings.torrent_upnp { "UPnP on" } else { "UPnP off" })
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let enabled = !this.snapshot.settings.torrent_upnp;
+                                this.manager.update_settings(|settings| {
+                                    settings.torrent_upnp = enabled;
+                                });
+                                this.refresh_snapshot();
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        Button::new("torrent-natpmp-toggle")
+                            .outline()
+                            .label(if self.snapshot.settings.torrent_nat_pmp { "NAT-PMP on" } else { "NAT-PMP off" })
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let enabled = !this.snapshot.settings.torrent_nat_pmp;
+                                this.manager.update_settings(|settings| {
+                                    settings.torrent_nat_pmp = enabled;
+                                });
+                                this.refresh_snapshot();
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        Button::new("video-subtitles-toggle")
+                            .outline()
+                            .label(if self.snapshot.settings.video_subtitles { "Subtitles on" } else { "Subtitles off" })
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let enabled = !this.snapshot.settings.video_subtitles;
+                                this.manager.update_settings(|settings| {
+                                    settings.video_subtitles = enabled;
+                                });
+                                this.refresh_snapshot();
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        Button::new("video-thumbnail-toggle")
+                            .outline()
+                            .label(if self.snapshot.settings.video_thumbnail { "Thumbnails on" } else { "Thumbnails off" })
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let enabled = !this.snapshot.settings.video_thumbnail;
+                                this.manager.update_settings(|settings| {
+                                    settings.video_thumbnail = enabled;
+                                });
+                                this.refresh_snapshot();
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        Button::new("theme-toggle")
+                            .outline()
+                            .label(if self.dark { "Light monochrome" } else { "Dark monochrome" })
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.dark = !this.dark;
+                                let dark = this.dark;
+                                this.manager.update_settings(|settings| {
+                                    settings.monochrome_dark = dark;
+                                });
+                                apply_monochrome_theme(dark, cx);
+                                cx.notify();
+                            })),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .gap_2()
+                    .child(
+                        Button::new("import-downloads")
+                            .outline()
+                            .label("Import JSON")
+                            .on_click(cx.listener(|this, _, _, cx| this.import_downloads(cx))),
+                    )
+                    .child(
+                        Button::new("export-downloads")
+                            .outline()
+                            .label("Export JSON")
+                            .on_click(cx.listener(|this, _, _, cx| this.export_downloads(cx))),
+                    ),
+            )
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(cx.theme().muted_foreground)
+                    .child("The alternative client is intentionally monochrome: state is carried by text, position and motion rather than accent color. Paste several URLs at once for batch adding; import/export uses the portable JSON state format."),
+            )
+    }
+
+    fn render_detail(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+        let Some(item) = self.selected_item().cloned() else {
+            return div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .items_center()
+                .justify_center()
+                .gap_2()
+                .child(Label::new("Select a transfer").text_lg())
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(
+                            "Paste a URL, press Enter in the field, or use the shortcuts below.",
+                        ),
+                );
+        };
+        let id = item.id;
+        let copy_url = item.url.clone();
+        let stream_active = matches!(
+            item.status,
+            DownloadStatus::Downloading | DownloadStatus::Merging
+        );
+        let active_speeds: Vec<f64> = self
+            .item_speed_history
+            .get(&id)
+            .map(|history| history.iter().copied().collect())
+            .unwrap_or_default();
+        let max_speed = active_speeds.iter().copied().fold(1.0_f64, f64::max);
+        let graph_bars = active_speeds
+            .iter()
+            .enumerate()
+            .map(|(index, speed)| {
+                let height = 4.0 + (speed / max_speed * 48.0);
+                let label = format!("Speed sample {}: {}", index + 1, format_speed(*speed));
+                div()
+                    .id(format!("speed-sample-{index}"))
+                    .w(px(3.))
+                    .h(px(height as f32))
+                    .rounded(px(1.))
+                    .bg(if *speed > 0.0 {
+                        cx.theme().foreground
+                    } else {
+                        cx.theme().muted
+                    })
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.status_message = label.clone().into();
+                        cx.notify();
+                    }))
+                    .child("")
+                    .into_any_element()
+            })
+            .collect::<Vec<_>>();
+
+        div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .px_4()
+                    .py_3()
+                    .border_b_1()
+                    .border_color(cx.theme().border)
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(Label::new(item.display_name().to_string()).text_lg()),
+                    )
+                    .when(
+                        matches!(
+                            item.status,
+                            DownloadStatus::Downloading
+                                | DownloadStatus::Queued
+                                | DownloadStatus::Merging
+                                | DownloadStatus::WaitingRetry
+                        ),
+                        |this| {
+                            this.child(action_button(
+                                "pause",
+                                "Pause",
+                                cx.listener(move |this, _, _, cx| this.pause_or_resume(id, cx)),
+                            ))
+                        },
+                    )
+                    .when(
+                        matches!(
+                            item.status,
+                            DownloadStatus::Paused
+                                | DownloadStatus::Failed
+                                | DownloadStatus::Canceled
+                        ),
+                        |this| {
+                            this.child(action_button(
+                                "resume",
+                                "Resume",
+                                cx.listener(move |this, _, _, cx| this.pause_or_resume(id, cx)),
+                            ))
+                        },
+                    )
+                    .child(action_button(
+                        "retry",
+                        "Retry",
+                        cx.listener(move |this, _, _, cx| {
+                            this.manager.retry(id);
+                            this.refresh_snapshot();
+                            cx.notify();
+                        }),
+                    ))
+                    .child(action_button(
+                        "open",
+                        "Open",
+                        cx.listener(move |this, _, _, cx| this.open_selected_path(false, cx)),
+                    ))
+                    .when_some(
+                        item.stream_url.clone().filter(|_| stream_active),
+                        |this, stream_url| {
+                            this.child(action_button(
+                                "stream",
+                                "Stream",
+                                cx.listener(move |this, _, _, cx| {
+                                    open_url(&stream_url);
+                                    this.status_message = "Opened torrent stream".into();
+                                    cx.notify();
+                                }),
+                            ))
+                        },
+                    )
+                    .child(action_button(
+                        "reveal",
+                        "Reveal",
+                        cx.listener(move |this, _, _, cx| this.open_selected_path(true, cx)),
+                    ))
+                    .child(action_button(
+                        "delete",
+                        "Delete",
+                        cx.listener(move |this, _, _, cx| {
+                            this.confirm_remove = Some(id);
+                            cx.notify();
+                        }),
+                    )),
+            )
+            .child(
+                div()
+                    .id("detail-scroll")
+                    .flex()
+                    .flex_col()
+                    .gap_4()
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .p_4()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(Label::new("Speed limit").text_xs())
+                            .child(
+                                Button::new("limit-none")
+                                    .outline()
+                                    .label("Unlimited")
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.manager.set_speed_limit(id, None);
+                                        this.status_message = "Speed limit removed".into();
+                                        this.refresh_snapshot();
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                Button::new("limit-512k")
+                                    .outline()
+                                    .label("512 KB/s")
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.manager.set_speed_limit(id, Some(512 * 1024));
+                                        this.status_message = "Speed limit set to 512 KB/s".into();
+                                        this.refresh_snapshot();
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(Button::new("limit-1m").outline().label("1 MB/s").on_click(
+                                cx.listener(move |this, _, _, cx| {
+                                    this.manager.set_speed_limit(id, Some(1024 * 1024));
+                                    this.status_message = "Speed limit set to 1 MB/s".into();
+                                    this.refresh_snapshot();
+                                    cx.notify();
+                                }),
+                            ))
+                            .child(Button::new("limit-5m").outline().label("5 MB/s").on_click(
+                                cx.listener(move |this, _, _, cx| {
+                                    this.manager.set_speed_limit(id, Some(5 * 1024 * 1024));
+                                    this.status_message = "Speed limit set to 5 MB/s".into();
+                                    this.refresh_snapshot();
+                                    cx.notify();
+                                }),
+                            )),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(Label::new("Copy").text_xs())
+                            .child(
+                                Button::new("copy-url")
+                                    .outline()
+                                    .label("URL")
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        cx.write_to_clipboard(ClipboardItem::new_string(copy_url.clone()));
+                                        this.status_message = "URL copied".into();
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                Button::new("update-link")
+                                    .outline()
+                                    .label("Use input as new URL")
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        let url = this.url_input.read(cx).value().to_string();
+                                        if url.trim().is_empty() {
+                                            this.status_message = "Paste the replacement URL into the top input first".into();
+                                        } else {
+                                            match this.manager.update_url(id, url.trim()) {
+                                                Ok(()) => {
+                                                    this.status_message = "Download URL updated; preserved progress will resume".into();
+                                                    this.url_input.update(cx, |input, cx| input.set_value("", window, cx));
+                                                }
+                                                Err(err) => {
+                                                    this.status_message = format!("Cannot update URL: {err}").into();
+                                                }
+                                            }
+                                        }
+                                        this.refresh_snapshot();
+                                        cx.notify();
+                                    })),
+                            )
+                            .when_some(item.final_path.clone(), |this, path| {
+                                this.child(
+                                    Button::new("copy-path")
+                                        .outline()
+                                        .label("Path")
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            cx.write_to_clipboard(ClipboardItem::new_string(
+                                                path.to_string_lossy().to_string(),
+                                            ));
+                                            this.status_message = "Path copied".into();
+                                            cx.notify();
+                                        })),
+                                )
+                            })
+                            .when_some(item.sha256.clone(), |this, hash| {
+                                this.child(
+                                    Button::new("copy-sha")
+                                        .outline()
+                                        .label("SHA-256")
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            cx.write_to_clipboard(ClipboardItem::new_string(hash.clone()));
+                                            this.status_message = "SHA-256 copied".into();
+                                            cx.notify();
+                                        })),
+                                )
+                            }),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_2()
+                            .child(info_line("Status", status_name(item.status).into(), cx))
+                            .child(info_line(
+                                "Progress",
+                                format!(
+                                    "{:.1}% · {} / {}",
+                                    item.progress() * 100.0,
+                                    format_bytes(item.downloaded),
+                                    item.total_size
+                                        .map(format_bytes)
+                                        .unwrap_or_else(|| "unknown".into())
+                                ),
+                                cx,
+                            ))
+                            .child(info_line(
+                                "Speed / ETA",
+                                format!(
+                                    "{} · {}",
+                                    format_speed(item.speed_bytes_per_second),
+                                    format_eta(item.eta_seconds)
+                                ),
+                                cx,
+                            ))
+                            .when(
+                                item.engine == swiftload_core::DownloadEngine::WebTorrent
+                                    || item.engine == swiftload_core::DownloadEngine::Aria2,
+                                |this| {
+                                    this.child(info_line(
+                                        "Torrent",
+                                        format!(
+                                            "{} peers · {} files · stream {}",
+                                            item.torrent_peers,
+                                            item.torrent_files.len(),
+                                            if item.stream_url.is_some() {
+                                                "ready"
+                                            } else {
+                                                "not ready"
+                                            }
+                                        ),
+                                        cx,
+                                    ))
+                                },
+                            )
+                            .child(info_line("URL", item.url.clone(), cx))
+                            .child(info_line(
+                                "Destination",
+                                item.destination
+                                    .join(&item.file_name)
+                                    .to_string_lossy()
+                                    .to_string(),
+                                cx,
+                            ))
+                            .child(info_line(
+                                "Free disk",
+                                fs2::available_space(&item.destination)
+                                    .map(format_bytes)
+                                    .unwrap_or_else(|_| "unknown".into()),
+                                cx,
+                            ))
+                            .when_some(item.final_path.as_ref(), |this, path| {
+                                this.child(info_line(
+                                    "Final file",
+                                    path.to_string_lossy().to_string(),
+                                    cx,
+                                ))
+                            })
+                            .when_some(item.sha256.as_ref(), |this, hash| {
+                                this.child(info_line("SHA-256", hash.clone(), cx))
+                            })
+                            .when_some(item.expected_sha256.as_ref(), |this, hash| {
+                                this.child(info_line("Expected SHA-256", hash.clone(), cx))
+                            })
+                            .when_some(item.error.as_ref(), |this, error| {
+                                this.child(info_line("Error", error.clone(), cx))
+                            }),
+                    )
+                    .when(!item.external_log.is_empty(), |this| {
+                        let log_text = item
+                            .external_log
+                            .lines()
+                            .rev()
+                            .take(8)
+                            .collect::<Vec<_>>()
+                            .into_iter()
+                            .rev()
+                            .collect::<Vec<_>>()
+                            .join("\n");
+                        let full_log = item.external_log.clone();
+                        this.child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap_2()
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap_2()
+                                        .child(Label::new("Engine log").text_sm())
+                                        .child(
+                                            Button::new("copy-engine-log")
+                                                .outline()
+                                                .label("Copy")
+                                                .on_click(cx.listener(move |_, _, _, cx| {
+                                                    cx.write_to_clipboard(
+                                                        ClipboardItem::new_string(full_log.clone()),
+                                                    );
+                                                })),
+                                        ),
+                                )
+                                .child(
+                                    div()
+                                        .p_2()
+                                        .border_1()
+                                        .border_color(cx.theme().border)
+                                        .rounded_md()
+                                        .text_xs()
+                                        .text_color(cx.theme().muted_foreground)
+                                        .child(log_text),
+                                ),
+                        )
+                    })
+                    .when_some(item.final_path.clone().filter(|path| path.is_file()), |this, path| {
+                        let extension = path
+                            .extension()
+                            .and_then(|value| value.to_str())
+                            .unwrap_or_default()
+                            .to_ascii_lowercase();
+                        let is_image = matches!(extension.as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "svg" | "avif");
+                        let is_text = matches!(extension.as_str(), "txt" | "md" | "json" | "log" | "srt" | "csv" | "xml" | "html" | "css" | "js");
+                        this.child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap_2()
+                                .child(Label::new("Preview").text_sm())
+                                .child(
+                                    div()
+                                        .p_2()
+                                        .border_1()
+                                        .border_color(cx.theme().border)
+                                        .rounded_md()
+                                        .when(is_image, |this| {
+                                            this.child(
+                                                img(path.clone())
+                                                    .id(format!("preview-image-{}", item.id))
+                                                    .w_full()
+                                                    .h(px(180.))
+                                                    .object_fit(ObjectFit::Contain)
+                                                    .with_loading(|| {
+                                                        div().child("Loading preview…").into_any_element()
+                                                    })
+                                                    .with_fallback(|| {
+                                                        div().child("Preview unavailable").into_any_element()
+                                                    }),
+                                            )
+                                        })
+                                        .when(is_text, |this| {
+                                            let text = std::fs::File::open(&path)
+                                                .ok()
+                                                .map(|mut file| {
+                                                    use std::io::Read as _;
+                                                    let mut bytes = vec![0_u8; 4096];
+                                                    let count = file.read(&mut bytes).unwrap_or(0);
+                                                    bytes.truncate(count);
+                                                    String::from_utf8_lossy(&bytes).to_string()
+                                                })
+                                                .unwrap_or_else(|| "Cannot read preview".into());
+                                            this.child(
+                                                div()
+                                                    .text_xs()
+                                                    .text_color(cx.theme().muted_foreground)
+                                                    .child(text),
+                                            )
+                                        })
+                                        .when(!is_image && !is_text, |this| {
+                                            this.child(
+                                                div()
+                                                    .text_xs()
+                                                    .text_color(cx.theme().muted_foreground)
+                                                    .child("Use Open to preview this file type in the system viewer."),
+                                            )
+                                        }),
+                                ),
+                        )
+                    })
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_2()
+                            .child(Label::new("Speed").text_sm())
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_end()
+                                    .gap(px(1.))
+                                    .h(px(56.))
+                                    .px_2()
+                                    .py_1()
+                                    .border_1()
+                                    .border_color(cx.theme().border)
+                                    .rounded(cx.theme().radius)
+                                    .children(graph_bars),
+                            ),
+                    )
+                    .child(self.render_segment_map(&item, cx))
+                    .child(self.render_torrent_details(&item, cx))
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(format!(
+                                "Engine {:?} · {} parts · priority {} · retries {}/{}",
+                                item.engine,
+                                item.parts,
+                                item.priority,
+                                item.retry_count,
+                                item.max_retries
+                            )),
+                    ),
+            )
+    }
+
+    fn render_segment_map(
+        &mut self,
+        item: &DownloadItem,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        if item.segments.is_empty() {
+            return div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .child(Label::new("Transfer map").text_sm())
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(cx.theme().muted_foreground)
+                        .child("The server did not advertise range support or metadata has not been probed yet."),
+                );
+        }
+        let cells = item
+            .segments
+            .iter()
+            .cloned()
+            .map(|segment| {
+                let color = if segment.completed {
+                    cx.theme().foreground
+                } else if segment.downloaded > 0 {
+                    cx.theme().muted_foreground
+                } else {
+                    cx.theme().muted
+                };
+                div()
+                    .id(format!("segment-{}-{}", item.id, segment.index))
+                    .flex_1()
+                    .h(px(22.))
+                    .border_1()
+                    .border_color(cx.theme().border)
+                    .bg(color.opacity(if segment.completed {
+                        1.0
+                    } else {
+                        0.35 + segment.progress() * 0.65
+                    }))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.status_message = format!(
+                            "Segment {}: {} / {} ({:.1}%)",
+                            segment.index,
+                            format_bytes(segment.downloaded),
+                            format_bytes(segment.len()),
+                            segment.progress() * 100.0
+                        )
+                        .into();
+                        cx.notify();
+                    }))
+                    .into_any_element()
+            })
+            .collect::<Vec<_>>();
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(Label::new("Transfer map").text_sm())
+            .child(div().flex().gap(px(2.)).children(cells))
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(format!(
+                        "{} segments · black is complete, gray is partial",
+                        item.segments.len()
+                    )),
+            )
+    }
+
+    fn render_torrent_details(
+        &mut self,
+        item: &DownloadItem,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let has_torrent_data = !item.torrent_files.is_empty()
+            || !item.piece_map.is_empty()
+            || item.stream_url.is_some()
+            || item.torrent_peers > 0;
+        let piece_cells = item
+            .piece_map
+            .iter()
+            .enumerate()
+            .map(|(index, progress)| {
+                let progress = *progress;
+                let label = format!("Piece group {index}: {:.1}% complete", progress * 100.0);
+                div()
+                    .id(format!("piece-{}-{index}", item.id))
+                    .flex_1()
+                    .h(px(18.))
+                    .min_w(px(2.))
+                    .border_1()
+                    .border_color(cx.theme().border)
+                    .bg(cx.theme().foreground.opacity(progress.clamp(0.05, 1.0)))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.status_message = label.clone().into();
+                        cx.notify();
+                    }))
+                    .into_any_element()
+            })
+            .collect::<Vec<_>>();
+        let file_rows = item
+            .torrent_files
+            .iter()
+            .take(80)
+            .map(|file| {
+                let item_id = item.id;
+                let file_index = file.index;
+                let selected = file.selected;
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .id(format!("torrent-select-{}-{file_index}", item.id))
+                            .w(px(24.))
+                            .h(px(20.))
+                            .border_1()
+                            .border_color(cx.theme().border)
+                            .rounded(px(3.))
+                            .text_xs()
+                            .child(if selected { "✓" } else { "" })
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if this.manager.set_torrent_file_selected(item_id, file_index, !selected) {
+                                    this.status_message = format!(
+                                        "Torrent file #{file_index} {} — active torrents restart with the new selection",
+                                        if selected { "excluded" } else { "included" }
+                                    )
+                                    .into();
+                                } else {
+                                    this.status_message = "At least one torrent file must stay selected".into();
+                                }
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        div()
+                            .w(px(34.))
+                            .text_xs()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(format!("#{}", file.index)),
+                    )
+                    .child(div().flex_1().min_w_0().text_xs().child(file.path.clone()))
+                    .child(
+                        div().w(px(150.)).child(
+                            Progress::new(format!("torrent-file-{}-{}", item.id, file.index))
+                                .small()
+                                .color(cx.theme().muted_foreground)
+                                .value(file.progress() * 100.),
+                        ),
+                    )
+                    .child(
+                        div()
+                            .w(px(112.))
+                            .text_xs()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(format!(
+                                "{:.0}% · {}",
+                                file.progress() * 100.,
+                                format_bytes(file.total)
+                            )),
+                    )
+                    .into_any_element()
+            })
+            .collect::<Vec<_>>();
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .when(has_torrent_data, |this| {
+                this.child(Label::new("Torrent").text_sm())
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(format!(
+                                "{} peers · {} files · click a piece group for exact progress",
+                                item.torrent_peers,
+                                item.torrent_files.len()
+                            )),
+                    )
+                    .when(!piece_cells.is_empty(), |this| {
+                        this.child(div().flex().gap(px(1.)).children(piece_cells))
+                    })
+                    .when(!file_rows.is_empty(), |this| {
+                        this.child(div().flex().flex_col().gap_1().children(file_rows))
+                    })
+            })
+    }
+
+    fn render_footer(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .flex()
+            .items_center()
+            .gap_3()
+            .px_4()
+            .py_2()
+            .border_t_1()
+            .border_color(cx.theme().border)
+            .text_xs()
+            .text_color(cx.theme().muted_foreground)
+            .child(div().flex_1().child(self.status_message.clone()))
+            .child("⌘/Ctrl+V paste · N add · F search · Space pause · ⇧P/⇧R all · ↑/↓ select · ⌥↑/↓ priority · R retry · O open · ⇧O reveal · ⌫ delete")
+    }
+}
+
+fn extract_downloadable_urls(text: &str) -> Vec<String> {
+    let starts = Regex::new(r"(?i)(?:https?|ftps?)://|magnet:\?").unwrap();
+    let positions: Vec<_> = starts.find_iter(text).map(|value| value.start()).collect();
+    positions
+        .iter()
+        .enumerate()
+        .filter_map(|(index, start)| {
+            let end = positions.get(index + 1).copied().unwrap_or(text.len());
+            let mut slice = &text[*start..end];
+            if let Some(whitespace) = slice.find(char::is_whitespace) {
+                slice = &slice[..whitespace];
+            }
+            let trimmed = slice.trim_matches(|character| {
+                char::is_whitespace(character)
+                    || matches!(character, '<' | '>' | '"' | '\'' | ',' | ';')
+            });
+            (!trimmed.is_empty()).then(|| trimmed.to_string())
+        })
+        .collect()
+}
+
+fn status_name(status: DownloadStatus) -> &'static str {
+    match status {
+        DownloadStatus::Queued => "queued",
+        DownloadStatus::Downloading => "downloading",
+        DownloadStatus::Merging => "merging",
+        DownloadStatus::Paused => "paused",
+        DownloadStatus::WaitingRetry => "retrying",
+        DownloadStatus::Completed => "completed",
+        DownloadStatus::Failed => "failed",
+        DownloadStatus::Canceled => "canceled",
+    }
+}
+
+fn setting_row(label: &str, control: AnyElement) -> impl IntoElement {
+    div()
+        .flex()
+        .items_center()
+        .gap_3()
+        .child(div().w(px(190.)).text_sm().child(label.to_string()))
+        .child(div().flex_1().child(control))
+}
+
+fn info_line(label: &str, value: String, cx: &mut Context<SwiftLoadApp>) -> impl IntoElement {
+    div()
+        .flex()
+        .gap_3()
+        .child(
+            div()
+                .w(px(110.))
+                .text_xs()
+                .text_color(cx.theme().muted_foreground)
+                .child(label.to_string()),
+        )
+        .child(div().flex_1().min_w_0().text_xs().child(value))
+}
+
+fn action_button(
+    id: &'static str,
+    label: &'static str,
+    on_click: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut App) + 'static,
+) -> Button {
+    Button::new(id)
+        .small()
+        .outline()
+        .label(label)
+        .on_click(on_click)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::extract_downloadable_urls;
+
+    #[test]
+    fn concatenated_urls_are_split() {
+        assert_eq!(
+            extract_downloadable_urls("http://a.test/1.binhttp://a.test/2.binhttps://a.test/3.bin"),
+            vec![
+                "http://a.test/1.bin",
+                "http://a.test/2.bin",
+                "https://a.test/3.bin"
+            ]
+        );
+    }
+
+    #[test]
+    fn batch_series_brackets_are_preserved() {
+        assert_eq!(
+            extract_downloadable_urls("get http://a.test/file-[01-03].bin now"),
+            vec!["http://a.test/file-[01-03].bin"]
+        );
+    }
+}

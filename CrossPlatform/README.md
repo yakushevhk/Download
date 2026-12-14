@@ -1,0 +1,172 @@
+# SwiftLoad CrossPlatform (GPUI/Rust)
+
+SwiftLoad CrossPlatform is the alternative desktop client in this repository. The native Swift/SwiftUI application remains the primary macOS product; this Rust implementation uses [GPUI Kit](https://gpui-kit.com/) to run on macOS, Windows and Linux from one codebase.
+
+The interface deliberately uses a simple monochrome visual language. State is communicated through typography, position, progress shape and motion rather than accent colors.
+
+![SwiftLoad CrossPlatform main window](../docs/screenshots/crossplatform/main-light.png)
+
+## Feature set
+
+### Downloads and queues
+
+- HTTP/HTTPS downloads with metadata probing and automatic single-connection fallback
+- Multi-connection Range downloads with 1–64 parts per file
+- Pause, resume, retry, cancellation and byte-exact final merge validation
+- Replacement of expired HTTP links with size/range compatibility checks and preserved partial progress
+- Resume after application restart through persisted segment state
+- SHA-256 calculation and optional expected-checksum validation
+- Queue priorities, concurrent-download limit, automatic retry with backoff and time-of-day scheduler
+- Batch paste/import of multiple URLs and numbered series such as `file[001-100].zip`
+- Automatic category detection and category subfolders
+- Import/export of portable JSON state with URL deduplication
+- Website copier for static pages and same-host/external assets
+
+### Network control
+
+- Global bandwidth limit shared by native segments
+- Per-download bandwidth limits that can be changed while native downloads are active
+- Dynamic per-download and global rate control for the WebTorrent bridge
+- HTTP/HTTPS/SOCKS proxy configuration for native and supported external engines
+- Configurable User-Agent
+- Per-download custom headers and Referer through the local API/browser handoff
+
+### Torrents, video and media
+
+- Magnet links and local `.torrent` files through the shared WebTorrent bridge when `node` is available
+- `aria2` command-line fallback for torrents when WebTorrent is unavailable
+- Live peers, verified-piece map, per-file progress and stream URL parsing
+- Selective torrent files; changing selection restarts an active torrent with preserved on-disk data
+- Stream button opens the WebTorrent HTTP stream while downloading for cinema-style playback in the system/browser player
+- Video-site downloads through `yt-dlp` with the same broad domain support as the primary client
+- FTP/FTPS downloads through `curl`, including resume/collision-safe output names
+- Image and text-file previews in the detail pane; other file types open in the system viewer
+
+### Desktop integration
+
+- Monochrome light/dark theme
+- Transfer list, detail pane, live speed graph, interactive segment map and torrent piece map
+- Row quick actions, sorting modes, completion/failure notifications and engine-log display/copying
+- Drag-and-drop `.torrent` files or text files containing URLs into the window
+- Clipboard monitoring for copied HTTP/FTP/magnet URLs
+- Optional completion action: do nothing, reveal the file or open it
+- Open/reveal actions for macOS, Windows and Linux shells
+- Keyboard-first operation on all platforms
+
+## Screenshots
+
+| Light transfer list | Dark detail and settings |
+| --- | --- |
+| ![Main window](../docs/screenshots/crossplatform/main-light.png) | ![Detail pane](../docs/screenshots/crossplatform/detail-dark.png) |
+
+## Build and test
+
+```bash
+cd CrossPlatform
+./scripts/build.sh
+./scripts/test.sh
+cargo run -p swiftload-crossplatform
+```
+
+Useful direct commands:
+
+```bash
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+cargo build --release -p swiftload-crossplatform
+```
+
+## Packages
+
+```bash
+./scripts/package.sh
+```
+
+- macOS: `dist/SwiftLoad-CrossPlatform.app` and `SwiftLoad-CrossPlatform-macOS.zip`
+- Linux: `SwiftLoad-CrossPlatform-linux.tar.gz` with a portable directory layout
+- Windows: `SwiftLoad-CrossPlatform-windows.zip` with a portable directory layout
+
+Packages include `Resources/WebTorrentBridge` when it exists in the checkout. Build Windows artifacts on Windows (or the CI Windows runner); cross-compilation from macOS is not assumed. macOS builds are ad-hoc signed unless a signing identity is added by the packager.
+
+CI builds the Rust workspace on macOS and packages it on macOS, Ubuntu and Windows runners.
+
+## External tools
+
+The native HTTP engine works without external tools. Optional engines are used when available:
+
+```bash
+# macOS
+brew install yt-dlp aria2 curl node ffmpeg
+
+# Windows example
+winget install yt-dlp aria2 ffmpeg
+# install Node.js and curl through their normal Windows installers
+
+# Debian/Ubuntu example
+sudo apt install yt-dlp aria2 curl nodejs ffmpeg
+```
+
+For WebTorrent streaming the app searches for `Resources/WebTorrentBridge/helper.mjs` in the source checkout or beside the packaged executable/app resources. `node` and the bridge dependencies must be present. The bridge is shared with the primary Swift application.
+
+## Browser extension API
+
+The app listens on `127.0.0.1:46123` and implements the connector API used by the SwiftLoad browser extension. If the primary Swift app already owns that port, the cross-platform client falls back to an ephemeral localhost port and shows it in the status bar; enter that port in the extension settings:
+
+- `GET /ping`
+- `GET /stats`
+- `GET /diagnostics`
+- `GET/POST /downloads`
+- `GET /downloads/<id>`
+- `GET /downloads/<id>/stream`
+- `POST /downloads/<id>/pause|resume|retry|cancel`
+- `POST /downloads/<id>/speed` with `{"bytesPerSecond": 0}`
+- `POST /downloads/<id>/priority` with `{"priority": 0}`
+- `POST /downloads/<id>/url` with `{"url": "https://…"}` to replace an expired HTTP link while preserving compatible partial progress
+- `POST /downloads/<id>/files` with `{"index": 0, "selected": false}` for selective torrent files
+- `DELETE /downloads/<id>`
+
+Protected endpoints require `X-SwiftLoad-Client: swiftload-macos`. The server binds only to loopback and does not send CORS allowances to websites; the browser extension uses its extension host permissions. Per-download header values are redacted in list/detail API responses, and state/export files are written user-private on Unix. `POST /downloads` accepts `url`, `fileName`, `category`, `parts`, `headers`, `referrer`, `speedLimitBytesPerSecond` and `checksumSHA256`.
+
+## Keyboard shortcuts
+
+macOS uses `Cmd`; Windows/Linux use `Ctrl`.
+
+| Shortcut | Action |
+| --- | --- |
+| `Cmd/Ctrl+V` | Paste URL/text and add download(s) |
+| `Cmd/Ctrl+N` | Focus URL input |
+| `Cmd/Ctrl+F` | Focus search |
+| `Enter` in URL input | Add download |
+| `Space` | Pause/resume selected transfer |
+| `Cmd/Ctrl+Shift+P` | Pause all active transfers |
+| `Cmd/Ctrl+Shift+R` | Resume all paused/failed transfers |
+| `↑` / `↓` | Move selection |
+| `Cmd/Ctrl+Alt+↑` / `↓` | Raise/lower queue priority |
+| `Cmd/Ctrl+R` | Retry selected transfer |
+| `Cmd/Ctrl+O` | Open selected file |
+| `Cmd/Ctrl+Shift+O` | Reveal selected file |
+| `Cmd/Ctrl+Backspace` | Remove selected transfer |
+| `Cmd/Ctrl+Shift+Backspace` | Clear completed transfers |
+| `Cmd/Ctrl+Shift+D` | Toggle light/dark monochrome theme |
+| `Cmd/Ctrl+Q` / `Alt+F4` | Quit |
+
+## Architecture
+
+- `crates/core`: portable download engine, persistence, queueing, checksum validation, website copying, external-process engines and local API
+- `crates/app`: GPUI desktop shell, keyboard handling and monochrome interface
+- `../Resources/WebTorrentBridge`: shared WebTorrent helper used by both clients
+
+State is stored in the platform data directory under `SwiftLoad/downloads.json`. Native segmented downloads use hidden `.swiftload-<uuid>` part directories and merge them only after every segment is complete.
+
+## Current differences from the primary Swift client
+
+The cross-platform client covers the core downloader, torrent/video engines, browser API and most power-user workflows, but it is not yet a pixel-for-pixel replacement for the native macOS app:
+
+- no menu-bar/tray controller yet
+- no embedded QuickLook/video player; image/text previews are inline and media opens through the system or stream URL
+- no multi-select range operations or drag reordering; priority shortcuts and mass pause/resume are available
+- browser link drag-and-drop depends on what the operating system exposes; `.torrent` files and text/URL-list files are supported directly
+- the website copier is static and does not execute JavaScript
+
+These differences are documented rather than hidden; the Swift app remains the reference implementation.

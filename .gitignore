@@ -8,3 +8,6 @@ xcuserdata/
 __pycache__/
 *.pyc
 Resources/WebTorrentBridge/node_modules/
+# Cross-platform Rust workspace
+CrossPlatform/target/
+CrossPlatform/dist/
