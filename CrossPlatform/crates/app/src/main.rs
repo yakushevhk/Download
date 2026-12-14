@@ -57,6 +57,25 @@ fn open_url(url: &str) {
     }
 }
 
+fn start_api(
+    manager: &DownloadManager,
+    enabled: bool,
+    preferred_port: u16,
+) -> (Option<ApiServer>, String) {
+    if !enabled {
+        return (None, "Local API disabled".into());
+    }
+    let api = ApiServer::start(manager.clone(), preferred_port)
+        .or_else(|_| ApiServer::start(manager.clone(), 0))
+        .ok();
+    let status = match api.as_ref().map(ApiServer::port) {
+        Some(port) if port == preferred_port => format!("Ready · API localhost:{port}"),
+        Some(port) => format!("API port {preferred_port} is busy; using localhost port {port}"),
+        None => "Local API unavailable".into(),
+    };
+    (api, status)
+}
+
 fn main() {
     env_logger::init();
     gpui_kit::application()
@@ -270,6 +289,7 @@ struct SwiftLoadApp {
     trackers_input: Entity<InputState>,
     schedule_start_input: Entity<InputState>,
     schedule_end_input: Entity<InputState>,
+    remote_port_input: Entity<InputState>,
     focus_handle: FocusHandle,
     speed_history: VecDeque<f64>,
     item_speed_history: HashMap<Uuid, VecDeque<f64>>,
@@ -286,15 +306,12 @@ struct SwiftLoadApp {
 
 impl SwiftLoadApp {
     fn new(manager: DownloadManager, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let api = ApiServer::start(manager.clone(), 46123)
-            .or_else(|_| ApiServer::start(manager.clone(), 0))
-            .ok();
-        let api_status = match api.as_ref().map(ApiServer::port) {
-            Some(46123) => "Ready".to_string(),
-            Some(port) => format!("API port 46123 is busy; using localhost port {port}"),
-            None => "Local API unavailable".to_string(),
-        };
         let snapshot = manager.snapshot();
+        let (api, api_status) = start_api(
+            &manager,
+            snapshot.settings.remote_control_enabled,
+            snapshot.settings.remote_control_port,
+        );
         let url_input = cx.new(|cx| InputState::new(window, cx).placeholder("https://…"));
         cx.subscribe_in(
             &url_input,
@@ -336,6 +353,7 @@ impl SwiftLoadApp {
             cx.new(|cx| InputState::new(window, cx).placeholder("Extra trackers, comma separated"));
         let schedule_start_input = cx.new(|cx| InputState::new(window, cx).placeholder("00:00"));
         let schedule_end_input = cx.new(|cx| InputState::new(window, cx).placeholder("00:00"));
+        let remote_port_input = cx.new(|cx| InputState::new(window, cx).placeholder("46123"));
         download_dir_input.update(cx, |input, cx| {
             input.set_value(
                 snapshot
@@ -413,6 +431,13 @@ impl SwiftLoadApp {
         schedule_end_input.update(cx, |input, cx| {
             input.set_value(snapshot.settings.schedule_end.clone(), window, cx);
         });
+        remote_port_input.update(cx, |input, cx| {
+            input.set_value(
+                snapshot.settings.remote_control_port.to_string(),
+                window,
+                cx,
+            );
+        });
 
         let initial_dark = snapshot.settings.monochrome_dark;
         let focus_handle = cx.focus_handle().tab_stop(true);
@@ -455,6 +480,7 @@ impl SwiftLoadApp {
             trackers_input,
             schedule_start_input,
             schedule_end_input,
+            remote_port_input,
             focus_handle,
             speed_history: VecDeque::with_capacity(120),
             item_speed_history: HashMap::new(),
@@ -853,6 +879,18 @@ impl SwiftLoadApp {
         cx.notify();
     }
 
+    fn restart_api(&mut self) {
+        self._api = None;
+        let settings = self.manager.snapshot().settings;
+        let (api, status) = start_api(
+            &self.manager,
+            settings.remote_control_enabled,
+            settings.remote_control_port,
+        );
+        self._api = api;
+        self.status_message = status.into();
+    }
+
     fn save_settings(&mut self, cx: &mut Context<Self>) {
         let dir = self.download_dir_input.read(cx).value().to_string();
         let max = self
@@ -913,6 +951,13 @@ impl SwiftLoadApp {
         let trackers = self.trackers_input.read(cx).value().to_string();
         let schedule_start = self.schedule_start_input.read(cx).value().to_string();
         let schedule_end = self.schedule_end_input.read(cx).value().to_string();
+        let remote_port = self
+            .remote_port_input
+            .read(cx)
+            .value()
+            .parse::<u16>()
+            .unwrap_or(46123)
+            .clamp(1024, u16::MAX);
         self.manager.update_settings(|settings| {
             if !dir.trim().is_empty() {
                 settings.download_directory = PathBuf::from(dir.trim());
@@ -936,8 +981,14 @@ impl SwiftLoadApp {
             settings.custom_trackers = trackers.trim().to_string();
             settings.schedule_start = schedule_start.trim().to_string();
             settings.schedule_end = schedule_end.trim().to_string();
+            settings.remote_control_port = remote_port;
         });
-        self.status_message = "Settings saved".into();
+        let settings = self.manager.snapshot().settings;
+        if settings.remote_control_port != self.snapshot.settings.remote_control_port {
+            self.restart_api();
+        } else {
+            self.status_message = "Settings saved".into();
+        }
         self.refresh_snapshot();
         cx.notify();
     }
@@ -1516,6 +1567,7 @@ impl SwiftLoadApp {
             .child(setting_row("Extra trackers", Input::new(&self.trackers_input).into_any_element()))
             .child(setting_row("Schedule start HH:MM", Input::new(&self.schedule_start_input).into_any_element()))
             .child(setting_row("Schedule end HH:MM", Input::new(&self.schedule_end_input).into_any_element()))
+            .child(setting_row("Local API port", Input::new(&self.remote_port_input).into_any_element()))
             .child(
                 div()
                     .flex()
@@ -1537,6 +1589,20 @@ impl SwiftLoadApp {
                                     settings.auto_retry = enabled;
                                 });
                                 this.status_message = if enabled { "Auto retry enabled" } else { "Auto retry disabled" }.into();
+                                this.refresh_snapshot();
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        Button::new("remote-api-toggle")
+                            .outline()
+                            .label(if self.snapshot.settings.remote_control_enabled { "Local API on" } else { "Local API off" })
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let enabled = !this.snapshot.settings.remote_control_enabled;
+                                this.manager.update_settings(|settings| {
+                                    settings.remote_control_enabled = enabled;
+                                });
+                                this.restart_api();
                                 this.refresh_snapshot();
                                 cx.notify();
                             })),

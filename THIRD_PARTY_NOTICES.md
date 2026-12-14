@@ -1,6 +1,6 @@
 # Third-Party Notices
 
-SwiftLoad bundles third-party open-source components, primarily the WebTorrent runtime dependency tree used by the embedded cinema/torrent bridge. The npm dependency versions are pinned in `Resources/WebTorrentBridge/package-lock.json`.
+SwiftLoad bundles third-party open-source components, primarily the WebTorrent runtime dependency tree used by the embedded cinema/torrent bridge. The npm dependency versions are pinned in `Resources/WebTorrentBridge/package-lock.json`. Rust/GPUI cross-platform dependency notices are generated in [`CrossPlatform/THIRD_PARTY_NOTICES.html`](CrossPlatform/THIRD_PARTY_NOTICES.html).
 
 ## License summary
 

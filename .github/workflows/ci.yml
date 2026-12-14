@@ -48,44 +48,6 @@ jobs:
             dist/SwiftLoad-*.dmg
             dist/SwiftLoad-*-SHA256SUMS.txt
           retention-days: 14
-  crossplatform-rust:
-    name: Cross-platform Rust core and GPUI app
-    runs-on: macos-latest
-    timeout-minutes: 45
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Cache Cargo
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            CrossPlatform/target
-          key: crossplatform-cargo-${{ runner.os }}-${{ hashFiles('CrossPlatform/Cargo.lock', 'CrossPlatform/Cargo.toml') }}
-          restore-keys: crossplatform-cargo-${{ runner.os }}-
-
-      - name: Format check
-        run: cargo fmt --all -- --check
-        working-directory: CrossPlatform
-
-      - name: Clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
-        working-directory: CrossPlatform
-
-      - name: Test
-        run: cargo test --workspace
-        working-directory: CrossPlatform
-
-      - name: Release build
-        run: cargo build --release -p swiftload-crossplatform
-        working-directory: CrossPlatform
-
-
   crossplatform-native-packages:
     name: Cross-platform package (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -110,6 +72,10 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y gcc g++ clang libfontconfig-dev libwayland-dev libxkbcommon-x11-dev libx11-xcb-dev libssl-dev libzstd-dev libasound2-dev libvulkan1
 
+      - name: Install macOS universal targets
+        if: ${{ matrix.os == 'macos-latest' }}
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+
       - name: Cache Cargo
         uses: actions/cache@v4
         with:
@@ -120,13 +86,24 @@ jobs:
           key: crossplatform-package-${{ runner.os }}-${{ hashFiles('CrossPlatform/Cargo.lock', 'CrossPlatform/Cargo.toml') }}
           restore-keys: crossplatform-package-${{ runner.os }}-
 
+      - name: Format check
+        if: ${{ matrix.os == 'ubuntu-latest' }}
+        run: cargo fmt --all -- --check
+        working-directory: CrossPlatform
+
+      - name: Clippy
+        if: ${{ matrix.os == 'ubuntu-latest' }}
+        run: cargo clippy --workspace --all-targets -- -D warnings
+        working-directory: CrossPlatform
+
+      - name: Test
+        if: ${{ matrix.os == 'ubuntu-latest' }}
+        run: cargo test --workspace
+        working-directory: CrossPlatform
+
       - name: Install WebTorrent bridge dependencies
         run: npm ci
         working-directory: Resources/WebTorrentBridge
-
-      - name: Build release binary
-        run: cargo build --release -p swiftload-crossplatform
-        working-directory: CrossPlatform
 
       - name: Package native artifact
         run: ./scripts/package.sh

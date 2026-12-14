@@ -506,6 +506,15 @@ where
                     .final_path
                     .or_else(|| item.final_path.clone())
                     .or_else(|| deterministic_external_path(&item))
+                    .or_else(|| {
+                        matches!(
+                            item.engine,
+                            crate::model::DownloadEngine::Aria2
+                                | crate::model::DownloadEngine::WebTorrent
+                        )
+                        .then(|| newest_directory(&item.destination, started))
+                        .flatten()
+                    })
                     .or_else(|| newest_path(&item.destination, started));
                 if let Some(path) = final_path.clone() {
                     item.final_path = Some(path.clone());
@@ -517,11 +526,15 @@ where
                     {
                         item.file_name = crate::model::sanitize_file_name(name);
                     }
-                    if item.total_size.is_none() {
-                        item.total_size = fs::metadata(&path)
-                            .ok()
-                            .map(|metadata| metadata.len())
-                            .filter(|len| *len > 0);
+                    if item.total_size.is_none() || path.is_dir() {
+                        item.total_size = if path.is_dir() {
+                            directory_size(&path).filter(|len| *len > 0)
+                        } else {
+                            fs::metadata(&path)
+                                .ok()
+                                .map(|metadata| metadata.len())
+                                .filter(|len| *len > 0)
+                        };
                         if let Some(total) = item.total_size {
                             item.downloaded = total;
                         }
@@ -595,7 +608,21 @@ fn yt_dlp_format(quality: &str) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use super::yt_dlp_format;
+    use super::{ExternalProgress, parse_external_line, yt_dlp_format};
+    use std::sync::{Arc, Mutex};
+
+    #[test]
+    fn aria_progress_lines_are_parsed() {
+        let progress = Arc::new(Mutex::new(ExternalProgress::default()));
+        parse_external_line(
+            "[#f076f4 63MiB/263MiB(24%) CN:1 SD:0 DL:57MiB ETA:3s]",
+            &progress,
+        );
+        let progress = progress.lock().unwrap();
+        assert_eq!(progress.downloaded, 63 * 1024 * 1024);
+        assert_eq!(progress.total, Some(263 * 1024 * 1024));
+        assert_eq!(progress.speed as u64, 57 * 1024 * 1024);
+    }
 
     #[test]
     fn yt_dlp_quality_formats_cover_expected_modes() {
@@ -679,6 +706,24 @@ fn parse_external_line(line: &str, progress: &Arc<Mutex<ExternalProgress>>) {
         }
         return;
     }
+    let aria = Regex::new(
+        r"([0-9.]+)(KiB|MiB|GiB|TiB)/([0-9.]+)(KiB|MiB|GiB|TiB)\(\d+%\).*DL:([0-9.]+)(KiB|MiB|GiB|TiB)",
+    )
+    .unwrap();
+    {
+        let mut guard = progress.lock().unwrap();
+        if let Some(captures) = aria.captures(line) {
+            if let (Some(downloaded), Some(total)) = (
+                parse_size(&captures[1], &captures[2]),
+                parse_size(&captures[3], &captures[4]),
+            ) {
+                guard.downloaded = downloaded;
+                guard.total = Some(total);
+            }
+            guard.speed = parse_size(&captures[5], &captures[6]).unwrap_or(0) as f64;
+            return;
+        }
+    }
     let percent = Regex::new(r"(\d+(?:\.\d+)?)%\s+of\s+~?\s*([0-9.]+)\s*([KMGT]i?B)").unwrap();
     let speed = Regex::new(r"at\s+([0-9.]+)\s*([KMGT]i?B)/s").unwrap();
     let mut guard = progress.lock().unwrap();
@@ -712,10 +757,76 @@ fn parse_size(value: &str, unit: &str) -> Option<u64> {
 
 fn deterministic_external_path(item: &DownloadItem) -> Option<PathBuf> {
     if item.engine == crate::model::DownloadEngine::Curl {
-        Some(item.destination.join(&item.file_name))
-    } else {
-        None
+        return Some(item.destination.join(&item.file_name));
     }
+    if matches!(
+        item.engine,
+        crate::model::DownloadEngine::Aria2 | crate::model::DownloadEngine::WebTorrent
+    ) {
+        let content_directory = item.destination.join(&item.file_name);
+        if content_directory.is_dir() {
+            return Some(content_directory);
+        }
+    }
+    None
+}
+
+fn directory_size(root: &Path) -> Option<u64> {
+    fn visit(path: &Path, total: &mut u64, depth: usize) {
+        if depth > 16 {
+            return;
+        }
+        let Ok(entries) = fs::read_dir(path) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let Ok(metadata) = entry.metadata() else {
+                continue;
+            };
+            if metadata.is_file() {
+                *total += metadata.len();
+            } else if metadata.is_dir()
+                && !entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with(".swiftload")
+            {
+                visit(&path, total, depth + 1);
+            }
+        }
+    }
+    let mut total = 0;
+    visit(root, &mut total, 0);
+    Some(total)
+}
+
+fn newest_directory(root: &Path, since: SystemTime) -> Option<PathBuf> {
+    let mut best: Option<(SystemTime, PathBuf)> = None;
+    let Ok(entries) = fs::read_dir(root) else {
+        return None;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Ok(metadata) = entry.metadata() else {
+            continue;
+        };
+        if !metadata.is_dir()
+            || entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with(".swiftload")
+        {
+            continue;
+        }
+        if let Ok(modified) = metadata.modified()
+            && modified >= since
+            && best.as_ref().is_none_or(|(time, _)| modified >= *time)
+        {
+            best = Some((modified, path));
+        }
+    }
+    best.map(|(_, path)| path)
 }
 
 fn newest_path(root: &Path, since: SystemTime) -> Option<PathBuf> {

@@ -204,7 +204,15 @@ pub struct DownloadSettings {
     pub schedule_end: String,
     #[serde(default = "default_completion_action")]
     pub completion_action: String,
+    #[serde(default = "default_true")]
+    pub remote_control_enabled: bool,
+    #[serde(default = "default_remote_control_port")]
+    pub remote_control_port: u16,
     pub monochrome_dark: bool,
+}
+
+fn default_remote_control_port() -> u16 {
+    46123
 }
 
 fn default_schedule_start() -> String {
@@ -264,6 +272,8 @@ impl Default for DownloadSettings {
             schedule_start: default_schedule_start(),
             schedule_end: default_schedule_end(),
             completion_action: default_completion_action(),
+            remote_control_enabled: true,
+            remote_control_port: default_remote_control_port(),
             monochrome_dark: false,
         }
     }

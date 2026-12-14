@@ -185,7 +185,7 @@ See [the full API reference](docs/api.md) for endpoints and examples.
 
 ## Cross-platform GPUI client
 
-An additional Rust/GPUI implementation for macOS, Windows and Linux lives in [`CrossPlatform/`](CrossPlatform/README.md). The native Swift/SwiftUI app documented here remains the primary macOS client; the GPUI client is the alternative monochrome cross-platform branch in the same repository.
+An additional Rust/GPUI implementation for macOS, Windows and Linux lives in [`CrossPlatform/`](CrossPlatform/README.md). The native Swift/SwiftUI app documented here remains the primary macOS client; the GPUI client is the alternative monochrome cross-platform branch in the same repository. Its macOS package is universal (`arm64 + x86_64`). Download the current cross-platform packages from the [`crossplatform-v0.1.0` release](https://github.com/yakushevhk/Download/releases/tag/crossplatform-v0.1.0).
 
 ![SwiftLoad CrossPlatform monochrome interface](docs/screenshots/crossplatform/main-light.png)
 

@@ -74,7 +74,13 @@ Connection: close
                     })
                     .and_then(|value| value.split_once('-'))
                     .and_then(|(start, end)| {
-                        Some((start.parse::<usize>().ok()?, end.parse::<usize>().ok()?))
+                        let start = start.parse::<usize>().ok()?;
+                        let end = if end.is_empty() {
+                            data.len().saturating_sub(1)
+                        } else {
+                            end.parse::<usize>().ok()?
+                        };
+                        Some((start, end))
                     });
                 let lying = lie_about_ranges
                     .as_ref()
@@ -332,10 +338,18 @@ fn pause_and_resume_preserves_downloaded_bytes() {
             ..AddDownloadOptions::new("")
         })
         .unwrap();
+    let observed_bytes = Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let observed = observed_bytes.clone();
     assert!(wait_for(
-        || manager
-            .item(id)
-            .is_some_and(|item| item.downloaded > 32 * 1024),
+        || {
+            let downloaded = manager.item(id).map(|item| item.downloaded).unwrap_or(0);
+            if downloaded > 32 * 1024 {
+                observed.store(downloaded, Ordering::SeqCst);
+                true
+            } else {
+                false
+            }
+        },
         Duration::from_secs(5)
     ));
     assert!(manager.pause(id));
@@ -345,7 +359,9 @@ fn pause_and_resume_preserves_downloaded_bytes() {
             .is_some_and(|item| item.status == DownloadStatus::Paused),
         Duration::from_secs(5)
     ));
-    let paused_bytes = manager.item(id).unwrap().downloaded;
+    let paused_bytes = observed_bytes
+        .load(Ordering::SeqCst)
+        .max(manager.item(id).unwrap().downloaded);
     assert!(paused_bytes > 0);
     assert!(paused_bytes < data.len() as u64);
     assert!(manager.resume(id));

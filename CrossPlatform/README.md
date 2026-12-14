@@ -29,6 +29,7 @@ The interface deliberately uses a simple monochrome visual language. State is co
 - Dynamic per-download and global rate control for the WebTorrent bridge
 - HTTP/HTTPS/SOCKS proxy configuration for native and supported external engines
 - Configurable User-Agent
+- Enable/disable the loopback browser-extension API and configure its port
 - Per-download custom headers and Referer through the local API/browser handoff
 
 ### Torrents, video and media
@@ -61,6 +62,8 @@ The interface deliberately uses a simple monochrome visual language. State is co
 
 ## Build and test
 
+Requirements: Rust 1.100 or newer; macOS 15 or newer for macOS builds, Windows 10 or newer with MSVC Build Tools for Windows builds, or the Ubuntu packages listed by the upstream [GPUI Kit installation guide](https://gpui-kit.com/installation) for Linux builds.
+
 ```bash
 cd CrossPlatform
 ./scripts/build.sh
@@ -79,17 +82,19 @@ cargo build --release -p swiftload-crossplatform
 
 ## Packages
 
+Current CI-built downloads are published on the [`crossplatform-v0.1.0` release page](https://github.com/yakushevhk/Download/releases/tag/crossplatform-v0.1.0). To build locally:
+
 ```bash
 ./scripts/package.sh
 ```
 
-- macOS: `dist/SwiftLoad-CrossPlatform.app` and `SwiftLoad-CrossPlatform-macOS.zip`
+- macOS: universal `arm64 + x86_64` `dist/SwiftLoad-CrossPlatform.app` and `SwiftLoad-CrossPlatform-macOS.zip` when both Rust targets are installed
 - Linux: `SwiftLoad-CrossPlatform-linux.tar.gz` with a portable directory layout
 - Windows: `SwiftLoad-CrossPlatform-windows.zip` with a portable directory layout
 
-Packages include `Resources/WebTorrentBridge` when it exists in the checkout. Build Windows artifacts on Windows (or the CI Windows runner); cross-compilation from macOS is not assumed. macOS builds are ad-hoc signed unless a signing identity is added by the packager.
+Packages include `Resources/WebTorrentBridge` when it exists in the checkout, plus `LICENSE`, the npm bridge notices and the generated Rust dependency notices in `THIRD_PARTY_NOTICES.html`. The Rust notice inventory is reproducible with `cargo about generate about.hbs` using the checked-in `about.toml`/`about.hbs`. Build Windows artifacts on Windows (or the CI Windows runner); cross-compilation from macOS is not assumed. macOS builds are ad-hoc signed unless a signing identity is added by the packager.
 
-CI builds the Rust workspace on macOS and packages it on macOS, Ubuntu and Windows runners.
+CI runs formatting, Clippy and tests on Ubuntu, then packages native artifacts on macOS, Ubuntu and Windows runners.
 
 ## External tools
 
@@ -111,7 +116,7 @@ For WebTorrent streaming the app searches for `Resources/WebTorrentBridge/helper
 
 ## Browser extension API
 
-The app listens on `127.0.0.1:46123` and implements the connector API used by the SwiftLoad browser extension. If the primary Swift app already owns that port, the cross-platform client falls back to an ephemeral localhost port and shows it in the status bar; enter that port in the extension settings:
+The app listens on `127.0.0.1:46123` by default and implements the connector API used by the SwiftLoad browser extension. The API can be disabled or moved to another localhost port in Settings. If the primary Swift app already owns the configured port, the cross-platform client falls back to an ephemeral localhost port and shows it in the status bar; enter that port in the extension settings:
 
 - `GET /ping`
 - `GET /stats`

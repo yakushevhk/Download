@@ -181,6 +181,7 @@ fn local_file_path(
         .split('/')
         .filter(|part| !part.is_empty())
         .map(crate::model::sanitize_file_name)
+        .filter(|part| !part.is_empty() && part != "." && part != "..")
         .collect::<Vec<_>>()
         .join("/");
     if file_name.is_empty() {
@@ -222,4 +223,19 @@ fn local_file_path(
         destination.join(format!("external-{host}"))
     };
     host_directory.join(file_name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::local_file_path;
+    use std::path::Path;
+
+    #[test]
+    fn traversal_like_url_segments_stay_inside_destination() {
+        let destination = Path::new("/tmp/swiftload-site");
+        let url = url::Url::parse("https://example.com/../../etc/passwd").unwrap();
+        let local = local_file_path(&url, "example.com", destination, false);
+        assert!(local.starts_with(destination), "{local:?}");
+        assert!(!local.to_string_lossy().contains(".."), "{local:?}");
+    }
 }

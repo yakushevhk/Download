@@ -2,6 +2,8 @@
 
 All notable changes to SwiftLoad are documented here. The format is inspired by [Keep a Changelog](https://keepachangelog.com/).
 
+## [Unreleased]
+
 ## [crossplatform-0.1.0] - 2026-12-14
 
 ### Added
@@ -10,10 +12,8 @@ All notable changes to SwiftLoad are documented here. The format is inspired by 
 - Monochrome transfer list, detail pane, settings, keyboard shortcuts, drag-and-drop, notifications, image/text previews, speed graphs, segment and torrent piece maps.
 - Native HTTP/HTTPS engine with multi-connection ranges, pause/resume, retries, checksums, replacement links, proxies, custom headers, bandwidth limits, categories, scheduler, batch series and website copying.
 - Shared WebTorrent bridge integration, selective torrent files, dynamic torrent rate control and stream URLs; `yt-dlp`, `curl` and `aria2` external-engine support.
-- Browser-extension-compatible loopback API, import/export JSON state and portable macOS/Linux/Windows packaging scripts.
-- CI coverage for strict formatting, Clippy, tests and native packages on macOS, Ubuntu and Windows.
-
-## [Unreleased]
+- Browser-extension-compatible loopback API with an enable/disable setting, configurable port, redacted per-download header values, user-private state/export files, import/export JSON state and portable macOS/Linux/Windows packaging scripts.
+- Universal macOS packaging when both Rust targets are installed; CI coverage for strict formatting, Clippy, tests and native packages on macOS, Ubuntu and Windows.
 
 ## [0.7.4] - 2026-12-14
 

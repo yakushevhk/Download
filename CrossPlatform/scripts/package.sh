@@ -1,14 +1,26 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-cargo build --release -p swiftload-crossplatform
 mkdir -p dist
 case "$(uname -s)" in
   Darwin)
+    binary="target/release/swiftload-crossplatform"
+    installed_targets="$(rustup target list --installed 2>/dev/null || true)"
+    if printf '%s\n' "$installed_targets" | grep -qx 'aarch64-apple-darwin' && printf '%s\n' "$installed_targets" | grep -qx 'x86_64-apple-darwin' && command -v lipo >/dev/null 2>&1; then
+      cargo build --release -p swiftload-crossplatform --target aarch64-apple-darwin
+      cargo build --release -p swiftload-crossplatform --target x86_64-apple-darwin
+      lipo -create \
+        target/aarch64-apple-darwin/release/swiftload-crossplatform \
+        target/x86_64-apple-darwin/release/swiftload-crossplatform \
+        -output target/swiftload-crossplatform-universal
+      binary="target/swiftload-crossplatform-universal"
+    else
+      cargo build --release -p swiftload-crossplatform
+    fi
     app="dist/SwiftLoad-CrossPlatform.app"
     rm -rf "$app"
     mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-    cp target/release/swiftload-crossplatform "$app/Contents/MacOS/swiftload-crossplatform"
+    cp "$binary" "$app/Contents/MacOS/swiftload-crossplatform"
     cat > "$app/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -21,7 +33,7 @@ case "$(uname -s)" in
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>0.1.0</string>
 <key>CFBundleVersion</key><string>1</string>
-<key>LSMinimumSystemVersion</key><string>13.0</string>
+<key>LSMinimumSystemVersion</key><string>15.0</string>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 PLIST
@@ -42,27 +54,38 @@ PLIST
       rm -f "$app/Contents/Resources/WebTorrentBridge/webtorrent-node_modules.tar.gz"
       find "$app/Contents/Resources/WebTorrentBridge/node_modules" \( -name '*.node' -o -name '*.dylib' \) -type f -exec codesign --force --sign - {} \; 2>/dev/null || true
     fi
+    cp ../LICENSE "$app/Contents/Resources/LICENSE" 2>/dev/null || true
+    cp ../THIRD_PARTY_NOTICES.md "$app/Contents/Resources/THIRD_PARTY_NOTICES.md" 2>/dev/null || true
+    cp THIRD_PARTY_NOTICES.html "$app/Contents/Resources/THIRD_PARTY_NOTICES.html" 2>/dev/null || true
     codesign --force --deep --sign - "$app" >/dev/null 2>&1 || true
     (cd dist && zip -qry SwiftLoad-CrossPlatform-macOS.zip SwiftLoad-CrossPlatform.app)
     shasum -a256 dist/SwiftLoad-CrossPlatform-macOS.zip
     ;;
   Linux)
+    cargo build --release -p swiftload-crossplatform
     stage="dist/SwiftLoad-CrossPlatform-linux"
     rm -rf "$stage"
     mkdir -p "$stage/Resources"
     cp target/release/swiftload-crossplatform "$stage/"
     [ ! -d ../Resources/WebTorrentBridge ] || cp -R ../Resources/WebTorrentBridge "$stage/Resources/"
     [ ! -f "$stage/Resources/WebTorrentBridge/webtorrent-node_modules.tar.gz" ] || rm -f "$stage/Resources/WebTorrentBridge/webtorrent-node_modules.tar.gz"
+    cp ../LICENSE "$stage/LICENSE" 2>/dev/null || true
+    cp ../THIRD_PARTY_NOTICES.md "$stage/THIRD_PARTY_NOTICES.md" 2>/dev/null || true
+    cp THIRD_PARTY_NOTICES.html "$stage/THIRD_PARTY_NOTICES.html" 2>/dev/null || true
     tar -C dist -czf dist/SwiftLoad-CrossPlatform-linux.tar.gz SwiftLoad-CrossPlatform-linux
     sha256sum dist/SwiftLoad-CrossPlatform-linux.tar.gz
     ;;
   MINGW*|MSYS*|CYGWIN*)
+    cargo build --release -p swiftload-crossplatform
     stage="dist/SwiftLoad-CrossPlatform-windows"
     rm -rf "$stage"
     mkdir -p "$stage/Resources"
     cp target/release/swiftload-crossplatform.exe "$stage/" 2>/dev/null || cp target/release/swiftload-crossplatform "$stage/"
     [ ! -d ../Resources/WebTorrentBridge ] || cp -R ../Resources/WebTorrentBridge "$stage/Resources/"
     [ ! -f "$stage/Resources/WebTorrentBridge/webtorrent-node_modules.tar.gz" ] || rm -f "$stage/Resources/WebTorrentBridge/webtorrent-node_modules.tar.gz"
+    cp ../LICENSE "$stage/LICENSE" 2>/dev/null || true
+    cp ../THIRD_PARTY_NOTICES.md "$stage/THIRD_PARTY_NOTICES.md" 2>/dev/null || true
+    cp THIRD_PARTY_NOTICES.html "$stage/THIRD_PARTY_NOTICES.html" 2>/dev/null || true
     if command -v zip >/dev/null 2>&1; then
       (cd dist && zip -qr SwiftLoad-CrossPlatform-windows.zip SwiftLoad-CrossPlatform-windows)
     else
