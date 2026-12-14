@@ -11,7 +11,7 @@
 <a href="https://www.swift.org/"><img alt="Swift" src="https://img.shields.io/badge/Swift-5-orange"></a>
 <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-MIT-green"></a>
 <a href="https://github.com/yakushevhk/Download/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/yakushevhk/Download/actions/workflows/ci.yml/badge.svg"></a>
-<a href="docs/testing.md"><img alt="Tests" src="https://img.shields.io/badge/tests-73%20passed%20%C2%B7%202%20skipped-brightgreen"></a>
+<a href="docs/testing.md"><img alt="Tests" src="https://img.shields.io/badge/tests-76%20passed%20%C2%B7%202%20skipped-brightgreen"></a>
 </p>
 
 <p>
@@ -27,7 +27,7 @@
 
 SwiftLoad is an open-source download manager for macOS in the spirit of Free Download Manager and Motrix. It combines a native segmented HTTP engine, torrents with cinema-style streaming, video-site downloads, browser integration, scheduling, bandwidth control and a local automation API in one SwiftUI application.
 
-> Русское резюме: нативный менеджер загрузок для macOS с многопоточным скачиванием, торрентами, просмотром видео из торрента во время докачки, YouTube/video downloads, браузерным расширением, лимитами скорости, планировщиком, шорткатами и локальным API. Готовый DMG лежит в [Releases](https://github.com/yakushevhk/Download/releases/latest).
+> Русское резюме: нативный менеджер загрузок для macOS с многопоточным скачиванием, торрентами, просмотром видео из торрента во время докачки, загрузкой роликов с 100+ популярных видео/социальных сайтов через yt-dlp, браузерным расширением, лимитами скорости, планировщиком, шорткатами и локальным API. Готовый DMG лежит в [Releases](https://github.com/yakushevhk/Download/releases/latest).
 
 ## Why SwiftLoad
 
@@ -130,7 +130,8 @@ SwiftLoad is an open-source download manager for macOS in the spirit of Free Dow
 
 ### Video and media
 
-- Download videos from YouTube, Vimeo, TikTok, Archive.org and other `yt-dlp`-supported sites.
+- Download video and audio from 100+ built-in domains: YouTube, Vimeo, TikTok, Twitch, Reddit, X/Twitter, Instagram, Facebook, VK, OK.ru, RuTube, Dzen, Bilibili, SoundCloud, Archive.org and more.
+- Add custom video domains or self-hosted PeerTube-style instances in settings; authentication cookies/headers can be forwarded to `yt-dlp` per download.
 - Quality selection: best, MP4, up to 1080p/720p, or audio-only.
 - Optional subtitles and thumbnails for video downloads.
 - Direct playback of supported video pages through `yt-dlp -g` without waiting for a full download.
@@ -218,6 +219,7 @@ Build release artifacts:
 | Build from source and package a DMG | [docs/building.md](docs/building.md) |
 | Keyboard-first workflow | [docs/shortcuts.md](docs/shortcuts.md) |
 | Browser extension install and behavior | [docs/browser-extension.md](docs/browser-extension.md) |
+| Video/audio site coverage, custom domains and cookies | [docs/video-downloads.md](docs/video-downloads.md) |
 | Localhost API and examples | [docs/api.md](docs/api.md) |
 | Reliability, retries and resume behavior | [docs/reliability.md](docs/reliability.md) |
 | Test coverage and manual regression notes | [docs/testing.md](docs/testing.md) |

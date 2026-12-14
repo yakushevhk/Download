@@ -179,10 +179,10 @@ public final class DownloadManager: ObservableObject {
             getStreamURL: { [weak self] id in
                 guard let self else { return nil }
                 if let local = await self.streamingURL(for: id) { return local }
-                guard let item = await self.downloads.first(where: { $0.id == id }),
-                      VideoPageDetector.isVideoPage(item.url) else { return nil }
+                guard let item = await self.downloads.first(where: { $0.id == id }) else { return nil }
                 let settings = await self.settings
-                return try? await VideoStreamResolver.resolve(url: item.url, proxy: settings.proxy, userAgent: settings.httpUserAgent)
+                guard VideoPageDetector.isVideoPage(item.url, additionalDomains: settings.additionalVideoDomains) else { return nil }
+                return try? await VideoStreamResolver.resolve(url: item.url, proxy: settings.proxy, userAgent: settings.httpUserAgent, customHeaders: item.customHeaders)
             }
         )
         try? server.start(port: UInt16(clamping: settings.remoteControlPort))
@@ -553,7 +553,7 @@ public final class DownloadManager: ObservableObject {
 
     private func effectiveCategory(for url: URL, requestedCategory: String) -> String {
         guard settings.autoCategorizeDownloads, requestedCategory == "Прочее" else { return requestedCategory }
-        if VideoPageDetector.isVideoPage(url), settings.categories.contains("Видео") { return "Видео" }
+        if VideoPageDetector.isVideoPage(url, additionalDomains: settings.additionalVideoDomains), settings.categories.contains("Видео") { return "Видео" }
         let ext = url.pathExtension.lowercased()
         let inferred: String?
         switch ext {
@@ -905,7 +905,7 @@ public final class DownloadManager: ObservableObject {
         if url.scheme?.lowercased() == "magnet" { return .magnet }
         if url.isFileURL, url.pathExtension.lowercased() == "torrent" { return .magnet }
         if url.scheme?.lowercased() == "ftp" { return .ftp }
-        if VideoPageDetector.isVideoPage(url) { return .video }
+        if VideoPageDetector.isVideoPage(url, additionalDomains: settings.additionalVideoDomains) { return .video }
         return nil
     }
 
@@ -939,7 +939,7 @@ public final class DownloadManager: ObservableObject {
                 customTrackers: settings.torrentNetwork.customTrackers,
                 includeUpdatedList: settings.torrentNetwork.autoUpdateTrackers
             )
-            let (process, pipe, controlInput) = try ExternalDownloadLauncher.launch(kind: kind, url: item.url, destination: item.destinationDirectory, fileName: item.fileName, proxy: settings.proxy, videoFormat: settings.videoFormat, torrentSeedMinutes: settings.torrentSeedMinutes, torrentSequentialDownload: settings.torrentSequentialDownload, videoWriteSubtitles: settings.videoWriteSubtitles, videoWriteThumbnail: settings.videoWriteThumbnail, torrentSelectedFileIndices: item.torrentSelectedFileIndices, preferredPlaybackFileIndex: item.preferredPlaybackFileIndex, rateLimitBytesPerSecond: externalRateLimit, userAgent: settings.httpUserAgent, trackers: effectiveTrackers, torrentNetwork: settings.torrentNetwork)
+            let (process, pipe, controlInput) = try ExternalDownloadLauncher.launch(kind: kind, url: item.url, destination: item.destinationDirectory, fileName: item.fileName, proxy: settings.proxy, videoFormat: settings.videoFormat, torrentSeedMinutes: settings.torrentSeedMinutes, torrentSequentialDownload: settings.torrentSequentialDownload, videoWriteSubtitles: settings.videoWriteSubtitles, videoWriteThumbnail: settings.videoWriteThumbnail, torrentSelectedFileIndices: item.torrentSelectedFileIndices, preferredPlaybackFileIndex: item.preferredPlaybackFileIndex, rateLimitBytesPerSecond: externalRateLimit, userAgent: settings.httpUserAgent, customHeaders: item.customHeaders, trackers: effectiveTrackers, torrentNetwork: settings.torrentNetwork)
             externalProcesses[id] = process
             externalControlInputs[id] = controlInput
             pipe.fileHandleForReading.readabilityHandler = { [weak self] handle in

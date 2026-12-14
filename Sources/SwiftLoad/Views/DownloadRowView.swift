@@ -53,7 +53,7 @@ struct DownloadRowView: View {
                     }
                     if item.url.scheme?.lowercased() == "magnet" || item.url.pathExtension.lowercased() == "torrent" {
                         Text("torrent")
-                    } else if VideoPageDetector.isVideoPage(item.url) {
+                    } else if VideoPageDetector.isVideoPage(item.url, additionalDomains: manager.settings.additionalVideoDomains) {
                         Text("видео")
                     }
                     if let peers = item.externalPeerCount {

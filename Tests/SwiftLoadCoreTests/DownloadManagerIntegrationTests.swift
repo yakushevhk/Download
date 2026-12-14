@@ -26,6 +26,31 @@ final class DownloadManagerIntegrationTests: XCTestCase {
         XCTAssertEqual(probe.contentType, "application/octet-stream")
     }
 
+    func testBuiltInAndCustomVideoDomainsAreCategorizedAsVideo() async throws {
+        let manager = try makeManager()
+        manager.settings.additionalVideoDomains = ["videos.example.org"]
+
+        let builtInID = try await manager.addDownload(
+            urlString: "https://www.reddit.com/r/videos/comments/abc/video/",
+            startImmediately: false,
+            probeMetadata: false
+        )
+        let customID = try await manager.addDownload(
+            urlString: "https://videos.example.org/watch/123",
+            startImmediately: false,
+            probeMetadata: false
+        )
+        let ordinaryID = try await manager.addDownload(
+            urlString: "https://example.com/file.zip",
+            startImmediately: false,
+            probeMetadata: false
+        )
+
+        XCTAssertEqual(manager.item(id: builtInID)?.category, "Видео")
+        XCTAssertEqual(manager.item(id: customID)?.category, "Видео")
+        XCTAssertEqual(manager.item(id: ordinaryID)?.category, "Архивы")
+    }
+
     func testSegmentedDownloadCompletesAndHashesCorrectly() async throws {
         let manager = try makeManager()
         let id = try await manager.addDownload(urlString: url("/file.bin").absoluteString, parts: 4, startImmediately: true)

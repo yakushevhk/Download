@@ -27,7 +27,7 @@ brew install node aria2 yt-dlp ffmpeg
 | --- | --- | --- |
 | `node` | Embedded WebTorrent bridge and cinema streaming | Only for full cinema mode |
 | `aria2c` | Fallback torrent engine | Optional |
-| `yt-dlp` | YouTube/Vimeo/TikTok/Archive.org and other video sites | Optional |
+| `yt-dlp` | YouTube, Vimeo, TikTok, VK, Reddit, Bilibili, SoundCloud and 100+ routed video/audio sites; see [video-downloads.md](video-downloads.md) | Optional |
 | `ffmpeg` | Merging/transcoding media downloaded through `yt-dlp` | Optional |
 
 Native HTTP/HTTPS segmented downloads do not require these tools.

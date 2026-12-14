@@ -2,6 +2,15 @@
 
 All notable changes to SwiftLoad are documented here. The format is inspired by [Keep a Changelog](https://keepachangelog.com/).
 
+## [Unreleased]
+
+### Added
+
+- Expanded built-in video/audio page routing from 11 domains to 100+ domains across YouTube, Vimeo, TikTok, Twitch, Reddit, X/Twitter, Instagram, Facebook, VK, OK.ru, RuTube, Dzen, Yandex Video/Music, Bilibili, Niconico, Rumble, Odysee, SoundCloud, Bandcamp, BBC, TED and other `yt-dlp`-supported platforms.
+- Additional custom video domains can be configured in Settings for rare sites, self-hosted PeerTube-style instances and corporate video portals.
+- Per-download custom HTTP headers are now forwarded to `yt-dlp` both for video downloads and direct-playback resolution, enabling cookie/authenticated extractor workflows.
+- Dedicated video-site documentation with supported-domain groups, custom-domain setup, cookies and troubleshooting.
+
 ## [0.6.2] - 2026-12-13
 
 ### Added

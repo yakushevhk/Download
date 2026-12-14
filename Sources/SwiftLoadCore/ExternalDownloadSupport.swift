@@ -37,14 +37,80 @@ public enum ExternalDownloadKind: String, Sendable {
 }
 
 public enum VideoPageDetector {
-    public static func isVideoPage(_ url: URL) -> Bool {
-        guard let host = url.host?.lowercased() else { return false }
-        let domains = [
-            "youtube.com", "youtu.be", "music.youtube.com",
-            "vimeo.com", "tiktok.com", "twitch.tv", "dailymotion.com",
-            "rutube.ru", "vkvideo.ru", "archive.org", "commons.wikimedia.org"
-        ]
-        return domains.contains { host == $0 || host.hasSuffix("." + $0) }
+    public static let builtInDomains: [String] = [
+        // Major video and social platforms
+        "youtube.com", "youtu.be", "music.youtube.com",
+        "vimeo.com", "tiktok.com", "twitch.tv", "dailymotion.com", "dai.ly",
+        "facebook.com", "fb.watch", "fb.com", "instagram.com",
+        "x.com", "twitter.com", "t.co", "reddit.com", "redd.it",
+        "pinterest.com", "pin.it", "tumblr.com", "imgur.com", "9gag.com",
+        "snapchat.com", "coub.com", "likee.video", "weibo.com", "weibo.cn",
+        "t.me", "bsky.app", "linkedin.com", "substack.com",
+
+        // Russian/CIS platforms
+        "rutube.ru", "vkvideo.ru", "vk.com", "vkplay.live",
+        "ok.ru", "odnoklassniki.ru", "my.mail.ru", "video.mail.ru",
+        "dzen.ru", "zen.yandex.ru", "music.yandex.ru",
+
+        // Asian platforms
+        "bilibili.com", "bilibili.tv", "b23.tv", "nicovideo.jp", "nico.ms",
+        "tv.naver.com", "youku.com", "iqiyi.com", "v.qq.com", "tv.kakao.com", "y.qq.com",
+
+        // Independent video, streaming and embed platforms
+        "rumble.com", "odysee.com", "lbry.tv", "bitchute.com", "streamable.com",
+        "loom.com", "wistia.com", "wistia.net", "brightcove.com", "brightcove.net",
+
+        // Music/audio platforms supported by yt-dlp
+        "soundcloud.com", "bandcamp.com", "mixcloud.com", "audiomack.com",
+
+        // News, culture, education and archives
+        "archive.org", "commons.wikimedia.org", "arte.tv", "arte.sky.it",
+        "bbc.com", "bbc.co.uk", "imdb.com", "ted.com", "vox.com", "theverge.com",
+        "kickstarter.com", "tubitv.com", "abc.net.au", "abcnews.go.com",
+        "cbc.ca", "cnn.com", "cnbc.com", "foxnews.com", "nbc.com", "nbcnews.com",
+        "nytimes.com", "washingtonpost.com", "pbs.org", "lemonde.fr", "dw.com",
+        "zdf.de", "ardmediathek.de", "france.tv", "itv.com", "channel4.com",
+        "raiplay.it", "nrk.no", "svt.se", "dr.dk", "yle.fi", "rtve.es"
+    ]
+
+    private static let yandexVideoDomains = ["yandex.ru", "yandex.com", "yandex.ua", "yandex.by", "yandex.kz"]
+
+    public static func isVideoPage(_ url: URL, additionalDomains: [String] = []) -> Bool {
+        guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
+              let host = url.host?.lowercased() else { return false }
+        let domains = normalizedDomains(builtInDomains + additionalDomains)
+        if domains.contains(where: { host == $0 || host.hasSuffix("." + $0) }) { return true }
+        if url.path.lowercased().hasPrefix("/video"),
+           yandexVideoDomains.contains(where: { host == $0 || host.hasSuffix("." + $0) }) {
+            return true
+        }
+        return false
+    }
+
+    public static func parseAdditionalDomains(_ text: String) -> [String] {
+        let parts = text.split { character in
+            character == "," || character == ";" || character == "\n" || character == "\t" || character == " "
+        }.map(String.init)
+        return normalizedDomains(parts)
+    }
+
+    public static func normalizedDomains(_ values: [String]) -> [String] {
+        var seen = Set<String>()
+        return values.compactMap { normalizedDomain($0) }.filter { seen.insert($0).inserted }
+    }
+
+    private static func normalizedDomain(_ rawValue: String) -> String? {
+        var value = rawValue.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !value.isEmpty else { return nil }
+        if value.contains("://"), let url = URL(string: value), let host = url.host {
+            value = host.lowercased()
+        }
+        value = value.split(separator: "/").first.map(String.init) ?? value
+        value = value.split(separator: ":").first.map(String.init) ?? value
+        while value.hasPrefix(".") || value.hasPrefix("*") { value.removeFirst() }
+        while value.hasSuffix(".") { value.removeLast() }
+        guard value.contains("."), !value.contains(" "), value.count <= 253 else { return nil }
+        return value
     }
 }
 
@@ -92,7 +158,19 @@ public enum ExternalDownloadLauncher {
         return nil
     }
 
-    public static func launch(kind: ExternalDownloadKind, url: URL, destination: URL, fileName: String? = nil, proxy: ProxySettings? = nil, videoFormat: VideoDownloadFormat = .best, torrentSeedMinutes: Int = 0, torrentSequentialDownload: Bool = false, videoWriteSubtitles: Bool = false, videoWriteThumbnail: Bool = false, torrentSelectedFileIndices: [Int]? = nil, preferredPlaybackFileIndex: Int? = nil, rateLimitBytesPerSecond: Int64? = nil, userAgent: String = NetworkClientIdentity.defaultUserAgent, trackers: [String] = MagnetUtilities.defaultTrackers, torrentNetwork: TorrentNetworkSettings = TorrentNetworkSettings()) throws -> (process: Process, output: Pipe, input: Pipe?) {
+    fileprivate static func commandLineHeaders(_ headers: [String: String]) -> [String] {
+        headers.keys.sorted().compactMap { rawName in
+            let name = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !name.isEmpty, name.allSatisfy({ $0.isASCII && !$0.isWhitespace && $0 != ":" }) else { return nil }
+            let value = (headers[rawName] ?? "")
+                .replacingOccurrences(of: "\r", with: " ")
+                .replacingOccurrences(of: "\n", with: " ")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            return "\(name): \(value)"
+        }
+    }
+
+    public static func launch(kind: ExternalDownloadKind, url: URL, destination: URL, fileName: String? = nil, proxy: ProxySettings? = nil, videoFormat: VideoDownloadFormat = .best, torrentSeedMinutes: Int = 0, torrentSequentialDownload: Bool = false, videoWriteSubtitles: Bool = false, videoWriteThumbnail: Bool = false, torrentSelectedFileIndices: [Int]? = nil, preferredPlaybackFileIndex: Int? = nil, rateLimitBytesPerSecond: Int64? = nil, userAgent: String = NetworkClientIdentity.defaultUserAgent, customHeaders: [String: String] = [:], trackers: [String] = MagnetUtilities.defaultTrackers, torrentNetwork: TorrentNetworkSettings = TorrentNetworkSettings()) throws -> (process: Process, output: Pipe, input: Pipe?) {
         try URLHelpers.ensureDirectory(destination)
         let process = Process()
         let pipe = Pipe()
@@ -191,6 +269,9 @@ public enum ExternalDownloadLauncher {
             if let rateLimitBytesPerSecond, rateLimitBytesPerSecond > 0 {
                 arguments.append(contentsOf: ["--limit-rate", "\(rateLimitBytesPerSecond)"])
             }
+            for header in commandLineHeaders(customHeaders) {
+                arguments.append(contentsOf: ["--add-headers", header])
+            }
             arguments.append(url.absoluteString)
             process.arguments = arguments
         case .ftp:
@@ -247,7 +328,7 @@ public enum VideoStreamResolverError: LocalizedError {
 }
 
 public enum VideoStreamResolver {
-    public static func resolve(url: URL, proxy: ProxySettings? = nil, userAgent: String = NetworkClientIdentity.defaultUserAgent) async throws -> URL {
+    public static func resolve(url: URL, proxy: ProxySettings? = nil, userAgent: String = NetworkClientIdentity.defaultUserAgent, customHeaders: [String: String] = [:]) async throws -> URL {
         try await Task.detached(priority: .utility) {
             guard let binary = ExternalToolLocator.locate("yt-dlp") else { throw VideoStreamResolverError.missingTool }
             let process = Process()
@@ -257,9 +338,12 @@ public enum VideoStreamResolver {
                 "--no-playlist",
                 "--user-agent", NetworkClientIdentity.effectiveUserAgent(userAgent),
                 "-f", "best[ext=mp4][vcodec!=none][acodec!=none]/best[vcodec!=none][acodec!=none]/best",
-                "-g",
-                url.absoluteString
+                "-g"
             ]
+            for header in ExternalDownloadLauncher.commandLineHeaders(customHeaders) {
+                arguments.append(contentsOf: ["--add-headers", header])
+            }
+            arguments.append(url.absoluteString)
             if let proxyURL = ProxySupport.commandLineURL(proxy) {
                 arguments.insert(contentsOf: ["--proxy", proxyURL], at: 0)
             }

@@ -6,7 +6,7 @@
 ./scripts/test.sh
 ```
 
-Current local verification before the 0.6.2 release: **75 tests executed, 73 passed, 0 failed, 2 skipped by design**.
+Current local verification after the video-site expansion: **78 tests executed, 76 passed, 0 failed, 2 skipped by design**.
 
 ## What is covered
 
@@ -35,7 +35,8 @@ The XCTest suite starts controlled local services and covers:
 - accurate pause accounting while throttled;
 - smooth chunking without large bandwidth bursts;
 - WebTorrent streaming of an active torrent, including early header, continuous first MiB, seek at 100 MiB and far seek at 230 MiB;
-- disk-space preflight calculations against real volume capacity.
+- disk-space preflight calculations against real volume capacity;
+- expanded video/audio domain detection, custom domain normalization and forwarding custom headers to `yt-dlp`.
 
 ## Optional live-network tests
 
@@ -81,6 +82,8 @@ For a release candidate, use the published DMG rather than the development build
 - add a real magnet while incomplete, open cinema, verify frames, peers/buffer status, subtitles when present and a far seek;
 - use the `.torrent` picker for multi-file selection and verify deselected sizes/indices;
 - download a small Archive.org video through `yt-dlp` and probe the resulting media file;
+- verify one or two newly routed video-site domains where network access permits, treating login/anti-bot/DRM failures as upstream constraints rather than app regressions;
+- add a custom video domain in settings and confirm the pasted page is categorized as video and routed to `yt-dlp`;
 - load the browser extension in a disposable profile, verify popup status/statistics, HTTP and magnet context-menu handoff, interception filters, bulk actions and scan-page-links/send-selected flow;
 - cross-check `/downloads`, actions, `/stats`, `/diagnostics` and ranged playback from `/downloads/<uuid>/stream`;
 - visually spot-check the public README screenshots, CI badge and release assets.

@@ -285,13 +285,13 @@ struct StreamingPlayerView: View {
         }
 
         guard !isResolving || force else { return }
-        guard VideoPageDetector.isVideoPage(item.url) else { return }
+        guard VideoPageDetector.isVideoPage(item.url, additionalDomains: manager.settings.additionalVideoDomains) else { return }
         isResolving = true
         errorMessage = nil
         resolutionTask?.cancel()
         resolutionTask = Task {
             do {
-                let remoteURL = try await VideoStreamResolver.resolve(url: item.url, proxy: manager.settings.proxy, userAgent: manager.settings.httpUserAgent)
+                let remoteURL = try await VideoStreamResolver.resolve(url: item.url, proxy: manager.settings.proxy, userAgent: manager.settings.httpUserAgent, customHeaders: item.customHeaders)
                 guard !Task.isCancelled else { return }
                 await MainActor.run {
                     streamURL = remoteURL

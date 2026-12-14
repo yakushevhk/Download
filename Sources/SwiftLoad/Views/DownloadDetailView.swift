@@ -308,7 +308,7 @@ struct SegmentMapDetailView: View {
     }
 
     private var itemUsesExternalDownloader: Bool {
-        item.url.scheme?.lowercased() == "magnet" || item.url.pathExtension.lowercased() == "torrent" || item.url.scheme?.lowercased() == "ftp" || VideoPageDetector.isVideoPage(item.url)
+        item.url.scheme?.lowercased() == "magnet" || item.url.pathExtension.lowercased() == "torrent" || item.url.scheme?.lowercased() == "ftp" || VideoPageDetector.isVideoPage(item.url, additionalDomains: manager.settings.additionalVideoDomains)
     }
 
     private var completedBytes: String {

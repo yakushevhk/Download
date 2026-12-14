@@ -11,6 +11,7 @@ struct SettingsView: View {
     @State private var installMessage: String?
     @State private var apiCheckMessage: String?
     @State private var customTrackersText = ""
+    @State private var additionalVideoDomainsText = ""
     @State private var trackerUpdateMessage: String?
     @State private var isUpdatingTrackers = false
     @State private var showingNetworkDiagnostics = false
@@ -39,6 +40,10 @@ struct SettingsView: View {
         .onAppear {
             categoriesText = manager.settings.categories.joined(separator: ", ")
             customTrackersText = manager.settings.torrentNetwork.customTrackers.joined(separator: "\n")
+            additionalVideoDomainsText = manager.settings.additionalVideoDomains.joined(separator: ", ")
+        }
+        .onChange(of: additionalVideoDomainsText) { _, newValue in
+            manager.settings.additionalVideoDomains = VideoPageDetector.parseAdditionalDomains(newValue)
         }
         .sheet(isPresented: $showingNetworkDiagnostics) {
             NetworkDiagnosticsView()
@@ -249,6 +254,11 @@ struct SettingsView: View {
                 }
                 Toggle("Скачивать субтитры к видео", isOn: $manager.settings.videoWriteSubtitles)
                 Toggle("Скачивать обложку к видео", isOn: $manager.settings.videoWriteThumbnail)
+                TextField("Доп. видео-домены через запятую", text: $additionalVideoDomainsText, onCommit: saveAdditionalVideoDomains)
+                    .textFieldStyle(.roundedBorder)
+                Text("Встроено более 100 популярных доменов: YouTube, Vimeo, TikTok, Twitch, Reddit, X/Twitter, Instagram, Facebook, VK, OK, RuTube, Dzen, Bilibili, SoundCloud и другие. Здесь можно добавить редкие сайты или PeerTube-инстансы, например videos.example.org.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                 Text("0 минут — не раздавать после завершения. Для объединения видео и аудио нужен ffmpeg.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -324,6 +334,10 @@ struct SettingsView: View {
     private func saveCustomTrackers() {
         manager.settings.torrentNetwork.customTrackers = TorrentTrackerList.parseTrackerList(customTrackersText)
         trackerUpdateMessage = "OK: свои трекеры сохранены"
+    }
+
+    private func saveAdditionalVideoDomains() {
+        manager.settings.additionalVideoDomains = VideoPageDetector.parseAdditionalDomains(additionalVideoDomainsText)
     }
 
     private func updateTrackersNow() {

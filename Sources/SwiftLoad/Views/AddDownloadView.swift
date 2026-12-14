@@ -30,7 +30,7 @@ struct AddDownloadView: View {
                     TextField("Имя файла (необязательно, только для одной ссылки)", text: $fileName)
                     TextField("Referer (необязательно)", text: $referrer)
                     TextField("SHA-256 для проверки (необязательно)", text: $checksum)
-                    Text("HTTP-заголовки, по одному на строку: Имя: значение")
+                    Text("HTTP-заголовки, по одному на строку: Имя: значение. Для закрытых видео-сайтов можно передать Cookie — они тоже уходят в yt-dlp.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     TextEditor(text: $headersText)

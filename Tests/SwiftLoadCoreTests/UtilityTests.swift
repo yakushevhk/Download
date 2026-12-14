@@ -111,8 +111,42 @@ final class UtilityTests: XCTestCase {
         XCTAssertTrue(settings.showMenuBarSpeed)
         XCTAssertEqual(settings.remoteControlPort, 46123)
         XCTAssertEqual(settings.maxNetworkRetries, 8)
+        XCTAssertEqual(settings.additionalVideoDomains, [])
         XCTAssertEqual(AppSettings(maxNetworkRetries: 99).maxNetworkRetries, 20)
         XCTAssertEqual(AppSettings(maxNetworkRetries: -2).maxNetworkRetries, 0)
+        XCTAssertEqual(AppSettings(additionalVideoDomains: [" HTTPS://Videos.Example.org/watch ", "*.peertube.example", "bad domain"]).additionalVideoDomains, ["videos.example.org", "peertube.example"])
+    }
+
+    func testVideoPageDetectorCoversExpandedSitesAndCustomDomains() {
+        let positives = [
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            "https://x.com/user/status/123",
+            "https://www.instagram.com/reel/abc/",
+            "https://fb.watch/abc/",
+            "https://www.reddit.com/r/videos/comments/abc/video/",
+            "https://ok.ru/video/123",
+            "https://vk.com/video123_456",
+            "https://www.bilibili.com/video/BV123",
+            "https://soundcloud.com/artist/track",
+            "https://rumble.com/vabc.html",
+            "https://www.ted.com/talks/example",
+            "https://tv.naver.com/v/123",
+            "https://odysee.com/@channel/video",
+            "https://yandex.ru/video/preview/123456",
+            "https://t.me/example_channel/123",
+            "https://bsky.app/profile/example.bsky.social/post/abc",
+            "https://www.cnn.com/2024/01/01/world/video/example",
+            "https://www.ardmediathek.de/video/example"
+        ]
+        for value in positives {
+            XCTAssertTrue(VideoPageDetector.isVideoPage(URL(string: value)!), value)
+        }
+        XCTAssertFalse(VideoPageDetector.isVideoPage(URL(string: "https://example.com/video.mp4")!))
+        XCTAssertFalse(VideoPageDetector.isVideoPage(URL(string: "ftp://example.com/video.mp4")!))
+        XCTAssertFalse(VideoPageDetector.isVideoPage(URL(string: "https://yandex.ru/search/?text=test")!))
+        XCTAssertFalse(VideoPageDetector.isVideoPage(URL(string: "https://videos.example.org/watch/123")!))
+        XCTAssertTrue(VideoPageDetector.isVideoPage(URL(string: "https://videos.example.org/watch/123")!, additionalDomains: ["videos.example.org"]))
+        XCTAssertEqual(VideoPageDetector.parseAdditionalDomains(" https://videos.example.org/watch, *.peertube.example\nbad domain "), ["videos.example.org", "peertube.example"])
     }
 
     func testBatchURLExpanderSupportsPaddingStepsAndDescendingRanges() {
@@ -218,6 +252,23 @@ final class UtilityTests: XCTestCase {
         let resolved = try await VideoStreamResolver.resolve(url: url)
         XCTAssertTrue(resolved.scheme == "http" || resolved.scheme == "https")
         XCTAssertFalse(resolved.absoluteString.isEmpty)
+    }
+
+    func testVideoLauncherPassesCustomHeadersToYtDlp() throws {
+        try XCTSkipUnless(ExternalToolInstaller.isInstalled(.ytDlp), "yt-dlp не установлен")
+        let destination = FileManager.default.temporaryDirectory.appendingPathComponent("SwiftLoadVideoHeaders-\(UUID().uuidString)", isDirectory: true)
+        let launched = try ExternalDownloadLauncher.launch(
+            kind: .video,
+            url: URL(string: "https://videos.example.org/watch/123")!,
+            destination: destination,
+            customHeaders: ["Cookie": "session=test", "X-Test": "yes", "Bad Header": "skip"]
+        )
+        let arguments = launched.process.arguments ?? []
+        launched.process.terminate()
+        XCTAssertTrue(zip(arguments, arguments.dropFirst()).contains { $0 == "--add-headers" && $1 == "Cookie: session=test" })
+        XCTAssertTrue(zip(arguments, arguments.dropFirst()).contains { $0 == "--add-headers" && $1 == "X-Test: yes" })
+        XCTAssertFalse(arguments.contains { $0.contains("Bad Header") })
+        try? FileManager.default.removeItem(at: destination)
     }
 
     func testExternalOutputParsing() {
