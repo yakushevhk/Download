@@ -13,6 +13,7 @@ All notable changes to SwiftLoad are documented here. The format is inspired by 
 - Drag-to-reorder queue rows with a monochrome drag preview; equal-priority queued transfers now start in visible queue order.
 - Native application menus for file/edit/transfer/view actions, including Settings, torrent-file picker, website copier, link replacement, copy-URL, select-all, range-extension, clear-selection/search, cancel and pause shortcuts, plus right-click transfer context menus for pause/retry/open/reveal/copy/priority/remove operations.
 - Cross-platform tray/menu-bar controller using `tray-icon`: monochrome arrow icon, live aggregate speed title, show/pause-all/resume-all/quit actions and activation on left click.
+- Windows builds now use the GUI subsystem, so launching the portable executable does not keep a spare console window open.
 
 ### Changed
 
