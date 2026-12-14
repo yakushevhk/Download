@@ -71,9 +71,9 @@ The interface deliberately uses a simple monochrome visual language. State is co
 | --- | --- |
 | ![Multi-select](../docs/screenshots/crossplatform/multi-select.png) | ![Queue drag reorder](../docs/screenshots/crossplatform/queue-reorder.png) |
 
-| Native application menu | Tray/menu-bar controller |
-| --- | --- |
-| ![Native application menu](../docs/screenshots/crossplatform/native-file-menu.png) | ![Tray controller](../docs/screenshots/crossplatform/tray-menu.png) |
+| Native File menu | Native Transfers menu | Tray/menu-bar controller |
+| --- | --- | --- |
+| ![Native File menu](../docs/screenshots/crossplatform/native-file-menu.png) | ![Native Transfers menu](../docs/screenshots/crossplatform/native-transfers-menu.png) | ![Tray controller](../docs/screenshots/crossplatform/tray-menu.png) |
 
 ## Build and test
 
