@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 import CryptoKit
 
 public enum ByteFormat {
@@ -186,15 +187,64 @@ public enum URLHelpers {
     }
 
     public static func sha256(fileAt url: URL) throws -> String {
-        let handle = try FileHandle(forReadingFrom: url)
-        defer { try? handle.close() }
+        let fd = try openReadOnly(url)
+        defer { close(fd) }
+        let buffer = UnsafeMutableRawPointer.allocate(byteCount: 1024 * 1024, alignment: 1)
+        defer { buffer.deallocate() }
         var hasher = SHA256()
         while true {
-            let chunk = try handle.read(upToCount: 1024 * 1024) ?? Data()
-            if chunk.isEmpty { break }
-            hasher.update(data: chunk)
+            let count = try readFullyAvailableChunk(from: fd, into: buffer, maximum: 1024 * 1024)
+            if count == 0 { break }
+            hasher.update(bufferPointer: UnsafeRawBufferPointer(start: buffer, count: count))
         }
         return hasher.finalize().map { String(format: "%02x", $0) }.joined()
+    }
+
+    static func appendFileContents(from sourceURL: URL, to output: FileHandle) throws -> Int64 {
+        let input = try openReadOnly(sourceURL)
+        defer { close(input) }
+        let buffer = UnsafeMutableRawPointer.allocate(byteCount: 1024 * 1024, alignment: 1)
+        defer { buffer.deallocate() }
+        var total: Int64 = 0
+        while true {
+            let count = try readFullyAvailableChunk(from: input, into: buffer, maximum: 1024 * 1024)
+            if count == 0 { break }
+            var written = 0
+            while written < count {
+                let result = write(output.fileDescriptor, buffer.advanced(by: written), count - written)
+                if result < 0 {
+                    if errno == EINTR { continue }
+                    throw posixError("write")
+                }
+                if result == 0 { throw posixError("write") }
+                written += result
+            }
+            total += Int64(count)
+        }
+        return total
+    }
+
+    private static func openReadOnly(_ url: URL) throws -> Int32 {
+        let fd = url.withUnsafeFileSystemRepresentation { path -> Int32 in
+            guard let path else { return -1 }
+            return open(path, O_RDONLY)
+        }
+        guard fd >= 0 else { throw posixError("open") }
+        return fd
+    }
+
+    private static func readFullyAvailableChunk(from fd: Int32, into buffer: UnsafeMutableRawPointer, maximum: Int) throws -> Int {
+        while true {
+            let count = read(fd, buffer, maximum)
+            if count >= 0 { return count }
+            if errno == EINTR { continue }
+            throw posixError("read")
+        }
+    }
+
+    private static func posixError(_ operation: String) -> NSError {
+        let code = errno
+        return NSError(domain: NSPOSIXErrorDomain, code: Int(code), userInfo: [NSLocalizedDescriptionKey: "\(operation) failed: \(String(cString: strerror(code)))"])
     }
 
     public static func freeDiskSpaceBytes(at url: URL) -> Int64? {

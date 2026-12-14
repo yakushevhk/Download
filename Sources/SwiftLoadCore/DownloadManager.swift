@@ -1544,14 +1544,7 @@ public final class DownloadManager: ObservableObject {
                     let size = Int64((try fileManager.attributesOfItem(atPath: segmentURL.path)[.size] as? NSNumber)?.int64Value ?? 0)
                     guard size == expected else { throw DownloadManagerError.mergeFailed }
                 }
-                let input = try FileHandle(forReadingFrom: segmentURL)
-                while true {
-                    let chunk = try input.read(upToCount: 1024 * 1024) ?? Data()
-                    if chunk.isEmpty { break }
-                    try output.write(contentsOf: chunk)
-                    written += Int64(chunk.count)
-                }
-                try input.close()
+                written += try URLHelpers.appendFileContents(from: segmentURL, to: output)
             }
             try output.synchronize()
             try output.close()

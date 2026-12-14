@@ -20,7 +20,9 @@
 <a href="docs/shortcuts.md">Keyboard shortcuts</a> ·
 <a href="docs/browser-extension.md">Browser extension</a> ·
 <a href="docs/api.md">API</a> ·
-<a href="docs/reliability.md">Reliability</a>
+<a href="docs/reliability.md">Reliability</a> ·
+<a href="docs/feature-gallery.md">Feature gallery</a> ·
+<a href="docs/benchmarks.md">Benchmarks</a>
 </p>
 
 </div>
@@ -52,6 +54,24 @@ SwiftLoad is an open-source download manager for macOS in the spirit of Free Dow
 | Dark appearance | Compact list mode |
 | --- | --- |
 | ![SwiftLoad main window in dark appearance](docs/screenshots/dark-mode.png) | ![Compact high-density download list](docs/screenshots/compact-mode.png) |
+
+### Interactive details close-up
+
+Focused captures from manual regression — each image shows exactly the control being described:
+
+| Hover speed graph | Clickable HTTP segment map |
+| --- | --- |
+| ![Speed graph hover tooltip](docs/screenshots/focused/interaction-speed-tooltip.png) | ![Selected HTTP segment](docs/screenshots/focused/interaction-segment-selection.png) |
+
+| Clickable torrent piece map | Torrent file actions |
+| --- | --- |
+| ![Selected torrent piece](docs/screenshots/focused/interaction-piece-selection.png) | ![Torrent file context actions](docs/screenshots/focused/torrent-file-context-menu.png) |
+
+| Copyable external log | Type-aware text preview |
+| --- | --- |
+| ![External helper log copy action](docs/screenshots/focused/external-log-copy.png) | ![Selectable text preview](docs/screenshots/focused/text-file-preview.png) |
+
+See the complete annotated gallery in [docs/feature-gallery.md](docs/feature-gallery.md).
 
 ### Torrents, cinema and file previews
 
@@ -85,7 +105,7 @@ SwiftLoad is an open-source download manager for macOS in the spirit of Free Dow
 
 | Shortcut help | Branded DMG installer |
 | --- | --- |
-| ![Keyboard shortcut reference inside the app](docs/screenshots/shortcuts-help.png) | ![SwiftLoad DMG installer](docs/screenshots/dmg-installer.png) |
+| ![Keyboard shortcut reference inside the app](docs/screenshots/focused/shortcuts-reference.png) | ![SwiftLoad DMG installer](docs/screenshots/dmg-installer.png) |
 
 ## Features
 
@@ -165,10 +185,10 @@ See [the full API reference](docs/api.md) for endpoints and examples.
 
 ## Download
 
-Current release: **SwiftLoad 0.7.3**
+Current release: **SwiftLoad 0.7.4**
 
 1. Open [GitHub Releases](https://github.com/yakushevhk/Download/releases/latest).
-2. Download `SwiftLoad-0.7.3.dmg` (recommended) or `SwiftLoad-macOS.zip`.
+2. Download `SwiftLoad-0.7.4.dmg` (recommended) or `SwiftLoad-macOS.zip`.
 3. Drag `SwiftLoad.app` into `Applications`.
 4. On first launch, right-click the app and choose **Open**.
 
@@ -207,7 +227,7 @@ Build release artifacts:
 
 ```sh
 ./scripts/package.sh
-# dist/SwiftLoad-0.7.3.dmg
+# dist/SwiftLoad-0.7.4.dmg
 # dist/SwiftLoad-macOS.zip
 ```
 
@@ -223,6 +243,8 @@ Build release artifacts:
 | Localhost API and examples | [docs/api.md](docs/api.md) |
 | Reliability, retries and resume behavior | [docs/reliability.md](docs/reliability.md) |
 | Test coverage and manual regression notes | [docs/testing.md](docs/testing.md) |
+| Annotated real UI examples | [docs/feature-gallery.md](docs/feature-gallery.md) |
+| Performance and resource usage | [docs/benchmarks.md](docs/benchmarks.md) |
 | Release process | [docs/releasing.md](docs/releasing.md) |
 | Architecture overview | [docs/architecture.md](docs/architecture.md) |
 

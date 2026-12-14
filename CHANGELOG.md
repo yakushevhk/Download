@@ -4,6 +4,17 @@ All notable changes to SwiftLoad are documented here. The format is inspired by 
 
 ## [Unreleased]
 
+## [0.7.4] - 2026-12-14
+
+### Fixed
+
+- Native segmented downloads now bypass URLSession response caching and merge segment files through reusable POSIX buffers instead of accumulating autoreleased `Data` chunks. In the controlled 512 MiB loopback benchmark, post-completion footprint dropped from about 622 MB in 0.7.3 to about 130 MB in 0.7.4.
+
+### Documentation
+
+- Added a focused feature gallery with cropped examples of interactive maps, previews, torrent file actions and logs.
+- Added reproducible benchmark/resource-usage notes with methodology, environment and caveats.
+
 ## [0.7.3] - 2026-12-14
 
 ### Improved

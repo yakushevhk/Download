@@ -6,7 +6,7 @@
 ./scripts/test.sh
 ```
 
-Current local verification after the video-site expansion and security/reliability polish round: **84 tests executed, 82 passed, 0 failed, 2 skipped by design**.
+Current local verification for the 0.7.4 final polish round: **84 tests executed, 82 passed, 0 failed, 2 skipped by design**; the exact packaged build also passed the broad manual regression described below.
 
 ## What is covered
 
@@ -94,6 +94,17 @@ For a release candidate, use the published DMG rather than the development build
 - visually spot-check the public README screenshots, CI badge and release assets.
 
 Merge-style imports intentionally deduplicate identical URLs; use replace-style import when the goal is to restore an exported list exactly.
+
+## Runtime benchmark harness
+
+Use the packaged-app benchmark harness when changing segment IO, merging, throttling or memory behavior:
+
+```sh
+./scripts/package.sh
+python3 scripts/benchmark_runtime.py --throughput --output /tmp/swiftload-benchmark.json
+```
+
+It copies the app, isolates/restores Application Support state, starts the deterministic Range benchmark server and writes machine-readable memory/throughput JSON. See [benchmarks.md](benchmarks.md) for current measured values and interpretation.
 
 ## CI
 

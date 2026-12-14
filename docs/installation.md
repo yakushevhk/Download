@@ -8,7 +8,7 @@
 ## Install from DMG
 
 1. Open [GitHub Releases](https://github.com/yakushevhk/Download/releases/latest).
-2. Download `SwiftLoad-0.7.3.dmg`.
+2. Download `SwiftLoad-0.7.4.dmg`.
 3. Open the image and drag `SwiftLoad.app` to `Applications`.
 4. Eject the image.
 5. On first launch, right-click `SwiftLoad.app` and choose **Open**.

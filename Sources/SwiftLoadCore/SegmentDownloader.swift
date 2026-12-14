@@ -59,6 +59,7 @@ public final class SegmentDownloader: NSObject, URLSessionDataDelegate, @uncheck
             try prepareFile()
             var request = URLRequest(url: url)
             request.timeoutInterval = 60
+            request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
             request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
             for (key, value) in headers {
                 request.setValue(value, forHTTPHeaderField: key)
@@ -73,6 +74,8 @@ public final class SegmentDownloader: NSObject, URLSessionDataDelegate, @uncheck
             configuration.timeoutIntervalForResource = 60 * 60 * 4
             configuration.timeoutIntervalForRequest = 60
             configuration.httpMaximumConnectionsPerHost = 8
+            configuration.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+            configuration.urlCache = nil
             ProxySupport.apply(proxy, to: configuration)
             let session = URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
             let task = session.dataTask(with: request)
