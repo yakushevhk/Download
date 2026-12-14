@@ -9,8 +9,9 @@ public struct RemoteDownloadOptions: Sendable {
     public var parts: Int?
     public var checksumSHA256: String?
     public var speedLimitBytesPerSecond: Int64?
+    public var headers: [String: String]
 
-    public init(url: String, referrer: String? = nil, fileName: String? = nil, category: String? = nil, parts: Int? = nil, checksumSHA256: String? = nil, speedLimitBytesPerSecond: Int64? = nil) {
+    public init(url: String, referrer: String? = nil, fileName: String? = nil, category: String? = nil, parts: Int? = nil, checksumSHA256: String? = nil, speedLimitBytesPerSecond: Int64? = nil, headers: [String: String] = [:]) {
         self.url = url
         self.referrer = referrer
         self.fileName = fileName
@@ -18,6 +19,7 @@ public struct RemoteDownloadOptions: Sendable {
         self.parts = parts
         self.checksumSHA256 = checksumSHA256
         self.speedLimitBytesPerSecond = speedLimitBytesPerSecond
+        self.headers = headers
     }
 }
 
@@ -156,14 +158,15 @@ public final class RemoteControlServer: @unchecked Sendable {
             guard let colon = line.firstIndex(of: ":") else { continue }
             headers[String(line[..<colon]).lowercased()] = String(line[line.index(after: colon)...]).trimmingCharacters(in: .whitespaces)
         }
-        let contentLength = Int(headers["content-length"] ?? "0") ?? 0
+        let contentLength = max(0, Int(headers["content-length"] ?? "0") ?? 0)
         let bodyStart = headerRange.upperBound
-        guard data.count >= bodyStart + contentLength else { return nil }
+        guard contentLength <= data.count - bodyStart else { return nil }
+        let bodyEnd = bodyStart + contentLength
         return HTTPRequest(
             method: String(parts[0]).uppercased(),
             path: String(parts[1]),
             headers: headers,
-            body: data.subdata(in: bodyStart..<(bodyStart + contentLength))
+            body: data.subdata(in: bodyStart..<bodyEnd)
         )
     }
 
@@ -263,7 +266,8 @@ public final class RemoteControlServer: @unchecked Sendable {
                 category: object["category"] as? String,
                 parts: object["parts"] as? Int,
                 checksumSHA256: object["checksumSHA256"] as? String,
-                speedLimitBytesPerSecond: (object["speedLimitBytesPerSecond"] as? NSNumber)?.int64Value ?? (object["speedLimitBytesPerSecond"] as? Int64)
+                speedLimitBytesPerSecond: (object["speedLimitBytesPerSecond"] as? NSNumber)?.int64Value ?? (object["speedLimitBytesPerSecond"] as? Int64),
+                headers: (object["headers"] as? [String: String]) ?? [:]
             )
             let id = try await addDownload(options)
             send(connection: connection, status: 200, body: "{\"ok\":true,\"id\":\"\(id.uuidString)\"}")
@@ -277,7 +281,12 @@ public final class RemoteControlServer: @unchecked Sendable {
     }
 
     private func escapeJSON(_ string: String) -> String {
-        string.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+        guard let data = try? JSONEncoder().encode(string),
+              let encoded = String(data: data, encoding: .utf8),
+              encoded.count >= 2 else {
+            return string.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+        }
+        return String(encoded.dropFirst().dropLast())
     }
 
     private func send(connection: NWConnection, status: Int, body: String) {

@@ -11,7 +11,7 @@
 <a href="https://www.swift.org/"><img alt="Swift" src="https://img.shields.io/badge/Swift-5-orange"></a>
 <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-MIT-green"></a>
 <a href="https://github.com/yakushevhk/Download/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/yakushevhk/Download/actions/workflows/ci.yml/badge.svg"></a>
-<a href="docs/testing.md"><img alt="Tests" src="https://img.shields.io/badge/tests-76%20passed%20%C2%B7%202%20skipped-brightgreen"></a>
+<a href="docs/testing.md"><img alt="Tests" src="https://img.shields.io/badge/tests-82%20passed%20%C2%B7%202%20skipped-brightgreen"></a>
 </p>
 
 <p>
@@ -165,10 +165,10 @@ See [the full API reference](docs/api.md) for endpoints and examples.
 
 ## Download
 
-Current release: **SwiftLoad 0.6.2**
+Current release: **SwiftLoad 0.7.0**
 
 1. Open [GitHub Releases](https://github.com/yakushevhk/Download/releases/latest).
-2. Download `SwiftLoad-0.6.2.dmg` (recommended) or `SwiftLoad-macOS.zip`.
+2. Download `SwiftLoad-0.7.0.dmg` (recommended) or `SwiftLoad-macOS.zip`.
 3. Drag `SwiftLoad.app` into `Applications`.
 4. On first launch, right-click the app and choose **Open**.
 
@@ -207,7 +207,7 @@ Build release artifacts:
 
 ```sh
 ./scripts/package.sh
-# dist/SwiftLoad-0.6.2.dmg
+# dist/SwiftLoad-0.7.0.dmg
 # dist/SwiftLoad-macOS.zip
 ```
 

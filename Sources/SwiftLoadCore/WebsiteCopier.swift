@@ -45,7 +45,7 @@ public enum WebsiteCopier {
 
             do {
                 var request = URLRequest(url: entry.url)
-                request.setValue("SwiftLoad/0.1", forHTTPHeaderField: "User-Agent")
+                request.setValue(NetworkClientIdentity.defaultUserAgent, forHTTPHeaderField: "User-Agent")
                 request.timeoutInterval = 30
                 let (data, response) = try await URLSession.shared.data(for: request)
                 guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {

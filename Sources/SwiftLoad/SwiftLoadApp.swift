@@ -28,7 +28,7 @@ struct SwiftLoadApp: App {
                     NotificationCenter.default.post(name: .swiftLoadPasteDownload, object: nil)
                 }
                 .keyboardShortcut("v", modifiers: [.command, .option])
-                Button("Batch import ссылок…") {
+                Button("Пакетное добавление ссылок…") {
                     NotificationCenter.default.post(name: .swiftLoadBatchImport, object: nil)
                 }
                 .keyboardShortcut("n", modifiers: [.command, .shift])

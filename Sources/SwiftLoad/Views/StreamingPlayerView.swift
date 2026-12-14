@@ -177,11 +177,6 @@ struct StreamingPlayerView: View {
             if subtitles.cues.isEmpty {
                 loadSubtitles()
             }
-            let itemDuration = player?.currentItem?.duration.seconds
-            let assetDuration = player?.currentItem?.asset.duration.seconds
-            if let duration = [itemDuration, assetDuration].compactMap({ $0 }).first(where: { $0.isFinite && $0 > 0 }) {
-                mediaDurationSeconds = duration
-            }
             recoverStalledPlaybackIfNeeded()
         }
         .onDisappear {
@@ -195,7 +190,7 @@ struct StreamingPlayerView: View {
     private var cinemaStatus: String? {
         var parts: [String] = []
         if let peers = liveItem.externalPeerCount {
-            parts.append("peers: \(peers)")
+            parts.append("пиры: \(peers)")
         }
         if let downloaded = liveItem.externalPlaybackDownloadedBytes,
            let total = liveItem.externalPlaybackTotalBytes,
@@ -231,11 +226,21 @@ struct StreamingPlayerView: View {
         playbackStallSince = nil
         mediaDurationTask?.cancel()
         mediaDurationTask = Task { @MainActor in
-            guard let asset = newPlayer.currentItem?.asset else { return }
-            guard let duration = try? await asset.load(.duration) else { return }
-            let seconds = duration.seconds
-            if seconds.isFinite, seconds > 0 {
-                mediaDurationSeconds = seconds
+            for _ in 0..<40 {
+                if Task.isCancelled { return }
+                if let asset = newPlayer.currentItem?.asset,
+                   let duration = try? await asset.load(.duration) {
+                    let seconds = duration.seconds
+                    if seconds.isFinite, seconds > 0 {
+                        mediaDurationSeconds = seconds
+                        return
+                    }
+                }
+                do {
+                    try await Task.sleep(nanoseconds: 250_000_000)
+                } catch {
+                    return
+                }
             }
         }
         loadSubtitles()
@@ -285,7 +290,18 @@ struct StreamingPlayerView: View {
         }
 
         guard !isResolving || force else { return }
-        guard VideoPageDetector.isVideoPage(item.url, additionalDomains: manager.settings.additionalVideoDomains) else { return }
+        if ["http", "https"].contains(item.url.scheme?.lowercased()),
+           DownloadManager.isMediaFileExtension(item.url.pathExtension) {
+            streamURL = item.url
+            errorMessage = nil
+            isResolving = false
+            startPlayer(with: item.url)
+            return
+        }
+        guard item.externalDownloadKind == .video || VideoPageDetector.isVideoPage(item.url, additionalDomains: manager.settings.additionalVideoDomains) else {
+            errorMessage = "Поток для этого файла пока недоступен."
+            return
+        }
         isResolving = true
         errorMessage = nil
         resolutionTask?.cancel()

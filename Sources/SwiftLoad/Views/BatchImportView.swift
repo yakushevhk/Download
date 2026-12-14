@@ -22,9 +22,9 @@ struct BatchImportView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Batch import")
+            Text("Пакетное добавление ссылок")
                 .font(.title2.bold())
-            Text("По одной ссылке на строку: HTTP/HTTPS/FTP, magnet и YouTube/video страницы.")
+            Text("По одной ссылке на строку: HTTP/HTTPS/FTP, magnet и страницы видео-сайтов.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
 

@@ -78,6 +78,31 @@ public enum DroppedURLParser {
     }
 }
 
+public enum HTTPHeaderSupport {
+    private static let tokenCharacters = Set("!#$%&'*+-.^_`|~")
+
+    public static func isValidFieldName(_ rawName: String) -> Bool {
+        let name = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return false }
+        return name.allSatisfy { character in
+            character.isASCII && (character.isLetter || character.isNumber || tokenCharacters.contains(character))
+        }
+    }
+
+    public static func sanitizedHeaders(_ headers: [String: String]) -> [String: String] {
+        headers.reduce(into: [:]) { result, pair in
+            let name = pair.key.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard isValidFieldName(name) else { return }
+            let value = pair.value
+                .replacingOccurrences(of: "\r", with: " ")
+                .replacingOccurrences(of: "\n", with: " ")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !value.isEmpty else { return }
+            result[name] = value
+        }
+    }
+}
+
 public enum URLHelpers {
     public static func isDownloadableURL(_ string: String) -> Bool {
         guard let url = URL(string: string.trimmingCharacters(in: .whitespacesAndNewlines)),
@@ -181,7 +206,8 @@ public enum URLHelpers {
     public static func hasEnoughDiskSpace(at url: URL, requiredBytes: Int64, safetyMarginBytes: Int64 = 64 * 1024 * 1024) -> Bool {
         guard requiredBytes > 0 else { return true }
         guard let freeBytes = freeDiskSpaceBytes(at: url) else { return true }
-        return freeBytes >= requiredBytes + max(0, safetyMarginBytes)
+        let margin = max(0, safetyMarginBytes)
+        return freeBytes >= requiredBytes && freeBytes - requiredBytes >= margin
     }
 
     public static func ensureDirectory(_ url: URL) throws {
@@ -247,7 +273,9 @@ public enum BatchURLExpander {
             }
             values.append(input.replacingCharacters(in: tokenRange, with: formatted))
             if values.count >= maximumExpandedURLs { break }
-            number += direction * actualStep
+            let (nextNumber, overflow) = number.addingReportingOverflow(direction * actualStep)
+            if overflow { break }
+            number = nextNumber
         }
         return values
     }
@@ -282,6 +310,7 @@ public enum AtomicJSONStore {
         } else {
             try FileManager.default.moveItem(at: temp, to: url)
         }
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
     }
 
     public static func read<T: Decodable>(_ type: T.Type, from url: URL) throws -> T {

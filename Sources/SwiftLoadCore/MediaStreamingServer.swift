@@ -130,20 +130,27 @@ public final class MediaStreamingServer: @unchecked Sendable {
         if let range = request.headers["range"], range.hasPrefix("bytes=") {
             let spec = String(range.dropFirst("bytes=".count)).split(separator: ",").first.map(String.init) ?? ""
             let bounds = spec.split(separator: "-", omittingEmptySubsequences: false).map(String.init)
+            var parsedRange = false
             if bounds.count == 2 {
-                if bounds[0].isEmpty, let suffixLength = Int64(bounds[1]), suffixLength > 0 {
-                    start = max(0, fileSize - suffixLength)
-                    end = max(-1, fileSize - 1)
-                    partial = true
+                if bounds[0].isEmpty {
+                    if let suffixLength = Int64(bounds[1]), suffixLength > 0 {
+                        start = max(0, fileSize - suffixLength)
+                        end = max(-1, fileSize - 1)
+                        partial = true
+                        parsedRange = true
+                    }
                 } else if let requestedStart = Int64(bounds[0]) {
                     start = requestedStart
-                    if !bounds[1].isEmpty, let requestedEnd = Int64(bounds[1]) {
+                    if bounds[1].isEmpty {
+                        parsedRange = true
+                    } else if let requestedEnd = Int64(bounds[1]) {
                         end = min(requestedEnd, max(-1, fileSize - 1))
+                        parsedRange = true
                     }
-                    partial = true
+                    partial = parsedRange
                 }
             }
-            if fileSize == 0 || start < 0 || start >= fileSize || end < start {
+            if !parsedRange || fileSize == 0 || start < 0 || start >= fileSize || end < start {
                 invalidRange = true
             }
         }

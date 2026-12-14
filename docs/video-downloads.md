@@ -37,7 +37,7 @@ Cookie: sessionid=example; other_cookie=example
 Referer: https://example.com/watch/123
 ```
 
-These headers are forwarded to `yt-dlp` both when downloading the video and when resolving a direct-playback stream. They are stored locally in the download metadata, so treat cookies like passwords and avoid using them on shared machines.
+These headers are forwarded to `yt-dlp` both when downloading the video and when resolving a direct-playback stream through stdin configuration rather than visible command-line arguments. They are stored locally in the download metadata with user-only file permissions, and API list responses redact their values. Treat cookies like passwords and avoid using them on shared machines.
 
 ## Quality, subtitles and thumbnails
 

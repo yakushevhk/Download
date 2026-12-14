@@ -196,6 +196,7 @@ public struct DownloadItem: Identifiable, Codable, Hashable, Sendable {
     public var externalPeerCount: Int?
     public var externalPlaybackDownloadedBytes: Int64?
     public var externalPlaybackTotalBytes: Int64?
+    public var externalDownloadKind: ExternalDownloadKind?
 
     public init(
         id: UUID = UUID(),
@@ -229,7 +230,8 @@ public struct DownloadItem: Identifiable, Codable, Hashable, Sendable {
         preferredPlaybackFileIndex: Int? = nil,
         externalPeerCount: Int? = nil,
         externalPlaybackDownloadedBytes: Int64? = nil,
-        externalPlaybackTotalBytes: Int64? = nil
+        externalPlaybackTotalBytes: Int64? = nil,
+        externalDownloadKind: ExternalDownloadKind? = nil
     ) {
         self.id = id
         self.url = url
@@ -263,6 +265,7 @@ public struct DownloadItem: Identifiable, Codable, Hashable, Sendable {
         self.externalPeerCount = externalPeerCount
         self.externalPlaybackDownloadedBytes = externalPlaybackDownloadedBytes
         self.externalPlaybackTotalBytes = externalPlaybackTotalBytes
+        self.externalDownloadKind = externalDownloadKind
     }
 
     public var progress: Double {

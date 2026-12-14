@@ -32,7 +32,7 @@ public final class SegmentDownloader: NSObject, URLSessionDataDelegate, @uncheck
     ) {
         self.segment = segment
         self.url = url
-        self.headers = headers
+        self.headers = HTTPHeaderSupport.sanitizedHeaders(headers)
         self.limiter = limiter
         self.proxy = proxy
         self.userAgent = NetworkClientIdentity.effectiveUserAgent(userAgent)

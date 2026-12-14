@@ -408,7 +408,7 @@ struct RootView: View {
                 Button("Вставить ссылку и скачать") { pasteClipboardDownloads(showErrors: true) }
                     .keyboardShortcut("v", modifiers: [.command, .option])
                 Button("Добавить torrent-файл…") { chooseTorrentFile() }
-                Button("Batch import ссылок…") { showingBatchImport = true }
+                Button("Пакетное добавление ссылок…") { showingBatchImport = true }
                 Button("Скачать сайт…") { showingWebsiteCopy = true }
                 Divider()
                 Button("Экспортировать список…") { exportList() }
@@ -689,18 +689,18 @@ struct RootView: View {
                 case 126:
                     moveSelection(delta: -1, extending: flags.contains(.shift))
                     return nil
-                case 36, 76 where flags.isEmpty:
-                    if firstSelectedItem?.finalPath != nil {
+                case 36, 76:
+                    if flags.isEmpty, firstSelectedItem?.finalPath != nil {
                         openSelectedFile()
                         return nil
                     }
-                case 49 where flags.isEmpty:
-                    if firstSelectedItem != nil {
+                case 49:
+                    if flags.isEmpty, firstSelectedItem != nil {
                         previewSelectedFile()
                         return nil
                     }
-                case 53 where flags.isEmpty:
-                    if !selectedIDs.isEmpty {
+                case 53:
+                    if flags.isEmpty, !selectedIDs.isEmpty {
                         selectedIDs.removeAll()
                         return nil
                     }

@@ -76,13 +76,11 @@ struct NetworkDiagnosticsView: View {
         isRunning = true
         task?.cancel()
         task = Task {
-            let settings = await manager.settings
-            let activeDownloads = await manager.downloads.filter { $0.status.isActive }.count
-            let peers = await manager.downloads.compactMap(\.externalPeerCount).reduce(0, +)
-            let connections = await MainActor.run { () -> Int in
-                manager.downloads.reduce(0) { partial, item in
-                    partial + (item.status == .downloading ? max(1, item.segments.count) : 0)
-                }
+            let settings = manager.settings
+            let activeDownloads = manager.downloads.filter { $0.status.isActive }.count
+            let peers = manager.downloads.compactMap(\.externalPeerCount).reduce(0, +)
+            let connections = manager.downloads.reduce(0) { partial, item in
+                partial + (item.status == .downloading ? max(1, item.segments.count) : 0)
             }
             let result = await NetworkDiagnostics.run(
                 settings: settings,

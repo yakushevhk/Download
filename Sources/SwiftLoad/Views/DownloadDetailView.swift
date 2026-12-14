@@ -27,6 +27,26 @@ struct DownloadDetailView: View {
     }
 
     private var header: some View {
+        ViewThatFits {
+            HStack(spacing: 10) {
+                headerTitle
+                Spacer()
+                actionButtons
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 10) {
+                    headerTitle
+                    Spacer()
+                }
+                HStack(spacing: 10) {
+                    Spacer()
+                    actionButtons
+                }
+            }
+        }
+    }
+
+    private var headerTitle: some View {
         HStack(spacing: 10) {
             Text("Детали загрузки")
                 .font(.headline)
@@ -35,30 +55,34 @@ struct DownloadDetailView: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .truncationMode(.middle)
-            Spacer()
-            if let onPreview {
-                Button("Превью", action: onPreview)
-                    .controlSize(.small)
-            }
-            if let onRefreshLink, canRefreshLink {
-                Button("Ссылка", action: onRefreshLink)
-                    .controlSize(.small)
-                    .help("Заменить или обновить ссылку, сохранив докачку при совпадении размера")
-            }
-            if manager.canStream(item), let onStream {
-                Button("Смотреть", action: onStream)
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
-            }
-            if let path = item.finalPath {
-                Button {
-                    NSWorkspace.shared.activateFileViewerSelecting([path])
-                } label: {
-                    Image(systemName: "finder")
-                }
+                .layoutPriority(-1)
+        }
+    }
+
+    @ViewBuilder
+    private var actionButtons: some View {
+        if let onPreview {
+            Button("Превью", action: onPreview)
                 .controlSize(.small)
-                .help("Показать в Finder")
+        }
+        if let onRefreshLink, canRefreshLink {
+            Button("Ссылка", action: onRefreshLink)
+                .controlSize(.small)
+                .help("Заменить или обновить ссылку, сохранив докачку при совпадении размера")
+        }
+        if manager.canStream(item), let onStream {
+            Button("Смотреть", action: onStream)
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+        }
+        if let path = item.finalPath {
+            Button {
+                NSWorkspace.shared.activateFileViewerSelecting([path])
+            } label: {
+                Image(systemName: "finder")
             }
+            .controlSize(.small)
+            .help("Показать в Finder")
         }
     }
 
@@ -85,7 +109,7 @@ struct DownloadDetailView: View {
                         detailCell("Создана", DateFormat.short(item.createdAt))
                         detailCell("Обновлена", DateFormat.short(item.updatedAt))
                         detailCell("Лимит", item.speedLimitBytesPerSecond.map { ByteFormat.speed(Double($0)) } ?? "Общий")
-                        detailCell("Peers", item.externalPeerCount.map(String.init) ?? "—")
+                        detailCell("Пиры", item.externalPeerCount.map(String.init) ?? "—")
                     }
                 }
 
@@ -308,7 +332,7 @@ struct SegmentMapDetailView: View {
     }
 
     private var itemUsesExternalDownloader: Bool {
-        item.url.scheme?.lowercased() == "magnet" || item.url.pathExtension.lowercased() == "torrent" || item.url.scheme?.lowercased() == "ftp" || VideoPageDetector.isVideoPage(item.url, additionalDomains: manager.settings.additionalVideoDomains)
+        item.url.scheme?.lowercased() == "magnet" || item.url.pathExtension.lowercased() == "torrent" || item.url.scheme?.lowercased() == "ftp" || item.externalDownloadKind == .video || VideoPageDetector.isVideoPage(item.url, additionalDomains: manager.settings.additionalVideoDomains)
     }
 
     private var completedBytes: String {

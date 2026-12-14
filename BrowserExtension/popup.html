@@ -3,7 +3,8 @@
 <head>
   <meta charset="utf-8">
   <style>
-    body { width: 330px; font: 13px -apple-system, BlinkMacSystemFont, sans-serif; padding: 14px; }
+    html { margin: 0; padding: 0; }
+    body { width: 330px; max-height: 580px; overflow-y: auto; box-sizing: border-box; margin: 0; font: 13px -apple-system, BlinkMacSystemFont, sans-serif; padding: 14px; }
     h1 { font-size: 16px; margin: 0 0 10px; }
     label { display: flex; gap: 8px; align-items: center; margin: 10px 0; }
     input[type="text"], input[type="number"] { width: 100%; box-sizing: border-box; padding: 6px; border: 1px solid #aaa; border-radius: 5px; }
@@ -14,7 +15,7 @@
     #status.bad { background: #ffe4e1; color: #8c1d18; }
     button { width: 100%; padding: 7px 10px; margin-top: 8px; }
     .button-row { display: flex; gap: 8px; }
-    .button-row button { margin-top: 8px; }
+    .button-row button { margin-top: 8px; flex: 1; min-width: 0; white-space: normal; }
     #scan-panel { margin-top: 9px; border: 1px solid #ddd; border-radius: 7px; padding: 7px; }
     #scan-list { max-height: 148px; overflow: auto; margin-top: 5px; }
     .scan-item { display: flex; gap: 6px; align-items: flex-start; font-size: 11px; margin: 4px 0; word-break: break-all; }

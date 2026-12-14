@@ -30,6 +30,11 @@ struct AddDownloadView: View {
                     TextField("Имя файла (необязательно, только для одной ссылки)", text: $fileName)
                     TextField("Referer (необязательно)", text: $referrer)
                     TextField("SHA-256 для проверки (необязательно)", text: $checksum)
+                    if !checksum.isEmpty && !isChecksumValid {
+                        Text("SHA-256 должен содержать 64 шестнадцатеричных символа")
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                    }
                     Text("HTTP-заголовки, по одному на строку: Имя: значение. Для закрытых видео-сайтов можно передать Cookie — они тоже уходят в yt-dlp.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -93,7 +98,7 @@ struct AddDownloadView: View {
                 Button(validURLs.count > 1 ? "Добавить \(validURLs.count)" : "Добавить") { add() }
                     .buttonStyle(.borderedProminent)
                     .keyboardShortcut(.defaultAction)
-                    .disabled(isAdding || validURLs.isEmpty)
+                    .disabled(isAdding || validURLs.isEmpty || !isChecksumValid)
             }
             .padding()
         }
@@ -111,6 +116,10 @@ struct AddDownloadView: View {
             .filter { !$0.isEmpty }
             .flatMap { BatchURLExpander.expand($0) }
             .filter { URLHelpers.isDownloadableURL($0) }
+    }
+
+    private var isChecksumValid: Bool {
+        checksum.isEmpty || (checksum.count == 64 && checksum.allSatisfy(\.isHexDigit))
     }
 
     private var customHeaders: [String: String] {

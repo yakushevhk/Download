@@ -45,7 +45,7 @@ public enum TorrentMetadataParser {
               let info = root["info"]?.dictionaryValue else {
             throw TorrentMetadataError.invalidTorrent
         }
-        let name = info["name"]?.stringValue ?? "torrent"
+        let name = sanitizedPath(info["name"]?.stringValue ?? "torrent", fallback: "torrent")
         var files: [TorrentFileInfo] = []
 
         if let list = info["files"]?.arrayValue {
@@ -53,7 +53,9 @@ public enum TorrentMetadataParser {
                 guard let dictionary = file.dictionaryValue,
                       let length = dictionary["length"]?.integerValue else { continue }
                 let components = dictionary["path"]?.arrayValue?.compactMap(\.stringValue) ?? []
-                files.append(TorrentFileInfo(path: components.isEmpty ? name : components.joined(separator: "/"), size: length))
+                let rawPath = components.joined(separator: "/")
+                let path = components.isEmpty ? name : sanitizedPath(rawPath, fallback: "_")
+                files.append(TorrentFileInfo(path: path, size: length))
             }
         } else if let length = info["length"]?.integerValue {
             files.append(TorrentFileInfo(path: name, size: length))
@@ -61,6 +63,28 @@ public enum TorrentMetadataParser {
 
         guard !files.isEmpty else { throw TorrentMetadataError.invalidTorrent }
         return TorrentMetadata(name: name, files: files)
+    }
+
+    private static func sanitizedPath(_ rawValue: String, fallback: String) -> String {
+        let components = rawValue
+            .split(whereSeparator: { $0 == "/" || $0 == "\\" })
+            .map(String.init)
+            .map(sanitizedComponent)
+            .filter { !$0.isEmpty }
+        return components.isEmpty ? fallback : components.joined(separator: "/")
+    }
+
+    private static func sanitizedComponent(_ rawValue: String) -> String {
+        let value = String(rawValue.map { character in
+            let isControl = character.unicodeScalars.contains { $0.value < 32 || $0.value == 127 }
+            if isControl || character == "/" || character == "\\" { return "_" }
+            return character
+        })
+        if value.isEmpty { return "" }
+        if value.allSatisfy({ $0 == "." }) {
+            return String(repeating: "_", count: value.count)
+        }
+        return value
     }
 }
 

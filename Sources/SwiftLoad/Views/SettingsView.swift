@@ -167,11 +167,11 @@ struct SettingsView: View {
                     .border(Color.secondary.opacity(0.25))
                 Button("Сохранить свои трекеры", action: saveCustomTrackers)
                     .controlSize(.small)
-                Stepper("TCP port: \(manager.settings.torrentNetwork.torrentPort == 0 ? "random" : String(manager.settings.torrentNetwork.torrentPort))", value: $manager.settings.torrentNetwork.torrentPort, in: 0...65535)
-                Stepper("DHT port: \(manager.settings.torrentNetwork.dhtPort == 0 ? "random" : String(manager.settings.torrentNetwork.dhtPort))", value: $manager.settings.torrentNetwork.dhtPort, in: 0...65535)
-                Stepper("Максимум peers: \(manager.settings.torrentNetwork.maxConnections)", value: $manager.settings.torrentNetwork.maxConnections, in: 10...500)
-                Toggle("UPnP port mapping", isOn: $manager.settings.torrentNetwork.enableUPnP)
-                Toggle("NAT-PMP port mapping", isOn: $manager.settings.torrentNetwork.enableNATpmp)
+                Stepper("TCP-порт: \(manager.settings.torrentNetwork.torrentPort == 0 ? "случайный" : String(manager.settings.torrentNetwork.torrentPort))", value: $manager.settings.torrentNetwork.torrentPort, in: 0...65535)
+                Stepper("DHT-порт: \(manager.settings.torrentNetwork.dhtPort == 0 ? "случайный" : String(manager.settings.torrentNetwork.dhtPort))", value: $manager.settings.torrentNetwork.dhtPort, in: 0...65535)
+                Stepper("Максимум пиров: \(manager.settings.torrentNetwork.maxConnections)", value: $manager.settings.torrentNetwork.maxConnections, in: 10...500)
+                Toggle("Проброс порта UPnP", isOn: $manager.settings.torrentNetwork.enableUPnP)
+                Toggle("Проброс порта NAT-PMP", isOn: $manager.settings.torrentNetwork.enableNATpmp)
                 Text("Порты применяются к новым torrent-загрузкам. UPnP/NAT-PMP выполняет WebTorrent; доступность зависит от роутера.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -265,7 +265,7 @@ struct SettingsView: View {
             }
 
             Section("Внешние загрузчики") {
-                toolRow(.node, description: "WebTorrent cinema mode и потоковое воспроизведение torrent")
+                toolRow(.node, description: "WebTorrent cinema-режим и потоковое воспроизведение torrent")
                 toolRow(.aria2, description: "Резервный magnet/torrent-загрузчик")
                 toolRow(.ytDlp, description: "Видео с YouTube, Vimeo, TikTok и других сайтов")
                 if let installMessage {

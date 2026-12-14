@@ -192,6 +192,47 @@ final class UtilityTests: XCTestCase {
         XCTAssertEqual(state.statistics.totalBytesDownloaded, 0)
     }
 
+    func testCorruptedDownloadStoreStateIsBackedUpBeforeFallback() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("SwiftLoadStoreTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let stateURL = directory.appendingPathComponent("state.json")
+        try Data("not-json".utf8).write(to: stateURL)
+
+        let state = DownloadStore(stateURL: stateURL).load()
+        XCTAssertTrue(state.downloads.isEmpty)
+        let backups = try FileManager.default.contentsOfDirectory(atPath: directory.path).filter { $0.contains("corrupted-") }
+        XCTAssertEqual(backups.count, 1)
+        let backupPermissions = try XCTUnwrap(FileManager.default.attributesOfItem(atPath: directory.appendingPathComponent(backups[0]).path)[.posixPermissions] as? NSNumber)
+        XCTAssertEqual(backupPermissions.intValue & 0o777, 0o600)
+    }
+
+    func testAtomicJSONStoreWritesUserOnlyFilePermissions() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("SwiftLoadJSONTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("state.json")
+        try AtomicJSONStore.write(["secret": "value"], to: file)
+        let permissions = try XCTUnwrap(FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions] as? NSNumber)
+        XCTAssertEqual(permissions.intValue & 0o777, 0o600)
+    }
+
+    func testHTTPHeaderSupportDropsInvalidNamesAndNormalizesValues() {
+        let headers = HTTPHeaderSupport.sanitizedHeaders([
+            "Cookie": "session=test",
+            "X-Test": " yes\nno ",
+            "Bad Header": "drop",
+            "Bad\nHeader": "drop",
+            "": "drop",
+            "X-Empty": ""
+        ])
+        XCTAssertEqual(headers["Cookie"], "session=test")
+        XCTAssertEqual(headers["X-Test"], "yes no")
+        XCTAssertNil(headers["Bad Header"])
+        XCTAssertNil(headers["Bad\nHeader"])
+        XCTAssertNil(headers["X-Empty"])
+    }
+
     func testMagnetURLAndDisplayName() {
         let magnet = "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=ubuntu.iso"
         XCTAssertTrue(URLHelpers.isDownloadableURL(magnet))
@@ -244,6 +285,16 @@ final class UtilityTests: XCTestCase {
         invalidRequest.setValue("bytes=99999-", forHTTPHeaderField: "Range")
         let (_, invalidResponse) = try await session.data(for: invalidRequest)
         XCTAssertEqual((invalidResponse as? HTTPURLResponse)?.statusCode, 416)
+
+        var malformedRequest = URLRequest(url: base)
+        malformedRequest.setValue("bytes=abc-def", forHTTPHeaderField: "Range")
+        let (_, malformedResponse) = try await session.data(for: malformedRequest)
+        XCTAssertEqual((malformedResponse as? HTTPURLResponse)?.statusCode, 416)
+
+        var emptySuffixRequest = URLRequest(url: base)
+        emptySuffixRequest.setValue("bytes=-0", forHTTPHeaderField: "Range")
+        let (_, emptySuffixResponse) = try await session.data(for: emptySuffixRequest)
+        XCTAssertEqual((emptySuffixResponse as? HTTPURLResponse)?.statusCode, 416)
     }
 
     func testVideoStreamResolverReturnsPlayableURL() async throws {
@@ -265,9 +316,12 @@ final class UtilityTests: XCTestCase {
         )
         let arguments = launched.process.arguments ?? []
         launched.process.terminate()
-        XCTAssertTrue(zip(arguments, arguments.dropFirst()).contains { $0 == "--add-headers" && $1 == "Cookie: session=test" })
-        XCTAssertTrue(zip(arguments, arguments.dropFirst()).contains { $0 == "--add-headers" && $1 == "X-Test: yes" })
-        XCTAssertFalse(arguments.contains { $0.contains("Bad Header") })
+        XCTAssertTrue(zip(arguments, arguments.dropFirst()).contains { $0 == "--config-locations" && $1 == "-" })
+        XCTAssertFalse(arguments.contains { $0.contains("session=test") || $0.contains("X-Test") || $0.contains("Bad Header") })
+        let configuration = try XCTUnwrap(ExternalDownloadLauncher.ytDlpHeaderConfiguration(["Cookie": "session=test", "X-Test": "yes", "Bad Header": "skip"]))
+        XCTAssertTrue(configuration.contains("--add-headers 'Cookie: session=test'"))
+        XCTAssertTrue(configuration.contains("--add-headers 'X-Test: yes'"))
+        XCTAssertFalse(configuration.contains("Bad Header"))
         try? FileManager.default.removeItem(at: destination)
     }
 
@@ -420,5 +474,28 @@ final class UtilityTests: XCTestCase {
         XCTAssertEqual(metadata.name, "Multi Video Test")
         XCTAssertEqual(metadata.files.map(\.path), ["small.mp4", "large.mp4", "notes.txt"])
         XCTAssertEqual(metadata.files.map(\.size), [100, 200, 10])
+    }
+
+    func testTorrentMetadataParserSanitizesTraversalAndEmptyPathComponents() throws {
+        func bencodeString(_ value: String) -> String { "\(value.utf8.count):\(value)" }
+        func torrentData(name: String, paths: [[String]]) -> Data {
+            let files = "l" + paths.map { components in
+                "d6:lengthi1e4:pathl" + components.map(bencodeString).joined() + "ee"
+            }.joined() + "e"
+            let info = "d4:name" + bencodeString(name) + "5:files" + files + "e"
+            return Data(("d4:info" + info + "e").utf8)
+        }
+
+        let metadata = try TorrentMetadataParser.parse(data: torrentData(
+            name: "../evil-root",
+            paths: [["..", "evil.txt"], [""], ["nested", "..", "file.txt"], ["normal.txt"]]
+        ))
+        XCTAssertEqual(metadata.name, "__/evil-root")
+        XCTAssertEqual(metadata.files.map(\.path), ["__/evil.txt", "_", "nested/__/file.txt", "normal.txt"])
+        XCTAssertFalse(metadata.files.map(\.path).contains { $0.isEmpty })
+
+        let singleFile = try TorrentMetadataParser.parse(data: Data("d4:infod4:name2:..6:lengthi1eee".utf8))
+        XCTAssertEqual(singleFile.name, "__")
+        XCTAssertEqual(singleFile.files.first?.path, "__")
     }
 }

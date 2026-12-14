@@ -6,7 +6,7 @@
 ./scripts/test.sh
 ```
 
-Current local verification after the video-site expansion: **78 tests executed, 76 passed, 0 failed, 2 skipped by design**.
+Current local verification after the video-site expansion and security/reliability polish round: **84 tests executed, 82 passed, 0 failed, 2 skipped by design**.
 
 ## What is covered
 
@@ -36,7 +36,11 @@ The XCTest suite starts controlled local services and covers:
 - smooth chunking without large bandwidth bursts;
 - WebTorrent streaming of an active torrent, including early header, continuous first MiB, seek at 100 MiB and far seek at 230 MiB;
 - disk-space preflight calculations against real volume capacity;
-- expanded video/audio domain detection, custom domain normalization and forwarding custom headers to `yt-dlp`.
+- expanded video/audio domain detection, custom domain normalization and forwarding custom headers to `yt-dlp`;
+- torrent path traversal/empty-component sanitization and selective-file cleanup containment;
+- byte-identical preservation of pre-existing unselected torrent files through copy-on-write shadow storage during overlapping piece downloads;
+- malformed media-range rejection, user-only state-file permissions and corrupted-state backup recovery;
+- remote API custom-header forwarding with redacted list responses, safe request-length parsing and standards-compliant JSON decoding.
 
 ## Optional live-network tests
 

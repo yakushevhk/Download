@@ -74,8 +74,8 @@ async function loadStats() {
       `скорость: ${formatSpeed(stats.currentSpeedBytesPerSecond)}`,
       `ошибок: ${stats.failedDownloads}`
     ];
-    if (Number(stats.activeConnections) > 0) parts.push(`conn: ${stats.activeConnections}`);
-    if (Number(stats.torrentPeers) > 0) parts.push(`peers: ${stats.torrentPeers}`);
+    if (Number(stats.activeConnections) > 0) parts.push(`соединения: ${stats.activeConnections}`);
+    if (Number(stats.torrentPeers) > 0) parts.push(`пиры: ${stats.torrentPeers}`);
     statsNode.textContent = parts.join(" · ");
   } catch (_) {
     statsNode.textContent = "";
@@ -118,9 +118,13 @@ async function performMassAction(action, statuses, label) {
     if (!response.ok) throw new Error();
     const downloads = await response.json();
     const targets = downloads.filter((item) => statuses.includes(item.status));
-    await Promise.all(targets.map((item) => apiFetch(`/downloads/${item.id}/${action}`, { method: "POST" })));
-    statusNode.textContent = `${label}: ${targets.length}`;
-    statusNode.className = "ok";
+    const results = await Promise.allSettled(targets.map((item) => apiFetch(`/downloads/${item.id}/${action}`, { method: "POST" }).then((response) => {
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    })));
+    const succeeded = results.filter((result) => result.status === "fulfilled").length;
+    const failed = results.length - succeeded;
+    statusNode.textContent = failed ? `${label}: ${succeeded}, ошибок: ${failed}` : `${label}: ${succeeded}`;
+    statusNode.className = failed ? "bad" : "ok";
     setTimeout(ping, 700);
   } catch (_) {
     statusNode.textContent = "SwiftLoad не отвечает";
@@ -141,7 +145,7 @@ diagnosticsButton.addEventListener("click", async () => {
     if (!response.ok) throw new Error();
     const report = await response.json();
     const speed = report.measuredBytesPerSecond ? formatSpeed(report.measuredBytesPerSecond) : "нет данных";
-    statsNode.textContent = `Интернет: ${report.internetReachable ? "OK" : "ошибка"} · скорость: ${speed} · conn: ${report.activeConnections || 0} · peers: ${report.torrentPeers || 0}`;
+    statsNode.textContent = `Интернет: ${report.internetReachable ? "OK" : "ошибка"} · скорость: ${speed} · соединения: ${report.activeConnections || 0} · пиры: ${report.torrentPeers || 0}`;
   } catch (_) {
     statsNode.textContent = "Диагностика не удалась";
   } finally {
@@ -290,12 +294,21 @@ sendSelectedButton.addEventListener("click", async () => {
 sendPageButton.addEventListener("click", async () => {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!tab?.url) return;
-  await apiFetch("/downloads", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ url: tab.url, referrer: tab.url })
-  });
-  window.close();
+  sendPageButton.disabled = true;
+  try {
+    const response = await apiFetch("/downloads", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url: tab.url, referrer: tab.url })
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    window.close();
+  } catch (_) {
+    statusNode.textContent = "Не удалось отправить страницу в SwiftLoad";
+    statusNode.className = "bad";
+  } finally {
+    sendPageButton.disabled = false;
+  }
 });
 
 ping();

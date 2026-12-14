@@ -115,8 +115,6 @@ chrome.downloads.onCreated.addListener(async (item) => {
   await cancelBrowserDownload(item.id);
   try {
     await sendToSwiftLoad(item.url, item.referrer);
-    await eraseBrowserDownload(item.id);
-    flashBadge("↓", "#1c62b9");
   } catch (_) {
     flashBadge("!", "#b3261e", 1800);
     try {
@@ -126,5 +124,13 @@ chrome.downloads.onCreated.addListener(async (item) => {
     } catch (_) {
       // Keep the extension quiet if Chrome cannot restart the original URL.
     }
+    return;
   }
+
+  try {
+    await eraseBrowserDownload(item.id);
+  } catch (_) {
+    // SwiftLoad already owns the download; failing to erase a cancelled browser entry is harmless.
+  }
+  flashBadge("↓", "#1c62b9");
 });

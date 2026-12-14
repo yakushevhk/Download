@@ -4,12 +4,30 @@ All notable changes to SwiftLoad are documented here. The format is inspired by 
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-13
+
 ### Added
 
 - Expanded built-in video/audio page routing from 11 domains to 100+ domains across YouTube, Vimeo, TikTok, Twitch, Reddit, X/Twitter, Instagram, Facebook, VK, OK.ru, RuTube, Dzen, Yandex Video/Music, Bilibili, Niconico, Rumble, Odysee, SoundCloud, Bandcamp, BBC, TED and other `yt-dlp`-supported platforms.
 - Additional custom video domains can be configured in Settings for rare sites, self-hosted PeerTube-style instances and corporate video portals.
 - Per-download custom HTTP headers are now forwarded to `yt-dlp` both for video downloads and direct-playback resolution, enabling cookie/authenticated extractor workflows.
 - Dedicated video-site documentation with supported-domain groups, custom-domain setup, cookies and troubleshooting.
+- Remote API `POST /downloads` now accepts optional per-download `headers`; list responses redact header values instead of exposing cookies or tokens back to API clients.
+- Direct HTTP/HTTPS media URLs can be opened in the stream player even while a separate download of the same file is still in progress.
+- Browser extension 0.3.3 with more reliable handoff/error reporting; detail-panel actions now move to a second row instead of clipping in narrow windows.
+
+### Fixed
+
+- Torrent metadata paths are sanitized consistently with the WebTorrent bridge, preventing traversal or empty-path components from affecting selective-file cleanup and playback lookup.
+- Selective torrent cleanup now tracks artifacts created by the current download and never deletes unselected files that already existed in the destination folder. WebTorrent also writes overlapping piece data for pre-existing unselected files into a temporary copy-on-write shadow file, so invalid or partial user files at the same path are not expanded or overwritten. The aria2 fallback explicitly keeps overwrite/integrity-rewrite behavior disabled rather than risking user-owned files.
+- Corrupted download-state JSON is copied to a timestamped backup before recovery; state, export and backup JSON files are written with user-only `0600` permissions because they can contain sensitive headers or cookies.
+- Cookie/custom headers are passed to `yt-dlp` through stdin configuration instead of process command-line arguments, reducing local process-list exposure.
+- Failed checksum verification no longer leaves a partial merged output file behind.
+- Media streaming rejects malformed byte ranges with HTTP 416 instead of falling back to a full-file response.
+- Remote Control request parsing now rejects invalid or oversized content lengths safely, and JSON error/stream responses use standards-compliant escaping.
+- Browser extension popup scrolls correctly in small windows, reports failed page handoffs and mass-action errors, and avoids duplicate browser restarts after a successful SwiftLoad handoff.
+- Shift+Return/Escape keyboard handling in the main window no longer depends on a broken SwiftUI key-equivalent pattern.
+- Website copier now uses the shared application User-Agent instead of a stale hardcoded version string.
 
 ## [0.6.2] - 2026-12-13
 

@@ -18,11 +18,21 @@ public final class DownloadStore: @unchecked Sendable {
     public func load() -> PersistedState {
         lock.lock()
         defer { lock.unlock() }
-        guard FileManager.default.fileExists(atPath: stateURL.path),
-              let state = try? AtomicJSONStore.read(PersistedState.self, from: stateURL) else {
+        guard FileManager.default.fileExists(atPath: stateURL.path) else {
             return PersistedState(downloads: [], settings: AppSettings())
         }
-        return state
+        do {
+            let state = try AtomicJSONStore.read(PersistedState.self, from: stateURL)
+            try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: stateURL.path)
+            return state
+        } catch {
+            let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
+            let backupURL = stateURL.deletingPathExtension()
+                .appendingPathExtension("corrupted-\(stamp).json")
+            try? FileManager.default.copyItem(at: stateURL, to: backupURL)
+            try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: backupURL.path)
+            return PersistedState(downloads: [], settings: AppSettings())
+        }
     }
 
     public func save(_ state: PersistedState) {

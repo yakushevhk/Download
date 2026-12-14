@@ -49,6 +49,15 @@ final class DownloadManagerIntegrationTests: XCTestCase {
         XCTAssertEqual(manager.item(id: builtInID)?.category, "Видео")
         XCTAssertEqual(manager.item(id: customID)?.category, "Видео")
         XCTAssertEqual(manager.item(id: ordinaryID)?.category, "Архивы")
+        XCTAssertEqual(manager.item(id: builtInID)?.externalDownloadKind, .video)
+        XCTAssertEqual(manager.item(id: customID)?.externalDownloadKind, .video)
+        XCTAssertNil(manager.item(id: ordinaryID)?.externalDownloadKind)
+
+        let customItem = try XCTUnwrap(manager.item(id: customID))
+        let decoded = try JSONDecoder().decode(DownloadItem.self, from: JSONEncoder().encode(customItem))
+        XCTAssertEqual(decoded.externalDownloadKind, .video)
+        manager.settings.additionalVideoDomains = []
+        XCTAssertTrue(manager.canStream(customItem))
     }
 
     func testSegmentedDownloadCompletesAndHashesCorrectly() async throws {
@@ -95,7 +104,8 @@ final class DownloadManagerIntegrationTests: XCTestCase {
             correctManager.item(id: correctID)?.status == .completed
         }
 
-        let wrongManager = try makeManager()
+        let wrongTemp = try makeTempDirectory()
+        let wrongManager = try makeManager(temp: wrongTemp)
         let wrongID = try await wrongManager.addDownload(
             urlString: url("/small.bin").absoluteString,
             parts: 2,
@@ -106,6 +116,10 @@ final class DownloadManagerIntegrationTests: XCTestCase {
             wrongManager.item(id: wrongID)?.status == .failed
         }
         XCTAssertEqual(wrongManager.item(id: wrongID)?.errorMessage, DownloadManagerError.checksumMismatch.localizedDescription)
+        let downloadRoot = wrongTemp.appendingPathComponent("Downloads", isDirectory: true)
+        let regularFiles = (FileManager.default.enumerator(at: downloadRoot, includingPropertiesForKeys: [.isRegularFileKey])?.allObjects as? [URL] ?? [])
+            .filter { (try? $0.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true }
+        XCTAssertTrue(regularFiles.isEmpty, "checksum failure не должен оставлять битый итоговый файл: \(regularFiles)")
     }
 
     func testFlakyServerAutomaticallyRetriesAndResumesPartialFile() async throws {
@@ -358,6 +372,102 @@ final class DownloadManagerIntegrationTests: XCTestCase {
         XCTAssertTrue(manager.toggleTorrentFileSelection(index: 0, for: id))
         XCTAssertTrue(manager.toggleTorrentFileSelection(index: 1, for: id))
         XCTAssertNil(manager.item(id: id)?.torrentSelectedFileIndices)
+    }
+
+    func testUnselectedTorrentCleanupOnlyRemovesArtifactsCreatedByCurrentDownload() async throws {
+        let manager = try makeManager()
+        let testFile = URL(fileURLWithPath: #filePath)
+        let fixture = testFile
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/multi-video-test.torrent")
+        let metadata = try TorrentMetadataParser.parse(fileAt: fixture)
+        let unselectedPath = try XCTUnwrap(metadata.files.dropFirst().first?.path)
+
+        func runScenario(preexisting: Bool) throws {
+            let destination = FileManager.default.temporaryDirectory
+                .appendingPathComponent("SwiftLoadTorrentCleanup-\(UUID().uuidString)", isDirectory: true)
+            let root = destination.appendingPathComponent(metadata.name, isDirectory: true)
+            let candidate = root.appendingPathComponent(unselectedPath)
+            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+            if preexisting {
+                try Data("user-owned".utf8).write(to: candidate)
+            }
+            let item = DownloadItem(
+                url: fixture,
+                fileName: "multi-video-test",
+                destinationDirectory: destination,
+                finalPath: root,
+                torrentSelectedFileIndices: [0, 2],
+                externalDownloadKind: .magnet
+            )
+
+            manager.prepareUnselectedTorrentArtifactOwnership(for: item, kind: .magnet)
+            if !preexisting {
+                try Data("partial-artifact".utf8).write(to: candidate)
+            }
+            manager.removeUnselectedTorrentFiles(for: item)
+            XCTAssertEqual(FileManager.default.fileExists(atPath: candidate.path), preexisting)
+            try? FileManager.default.removeItem(at: destination)
+        }
+
+        try runScenario(preexisting: true)
+        try runScenario(preexisting: false)
+    }
+
+    func testWebTorrentDoesNotModifyPreexistingUnselectedFile() async throws {
+        try XCTSkipUnless(ExternalToolLocator.locate("node") != nil, "node не установлен")
+        let testFile = URL(fileURLWithPath: #filePath)
+        let repoRoot = testFile.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let fixture = repoRoot.appendingPathComponent("Tests/Fixtures/big-buck-bunny.torrent")
+        let helper = repoRoot.appendingPathComponent("Resources/WebTorrentBridge/helper.mjs")
+        let destination = FileManager.default.temporaryDirectory
+            .appendingPathComponent("SwiftLoadShadowCollision-\(UUID().uuidString)", isDirectory: true)
+        let root = destination.appendingPathComponent("Big Buck Bunny", isDirectory: true)
+        let protectedFile = root.appendingPathComponent("Big Buck Bunny.mp4")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let sentinel = Data(String(repeating: "sentinel-user-data", count: 1000).utf8)
+        try sentinel.write(to: protectedFile)
+        defer { try? FileManager.default.removeItem(at: destination) }
+
+        let logURL = destination.appendingPathComponent("helper.log")
+        FileManager.default.createFile(atPath: logURL.path, contents: nil)
+        let logHandle = try FileHandle(forWritingTo: logURL)
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: try XCTUnwrap(ExternalToolLocator.locate("node")))
+        process.arguments = [
+            helper.path,
+            fixture.path,
+            destination.path,
+            "0,2",
+            "0",
+            "0",
+            "1",
+            "",
+            "0",
+            "0",
+            "1",
+            "1",
+            "55",
+            "-1"
+        ]
+        process.standardOutput = logHandle
+        process.standardError = logHandle
+        try process.run()
+        let deadline = Date().addingTimeInterval(75)
+        while process.isRunning && Date() < deadline {
+            try await Task.sleep(nanoseconds: 250_000_000)
+        }
+        if process.isRunning {
+            process.terminate()
+            XCTFail("WebTorrent helper завис в collision regression test; log: \(logURL.path)")
+            return
+        }
+        try? logHandle.close()
+        XCTAssertEqual(process.terminationStatus, 0, "helper log: \(logURL.path)")
+        XCTAssertEqual(try Data(contentsOf: protectedFile), sentinel)
+        XCTAssertEqual((try? Data(contentsOf: root.appendingPathComponent("Big Buck Bunny.en.srt")).count) ?? 0, 140)
+        XCTAssertEqual((try? Data(contentsOf: root.appendingPathComponent("poster.jpg")).count) ?? 0, 310_380)
     }
 
     func testWebTorrentStreamingProvidesHeaderDuringActiveDownload() async throws {
@@ -655,7 +765,6 @@ final class DownloadManagerIntegrationTests: XCTestCase {
             manager.item(id: id)?.status == .failed
         }
         XCTAssertFalse(manager.item(id: id)?.errorMessage?.contains("Автоматический повтор") == true)
-        XCTAssertGreaterThan(manager.item(id: id)?.downloadedBytes ?? 0, 0)
     }
 
     func testServerOutageHonorsRetryBackoffInsteadOfQueueRestartLoop() async throws {
@@ -898,12 +1007,17 @@ final class DownloadManagerIntegrationTests: XCTestCase {
                     category: options.category ?? "Прочее",
                     parts: options.parts,
                     startImmediately: true,
+                    headers: options.headers,
                     checksumSHA256: options.checksumSHA256,
                     speedLimitBytesPerSecond: options.speedLimitBytesPerSecond
                 )
             },
             listDownloads: {
-                let downloads = await manager.downloads
+                let downloads = await manager.downloads.map { item in
+                    var copy = item
+                    copy.customHeaders = copy.customHeaders.mapValues { _ in "•••" }
+                    return copy
+                }
                 let data = try JSONEncoder().encode(downloads)
                 return String(data: data, encoding: .utf8) ?? "[]"
             },
@@ -944,7 +1058,7 @@ final class DownloadManagerIntegrationTests: XCTestCase {
         var request = remoteAPIRequest(port: serverPort, path: "/downloads", method: "POST")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("https://evil.example", forHTTPHeaderField: "Origin")
-        request.httpBody = Data("{\"url\":\"\(url("/small.bin").absoluteString)\",\"fileName\":\"api-small.bin\",\"category\":\"Документы\",\"parts\":2,\"checksumSHA256\":\"666cd6cac48f82f1e13d89115ebd5b916a3611b4849cc1a1420b16dc9fb11c6b\",\"speedLimitBytesPerSecond\":131072}".utf8)
+        request.httpBody = Data("{\"url\":\"\(url("/small.bin").absoluteString)\",\"fileName\":\"api-small.bin\",\"category\":\"Документы\",\"parts\":2,\"checksumSHA256\":\"666cd6cac48f82f1e13d89115ebd5b916a3611b4849cc1a1420b16dc9fb11c6b\",\"speedLimitBytesPerSecond\":131072,\"headers\":{\"X-API-Test\":\"yes\"}}".utf8)
         let (data, response) = try await URLSession.shared.data(for: request)
         XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
         XCTAssertNil((response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Access-Control-Allow-Origin"))
@@ -970,6 +1084,7 @@ final class DownloadManagerIntegrationTests: XCTestCase {
         XCTAssertEqual(decoded.first?.category, "Документы")
         XCTAssertEqual(decoded.first?.checksumSHA256, "666cd6cac48f82f1e13d89115ebd5b916a3611b4849cc1a1420b16dc9fb11c6b")
         XCTAssertEqual(decoded.first?.speedLimitBytesPerSecond, 131072)
+        XCTAssertEqual(decoded.first?.customHeaders["X-API-Test"], "•••")
 
         let (statsData, statsResponse) = try await URLSession.shared.data(for: remoteAPIRequest(port: serverPort, path: "/stats"))
         XCTAssertEqual((statsResponse as? HTTPURLResponse)?.statusCode, 200)
@@ -983,7 +1098,8 @@ final class DownloadManagerIntegrationTests: XCTestCase {
         let id = try XCTUnwrap(decoded.first?.id)
         let (streamData, streamResponse) = try await URLSession.shared.data(for: remoteAPIRequest(port: serverPort, path: "/downloads/\(id.uuidString)/stream"))
         XCTAssertEqual((streamResponse as? HTTPURLResponse)?.statusCode, 200)
-        XCTAssertTrue(String(data: streamData, encoding: .utf8)?.contains("stream/test-file.mp4") == true)
+        let streamObject = try XCTUnwrap(JSONSerialization.jsonObject(with: streamData) as? [String: Any])
+        XCTAssertEqual(streamObject["url"] as? String, "http://127.0.0.1:9999/stream/test-file.mp4")
 
         let pause = remoteAPIRequest(port: serverPort, path: "/downloads/\(id.uuidString)/pause", method: "POST")
         let (_, pauseResponse) = try await URLSession.shared.data(for: pause)

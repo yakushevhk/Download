@@ -30,7 +30,7 @@ public enum ExternalToolLocator {
     }
 }
 
-public enum ExternalDownloadKind: String, Sendable {
+public enum ExternalDownloadKind: String, Codable, Hashable, Sendable {
     case magnet
     case video
     case ftp
@@ -159,15 +159,20 @@ public enum ExternalDownloadLauncher {
     }
 
     fileprivate static func commandLineHeaders(_ headers: [String: String]) -> [String] {
-        headers.keys.sorted().compactMap { rawName in
-            let name = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !name.isEmpty, name.allSatisfy({ $0.isASCII && !$0.isWhitespace && $0 != ":" }) else { return nil }
-            let value = (headers[rawName] ?? "")
-                .replacingOccurrences(of: "\r", with: " ")
-                .replacingOccurrences(of: "\n", with: " ")
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            return "\(name): \(value)"
+        let sanitized = HTTPHeaderSupport.sanitizedHeaders(headers)
+        return sanitized.keys.sorted().map { name in
+            "\(name): \(sanitized[name] ?? "")"
         }
+    }
+
+    static func ytDlpHeaderConfiguration(_ headers: [String: String]) -> String? {
+        let lines = commandLineHeaders(headers)
+        guard !lines.isEmpty else { return nil }
+        return lines.map { "--add-headers \(shellQuoted($0))" }.joined(separator: "\n") + "\n"
+    }
+
+    private static func shellQuoted(_ value: String) -> String {
+        "'" + value.replacingOccurrences(of: "'", with: "'\"'\"'") + "'"
     }
 
     public static func launch(kind: ExternalDownloadKind, url: URL, destination: URL, fileName: String? = nil, proxy: ProxySettings? = nil, videoFormat: VideoDownloadFormat = .best, torrentSeedMinutes: Int = 0, torrentSequentialDownload: Bool = false, videoWriteSubtitles: Bool = false, videoWriteThumbnail: Bool = false, torrentSelectedFileIndices: [Int]? = nil, preferredPlaybackFileIndex: Int? = nil, rateLimitBytesPerSecond: Int64? = nil, userAgent: String = NetworkClientIdentity.defaultUserAgent, customHeaders: [String: String] = [:], trackers: [String] = MagnetUtilities.defaultTrackers, torrentNetwork: TorrentNetworkSettings = TorrentNetworkSettings()) throws -> (process: Process, output: Pipe, input: Pipe?) {
@@ -177,6 +182,7 @@ public enum ExternalDownloadLauncher {
 
         var usesWebTorrentBridge = false
         var controlInput: Pipe?
+        var ytDlpStdinConfiguration: (pipe: Pipe, text: String)?
         let effectiveUserAgent = NetworkClientIdentity.effectiveUserAgent(userAgent)
         switch kind {
         case .magnet:
@@ -219,6 +225,8 @@ public enum ExternalDownloadLauncher {
                     "--enable-dht=true",
                     "--bt-enable-lpd=true",
                     "--enable-peer-exchange=true",
+                    "--allow-overwrite=false",
+                    "--check-integrity=false",
                     "--user-agent=\(effectiveUserAgent)",
                     "--bt-max-peers=\(torrentNetwork.maxConnections)",
                     torrentSource
@@ -269,8 +277,11 @@ public enum ExternalDownloadLauncher {
             if let rateLimitBytesPerSecond, rateLimitBytesPerSecond > 0 {
                 arguments.append(contentsOf: ["--limit-rate", "\(rateLimitBytesPerSecond)"])
             }
-            for header in commandLineHeaders(customHeaders) {
-                arguments.append(contentsOf: ["--add-headers", header])
+            if let configuration = ytDlpHeaderConfiguration(customHeaders) {
+                let input = Pipe()
+                process.standardInput = input
+                ytDlpStdinConfiguration = (input, configuration)
+                arguments.insert(contentsOf: ["--config-locations", "-"], at: 0)
             }
             arguments.append(url.absoluteString)
             process.arguments = arguments
@@ -311,6 +322,10 @@ public enum ExternalDownloadLauncher {
         } catch {
             throw ExternalToolError.launchFailed(error.localizedDescription)
         }
+        if let configuration = ytDlpStdinConfiguration {
+            try? configuration.pipe.fileHandleForWriting.write(contentsOf: Data(configuration.text.utf8))
+            try? configuration.pipe.fileHandleForWriting.close()
+        }
         return (process, pipe, controlInput)
     }
 }
@@ -340,8 +355,12 @@ public enum VideoStreamResolver {
                 "-f", "best[ext=mp4][vcodec!=none][acodec!=none]/best[vcodec!=none][acodec!=none]/best",
                 "-g"
             ]
-            for header in ExternalDownloadLauncher.commandLineHeaders(customHeaders) {
-                arguments.append(contentsOf: ["--add-headers", header])
+            var stdinConfiguration: (pipe: Pipe, text: String)?
+            if let configuration = ExternalDownloadLauncher.ytDlpHeaderConfiguration(customHeaders) {
+                let input = Pipe()
+                process.standardInput = input
+                stdinConfiguration = (input, configuration)
+                arguments.insert(contentsOf: ["--config-locations", "-"], at: 0)
             }
             arguments.append(url.absoluteString)
             if let proxyURL = ProxySupport.commandLineURL(proxy) {
@@ -350,9 +369,14 @@ public enum VideoStreamResolver {
             process.arguments = arguments
             process.standardOutput = output
             process.standardError = output
+            async let outputData = output.fileHandleForReading.readDataToEndOfFile()
             try process.run()
+            if let configuration = stdinConfiguration {
+                try? configuration.pipe.fileHandleForWriting.write(contentsOf: Data(configuration.text.utf8))
+                try? configuration.pipe.fileHandleForWriting.close()
+            }
             process.waitUntilExit()
-            let text = String(data: output.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+            let text = String(data: await outputData, encoding: .utf8) ?? ""
             guard process.terminationStatus == 0,
                   let line = text.split(separator: "\n").map(String.init).first(where: { $0.hasPrefix("http://") || $0.hasPrefix("https://") }),
                   let streamURL = URL(string: line) else {

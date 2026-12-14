@@ -33,7 +33,8 @@ curl -X POST http://127.0.0.1:46123/downloads \
     "parts":8,
     "checksumSHA256":"optional-sha256",
     "referrer":"https://example.com/page",
-    "speedLimitBytesPerSecond":524288
+    "speedLimitBytesPerSecond":524288,
+    "headers":{"X-Example-Auth":"token"}
   }'
 ```
 
@@ -49,6 +50,7 @@ Optional:
 - `checksumSHA256`
 - `referrer`
 - `speedLimitBytesPerSecond`
+- `headers` — object of extra HTTP headers forwarded to native HTTP downloads and `yt-dlp` video extraction/downloading; useful for cookie-protected sites
 
 Response:
 
@@ -62,7 +64,7 @@ Response:
 curl -H 'X-SwiftLoad-Client: swiftload-macos' http://127.0.0.1:46123/downloads
 ```
 
-Returns the serialized download list used by the browser extension and integrations. Fields can evolve with app versions; consumers should ignore unknown fields.
+Returns the serialized download list used by the browser extension and integrations. Fields can evolve with app versions; consumers should ignore unknown fields. Values in `customHeaders` are redacted as `•••` so cookies and tokens are not exposed back through the API.
 
 ## Control a download
 

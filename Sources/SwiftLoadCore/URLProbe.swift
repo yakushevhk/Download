@@ -36,7 +36,7 @@ public enum URLProber {
         var request = URLRequest(url: url)
         request.timeoutInterval = 30
         request.setValue(NetworkClientIdentity.effectiveUserAgent(userAgent), forHTTPHeaderField: "User-Agent")
-        for (key, value) in headers {
+        for (key, value) in HTTPHeaderSupport.sanitizedHeaders(headers) {
             request.setValue(value, forHTTPHeaderField: key)
         }
         return request

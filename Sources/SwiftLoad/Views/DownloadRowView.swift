@@ -53,11 +53,11 @@ struct DownloadRowView: View {
                     }
                     if item.url.scheme?.lowercased() == "magnet" || item.url.pathExtension.lowercased() == "torrent" {
                         Text("torrent")
-                    } else if VideoPageDetector.isVideoPage(item.url, additionalDomains: manager.settings.additionalVideoDomains) {
+                    } else if item.externalDownloadKind == .video || VideoPageDetector.isVideoPage(item.url, additionalDomains: manager.settings.additionalVideoDomains) {
                         Text("видео")
                     }
                     if let peers = item.externalPeerCount {
-                        Text("peers \(peers)")
+                        Text("пиры \(peers)")
                     }
                     if item.priority != .normal {
                         Text(item.priority.displayName)
