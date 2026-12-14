@@ -420,7 +420,25 @@ final class DownloadManagerIntegrationTests: XCTestCase {
         let testFile = URL(fileURLWithPath: #filePath)
         let repoRoot = testFile.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let fixture = repoRoot.appendingPathComponent("Tests/Fixtures/big-buck-bunny.torrent")
-        let helper = repoRoot.appendingPathComponent("Resources/WebTorrentBridge/helper.mjs")
+        let bridgeDirectory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("SwiftLoadShadowBridge-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: bridgeDirectory, withIntermediateDirectories: true)
+        try FileManager.default.copyItem(
+            at: repoRoot.appendingPathComponent("Resources/WebTorrentBridge/helper.mjs"),
+            to: bridgeDirectory.appendingPathComponent("helper.mjs")
+        )
+        let extract = Process()
+        extract.executableURL = URL(fileURLWithPath: "/usr/bin/tar")
+        extract.arguments = [
+            "-xzf",
+            repoRoot.appendingPathComponent("Resources/WebTorrentBridge/webtorrent-node_modules.tar.gz").path,
+            "-C",
+            bridgeDirectory.path
+        ]
+        try extract.run()
+        extract.waitUntilExit()
+        XCTAssertEqual(extract.terminationStatus, 0)
+        let helper = bridgeDirectory.appendingPathComponent("helper.mjs")
         let destination = FileManager.default.temporaryDirectory
             .appendingPathComponent("SwiftLoadShadowCollision-\(UUID().uuidString)", isDirectory: true)
         let root = destination.appendingPathComponent("Big Buck Bunny", isDirectory: true)
@@ -428,7 +446,10 @@ final class DownloadManagerIntegrationTests: XCTestCase {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let sentinel = Data(String(repeating: "sentinel-user-data", count: 1000).utf8)
         try sentinel.write(to: protectedFile)
-        defer { try? FileManager.default.removeItem(at: destination) }
+        defer {
+            try? FileManager.default.removeItem(at: destination)
+            try? FileManager.default.removeItem(at: bridgeDirectory)
+        }
 
         let logURL = destination.appendingPathComponent("helper.log")
         FileManager.default.createFile(atPath: logURL.path, contents: nil)

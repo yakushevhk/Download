@@ -4,6 +4,12 @@ All notable changes to SwiftLoad are documented here. The format is inspired by 
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-13
+
+### Fixed
+
+- The selective-torrent collision regression test now extracts the bundled WebTorrent dependency archive like the production bridge, so fresh checkouts and CI exercise the same layout as packaged builds.
+
 ## [0.7.0] - 2026-12-13
 
 ### Added

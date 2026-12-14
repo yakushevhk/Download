@@ -13,7 +13,7 @@ SwiftLoad currently uses simple semantic versions:
 Update both values in `project.yml`:
 
 ```yaml
-MARKETING_VERSION: "0.7.0"
+MARKETING_VERSION: "0.7.1"
 CURRENT_PROJECT_VERSION: "10"
 ```
 
@@ -38,7 +38,7 @@ CURRENT_PROJECT_VERSION: "10"
 5. Validate artifacts:
 
    ```sh
-   hdiutil verify dist/SwiftLoad-0.7.0.dmg
+   hdiutil verify dist/SwiftLoad-0.7.1.dmg
    unzip -t dist/SwiftLoad-macOS.zip
    codesign --verify --deep --strict dist/SwiftLoad.app
    ```
@@ -49,21 +49,21 @@ CURRENT_PROJECT_VERSION: "10"
 9. Tag and push:
 
    ```sh
-   git tag v0.7.0
+   git tag v0.7.1
    git push origin main --tags
    ```
 
 10. Create a GitHub Release with:
-    - `dist/SwiftLoad-0.7.0.dmg`;
+    - `dist/SwiftLoad-0.7.1.dmg`;
     - `dist/SwiftLoad-macOS.zip`;
-    - `dist/SwiftLoad-0.7.0-SHA256SUMS.txt`;
+    - `dist/SwiftLoad-0.7.1-SHA256SUMS.txt`;
     - SHA-256 hashes in the release notes;
     - gatekeeper/signing caveat and external dependency notes.
 
 ## Hash generation
 
 ```sh
-shasum -a 256 dist/SwiftLoad-0.7.0.dmg dist/SwiftLoad-macOS.zip
+shasum -a 256 dist/SwiftLoad-0.7.1.dmg dist/SwiftLoad-macOS.zip
 ```
 
 ## Signing caveat

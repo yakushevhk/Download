@@ -4,8 +4,8 @@ options:
   createIntermediateGroups: true
 settings:
   SWIFT_VERSION: "5.0"
-  MARKETING_VERSION: "0.7.0"
-  CURRENT_PROJECT_VERSION: "10"
+  MARKETING_VERSION: "0.7.1"
+  CURRENT_PROJECT_VERSION: "11"
 targets:
   SwiftLoadCore:
     type: framework
