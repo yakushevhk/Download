@@ -34,6 +34,12 @@ actions!(
     swiftload,
     [
         AddFromClipboard,
+        AddTorrentFile,
+        StartSiteCopy,
+        UpdateLinkFromInput,
+        CopySelectedUrl,
+        SelectAllVisible,
+        CancelSelected,
         FocusUrlInput,
         PauseOrResumeSelected,
         PauseAll,
@@ -48,6 +54,9 @@ actions!(
         FocusSearch,
         MoveSelectionUp,
         MoveSelectionDown,
+        ExtendSelectionUp,
+        ExtendSelectionDown,
+        ClearSelectionOrSearch,
         IncreasePriority,
         DecreasePriority,
         ToggleMonochromeTheme,
@@ -237,15 +246,16 @@ fn build_tray_icon() -> Option<TrayIcon> {
         return None;
     }
     let icon = tray_icon_image()?;
-    match TrayIconBuilder::new()
+    let builder = TrayIconBuilder::new()
         .with_menu(Box::new(menu))
         .with_menu_on_left_click(false)
         .with_tooltip("SwiftLoad")
-        .with_title("")
-        .with_icon_templated(icon)
-        .with_autosave_name("SwiftLoadCrossPlatform")
-        .build()
-    {
+        .with_title("");
+    #[cfg(target_os = "macos")]
+    let builder = builder.with_icon_templated(icon);
+    #[cfg(not(target_os = "macos"))]
+    let builder = builder.with_icon(icon);
+    match builder.with_autosave_name("SwiftLoadCrossPlatform").build() {
         Ok(tray) => Some(tray),
         Err(error) => {
             log::warn!("system tray unavailable: {error}");
@@ -314,6 +324,11 @@ fn install_menus(cx: &mut App) {
         Menu::new("File").items([
             MenuItem::action("Add Download…", FocusUrlInput),
             MenuItem::action("Add From Clipboard", AddFromClipboard),
+            MenuItem::action("Add Torrent File…", AddTorrentFile),
+            MenuItem::action("Copy Website", StartSiteCopy),
+            MenuItem::separator(),
+            MenuItem::action("Update Link From Input", UpdateLinkFromInput),
+            MenuItem::action("Copy Download URL", CopySelectedUrl),
             MenuItem::separator(),
             MenuItem::action("Open Download", OpenSelected),
             MenuItem::action("Reveal in Folder", RevealSelected),
@@ -332,7 +347,10 @@ fn install_menus(cx: &mut App) {
         Menu::new("Transfers").items([
             MenuItem::action("Pause or Resume", PauseOrResumeSelected),
             MenuItem::action("Retry", RetrySelected),
+            MenuItem::action("Cancel", CancelSelected),
             MenuItem::action("Remove", RemoveSelected),
+            MenuItem::separator(),
+            MenuItem::action("Select All Visible", SelectAllVisible),
             MenuItem::separator(),
             MenuItem::action("Pause All", PauseAll),
             MenuItem::action("Resume All", ResumeAll),
@@ -351,12 +369,21 @@ fn bind_keys(cx: &mut App) {
     let keys = if cx.platform_info().is_mac() {
         vec![
             KeyBinding::new("cmd-v", AddFromClipboard, Some("SwiftLoad")),
+            KeyBinding::new("cmd-t", AddTorrentFile, Some("SwiftLoad")),
+            KeyBinding::new("cmd-shift-w", StartSiteCopy, Some("SwiftLoad")),
+            KeyBinding::new("cmd-l", UpdateLinkFromInput, Some("SwiftLoad")),
+            KeyBinding::new("cmd-shift-c", CopySelectedUrl, Some("SwiftLoad")),
+            KeyBinding::new("cmd-a", SelectAllVisible, Some("SwiftLoad")),
+            KeyBinding::new("cmd-alt-x", CancelSelected, Some("SwiftLoad")),
             KeyBinding::new("cmd-n", FocusUrlInput, Some("SwiftLoad")),
             KeyBinding::new("cmd-f", FocusSearch, Some("SwiftLoad")),
             KeyBinding::new("cmd-,", ToggleSettings, Some("SwiftLoad")),
             KeyBinding::new("space", PauseOrResumeSelected, Some("SwiftLoad")),
+            KeyBinding::new("cmd-p", PauseOrResumeSelected, Some("SwiftLoad")),
             KeyBinding::new("cmd-shift-p", PauseAll, Some("SwiftLoad")),
+            KeyBinding::new("cmd-alt-p", PauseAll, Some("SwiftLoad")),
             KeyBinding::new("cmd-shift-r", ResumeAll, Some("SwiftLoad")),
+            KeyBinding::new("cmd-alt-r", ResumeAll, Some("SwiftLoad")),
             KeyBinding::new("cmd-r", RetrySelected, Some("SwiftLoad")),
             KeyBinding::new("cmd-backspace", RemoveSelected, Some("SwiftLoad")),
             KeyBinding::new("cmd-o", OpenSelected, Some("SwiftLoad")),
@@ -364,6 +391,12 @@ fn bind_keys(cx: &mut App) {
             KeyBinding::new("cmd-shift-backspace", ClearCompleted, Some("SwiftLoad")),
             KeyBinding::new("up", MoveSelectionUp, Some("SwiftLoad")),
             KeyBinding::new("down", MoveSelectionDown, Some("SwiftLoad")),
+            KeyBinding::new("shift-up", ExtendSelectionUp, Some("SwiftLoad")),
+            KeyBinding::new("shift-down", ExtendSelectionDown, Some("SwiftLoad")),
+            KeyBinding::new("escape", ClearSelectionOrSearch, Some("SwiftLoad")),
+            KeyBinding::new("shift-up", ExtendSelectionUp, Some("SwiftLoad")),
+            KeyBinding::new("shift-down", ExtendSelectionDown, Some("SwiftLoad")),
+            KeyBinding::new("escape", ClearSelectionOrSearch, Some("SwiftLoad")),
             KeyBinding::new("cmd-alt-up", IncreasePriority, Some("SwiftLoad")),
             KeyBinding::new("cmd-alt-down", DecreasePriority, Some("SwiftLoad")),
             KeyBinding::new("cmd-shift-d", ToggleMonochromeTheme, Some("SwiftLoad")),
@@ -372,12 +405,21 @@ fn bind_keys(cx: &mut App) {
     } else {
         vec![
             KeyBinding::new("ctrl-v", AddFromClipboard, Some("SwiftLoad")),
+            KeyBinding::new("ctrl-t", AddTorrentFile, Some("SwiftLoad")),
+            KeyBinding::new("ctrl-shift-w", StartSiteCopy, Some("SwiftLoad")),
+            KeyBinding::new("ctrl-l", UpdateLinkFromInput, Some("SwiftLoad")),
+            KeyBinding::new("ctrl-shift-c", CopySelectedUrl, Some("SwiftLoad")),
+            KeyBinding::new("ctrl-a", SelectAllVisible, Some("SwiftLoad")),
+            KeyBinding::new("ctrl-alt-x", CancelSelected, Some("SwiftLoad")),
             KeyBinding::new("ctrl-n", FocusUrlInput, Some("SwiftLoad")),
             KeyBinding::new("ctrl-f", FocusSearch, Some("SwiftLoad")),
             KeyBinding::new("ctrl-,", ToggleSettings, Some("SwiftLoad")),
             KeyBinding::new("space", PauseOrResumeSelected, Some("SwiftLoad")),
+            KeyBinding::new("ctrl-p", PauseOrResumeSelected, Some("SwiftLoad")),
             KeyBinding::new("ctrl-shift-p", PauseAll, Some("SwiftLoad")),
+            KeyBinding::new("ctrl-alt-p", PauseAll, Some("SwiftLoad")),
             KeyBinding::new("ctrl-shift-r", ResumeAll, Some("SwiftLoad")),
+            KeyBinding::new("ctrl-alt-r", ResumeAll, Some("SwiftLoad")),
             KeyBinding::new("ctrl-r", RetrySelected, Some("SwiftLoad")),
             KeyBinding::new("ctrl-backspace", RemoveSelected, Some("SwiftLoad")),
             KeyBinding::new("ctrl-o", OpenSelected, Some("SwiftLoad")),
@@ -1074,6 +1116,157 @@ impl SwiftLoadApp {
         }
     }
 
+    fn pick_torrent_file(&mut self, cx: &mut Context<Self>) {
+        self.status_message = "Choose a torrent file".into();
+        cx.spawn(async move |this, cx| {
+            let file = rfd::AsyncFileDialog::new()
+                .add_filter("Torrent", &["torrent"])
+                .pick_file()
+                .await;
+            if let Some(file) = file {
+                let path = file.path().to_path_buf();
+                let _ = this.update(cx, |this, cx| this.add_torrent_path(path, cx));
+            } else {
+                let _ = this.update(cx, |this, cx| {
+                    this.status_message = "Torrent selection canceled".into();
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn add_torrent_path(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        let value = path.to_string_lossy().to_string();
+        match self
+            .manager
+            .add_download(AddDownloadOptions::new(value.clone()))
+        {
+            Ok(id) => {
+                self.selected = Some(id);
+                self.selected_items.clear();
+                self.selected_items.insert(id);
+                self.selection_anchor = Some(id);
+                self.status_message = format!("Added torrent {}", path.display()).into();
+            }
+            Err(err) => {
+                self.status_message = format!("Cannot add torrent: {err}").into();
+            }
+        }
+        self.refresh_snapshot();
+        cx.notify();
+    }
+
+    fn update_selected_link(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(id) = self.selected else {
+            self.status_message = "Select a download before replacing its link".into();
+            cx.notify();
+            return;
+        };
+        let url = self.url_input.read(cx).value().to_string();
+        if url.trim().is_empty() {
+            self.status_message = "Paste the replacement URL into the top input first".into();
+        } else {
+            match self.manager.update_url(id, url.trim()) {
+                Ok(()) => {
+                    self.status_message =
+                        "Download URL updated; preserved progress will resume".into();
+                    self.url_input
+                        .update(cx, |input, cx| input.set_value("", window, cx));
+                }
+                Err(err) => {
+                    self.status_message = format!("Cannot update URL: {err}").into();
+                }
+            }
+        }
+        self.refresh_snapshot();
+        cx.notify();
+    }
+
+    fn copy_selected_url(&mut self, cx: &mut Context<Self>) {
+        if let Some(url) = self.selected_item().map(|item| item.url.clone()) {
+            cx.write_to_clipboard(ClipboardItem::new_string(url));
+            self.status_message = "URL copied".into();
+        } else {
+            self.status_message = "Select a download first".into();
+        }
+        cx.notify();
+    }
+
+    fn select_all_visible(&mut self, cx: &mut Context<Self>) {
+        let ids: Vec<_> = self.visible_items(cx).iter().map(|item| item.id).collect();
+        if ids.is_empty() {
+            return;
+        }
+        self.selected = ids.first().copied();
+        self.selection_anchor = self.selected;
+        self.selected_items = ids.iter().copied().collect();
+        self.status_message = format!("Selected {} visible downloads", ids.len()).into();
+        cx.notify();
+    }
+
+    fn extend_selection(&mut self, delta: isize, cx: &mut Context<Self>) {
+        let items = self.visible_items(cx);
+        if items.is_empty() {
+            return;
+        }
+        let anchor = self
+            .selection_anchor
+            .or(self.selected)
+            .unwrap_or_else(|| items[0].id);
+        let current = self.selected.unwrap_or(anchor);
+        let Some(anchor_index) = items.iter().position(|item| item.id == anchor) else {
+            return;
+        };
+        let current_index = items
+            .iter()
+            .position(|item| item.id == current)
+            .unwrap_or(anchor_index);
+        let target_index = current_index
+            .saturating_add_signed(delta)
+            .min(items.len().saturating_sub(1));
+        let target = items[target_index].id;
+        let (start, end) = if anchor_index <= target_index {
+            (anchor_index, target_index)
+        } else {
+            (target_index, anchor_index)
+        };
+        self.selected_items = items[start..=end].iter().map(|item| item.id).collect();
+        self.selection_anchor = Some(anchor);
+        self.selected = Some(target);
+        self.sync_media_preview(cx);
+        cx.notify();
+    }
+
+    fn clear_selection_or_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.selected_items.is_empty() || self.selected.is_some() {
+            self.selected_items.clear();
+            self.selection_anchor = None;
+            self.selected = None;
+            self.status_message = "Selection cleared".into();
+        } else if !self.search_input.read(cx).value().is_empty() {
+            self.search_input
+                .update(cx, |input, cx| input.set_value("", window, cx));
+            self.status_message = "Search cleared".into();
+        } else {
+            return;
+        }
+        self.sync_media_preview(cx);
+        cx.notify();
+    }
+
+    fn cancel_selection(&mut self, cx: &mut Context<Self>) {
+        let count = self
+            .selection_ids()
+            .into_iter()
+            .filter(|id| self.manager.cancel(*id))
+            .count();
+        self.status_message = format!("Canceled {count} selected").into();
+        self.refresh_snapshot();
+        cx.notify();
+    }
+
     fn add_url(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
         let urls = extract_downloadable_urls(&text);
         if urls.is_empty() {
@@ -1626,6 +1819,24 @@ impl Render for SwiftLoadApp {
                     this.add_url(text.to_string(), window, cx);
                 }
             }))
+            .on_action(cx.listener(|this, _: &AddTorrentFile, _, cx| {
+                this.pick_torrent_file(cx);
+            }))
+            .on_action(cx.listener(|this, _: &StartSiteCopy, _, cx| {
+                this.start_site_copy(cx);
+            }))
+            .on_action(cx.listener(|this, _: &UpdateLinkFromInput, window, cx| {
+                this.update_selected_link(window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &CopySelectedUrl, _, cx| {
+                this.copy_selected_url(cx);
+            }))
+            .on_action(cx.listener(|this, _: &SelectAllVisible, _, cx| {
+                this.select_all_visible(cx);
+            }))
+            .on_action(cx.listener(|this, _: &CancelSelected, _, cx| {
+                this.cancel_selection(cx);
+            }))
             .on_action(cx.listener(|this, _: &FocusUrlInput, window, cx| {
                 this.url_input
                     .update(cx, |input, cx| input.focus(window, cx));
@@ -1704,6 +1915,15 @@ impl Render for SwiftLoadApp {
             }))
             .on_action(cx.listener(|this, _: &MoveSelectionDown, _, cx| {
                 this.move_selection(1, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ExtendSelectionUp, _, cx| {
+                this.extend_selection(-1, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ExtendSelectionDown, _, cx| {
+                this.extend_selection(1, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ClearSelectionOrSearch, window, cx| {
+                this.clear_selection_or_search(window, cx);
             }))
             .on_action(cx.listener(|this, _: &IncreasePriority, _, cx| {
                 this.change_priority(1, cx);
@@ -2687,22 +2907,7 @@ impl SwiftLoadApp {
                                     .outline()
                                     .label("Use input as new URL")
                                     .on_click(cx.listener(move |this, _, window, cx| {
-                                        let url = this.url_input.read(cx).value().to_string();
-                                        if url.trim().is_empty() {
-                                            this.status_message = "Paste the replacement URL into the top input first".into();
-                                        } else {
-                                            match this.manager.update_url(id, url.trim()) {
-                                                Ok(()) => {
-                                                    this.status_message = "Download URL updated; preserved progress will resume".into();
-                                                    this.url_input.update(cx, |input, cx| input.set_value("", window, cx));
-                                                }
-                                                Err(err) => {
-                                                    this.status_message = format!("Cannot update URL: {err}").into();
-                                                }
-                                            }
-                                        }
-                                        this.refresh_snapshot();
-                                        cx.notify();
+                                        this.update_selected_link(window, cx);
                                     })),
                             )
                             .when_some(item.final_path.clone(), |this, path| {

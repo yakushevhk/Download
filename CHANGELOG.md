@@ -11,7 +11,7 @@ All notable changes to SwiftLoad are documented here. The format is inspired by 
 - Embedded browser-backed media preview in the GPUI client for local/streamed video, audio, PDF and HTML files, with platform-native startup integration for macOS, Linux/X11 and Windows WebView2.
 - Multi-select in the transfer list: normal single selection, platform-convention toggle selection, Shift ranges, mass pause/resume/retry/remove and mass priority changes.
 - Drag-to-reorder queue rows with a monochrome drag preview; equal-priority queued transfers now start in visible queue order.
-- Native application menus for file/edit/transfer/view actions, including a Settings shortcut, plus right-click transfer context menus for pause/retry/open/reveal/copy/priority/remove operations.
+- Native application menus for file/edit/transfer/view actions, including Settings, torrent-file picker, website copier, link replacement, copy-URL, select-all, range-extension, clear-selection/search, cancel and pause shortcuts, plus right-click transfer context menus for pause/retry/open/reveal/copy/priority/remove operations.
 - Cross-platform tray/menu-bar controller using `tray-icon`: monochrome arrow icon, live aggregate speed title, show/pause-all/resume-all/quit actions and activation on left click.
 
 ### Changed

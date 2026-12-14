@@ -155,14 +155,22 @@ macOS uses `Cmd`; Windows/Linux use `Ctrl`.
 | Shortcut | Action |
 | --- | --- |
 | `Cmd/Ctrl+V` | Paste URL/text and add download(s) |
+| `Cmd/Ctrl+T` | Choose a `.torrent` file |
+| `Cmd/Ctrl+Shift+W` | Copy the website URL in the input |
+| `Cmd/Ctrl+L` | Replace selected download URL from the top input |
+| `Cmd/Ctrl+Shift+C` | Copy selected download URL |
 | `Cmd/Ctrl+N` | Focus URL input |
 | `Cmd/Ctrl+F` | Focus search |
 | `Cmd/Ctrl+,` | Toggle settings |
 | `Enter` in URL input | Add download |
-| `Space` | Pause/resume selected transfer |
-| `Cmd/Ctrl+Shift+P` | Pause all active transfers |
-| `Cmd/Ctrl+Shift+R` | Resume all paused/failed transfers |
+| `Space` / `Cmd/Ctrl+P` | Pause/resume selected transfer |
+| `Cmd/Ctrl+A` | Select all visible transfers |
+| `Cmd/Ctrl+Alt+X` | Cancel selected transfer(s) |
+| `Cmd/Ctrl+Shift+P` or `Cmd/Ctrl+Alt+P` | Pause all active transfers |
+| `Cmd/Ctrl+Shift+R` or `Cmd/Ctrl+Alt+R` | Resume all paused/failed transfers |
 | `↑` / `↓` | Move selection |
+| `Shift+↑` / `Shift+↓` | Extend selection range |
+| `Esc` | Clear selection, then search |
 | `Cmd/Ctrl+Alt+↑` / `↓` | Raise/lower queue priority |
 | `Cmd/Ctrl+R` | Retry selected transfer |
 | `Cmd/Ctrl+O` | Open selected file |
