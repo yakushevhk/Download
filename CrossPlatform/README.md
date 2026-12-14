@@ -41,13 +41,16 @@ The interface deliberately uses a simple monochrome visual language. State is co
 - Stream button opens the WebTorrent HTTP stream while downloading for cinema-style playback in the system/browser player
 - Video-site downloads through `yt-dlp` with the same broad domain support as the primary client
 - FTP/FTPS downloads through `curl`, including resume/collision-safe output names
-- Image and text-file previews in the detail pane; other file types open in the system viewer
+- Embedded browser-backed media preview for video/audio/PDF/HTML plus inline image/text previews; other file types open in the system viewer
 
 ### Desktop integration
 
 - Monochrome light/dark theme
 - Transfer list, detail pane, live speed graph, interactive segment map and torrent piece map
-- Row quick actions, sorting modes, completion/failure notifications and engine-log display/copying
+- Multi-select with plain click, platform-convention toggle click, Shift ranges and mass pause/resume/retry/priority/remove actions
+- Drag-and-drop queue reordering in queue sort mode; equal-priority queued items start in visible queue order
+- Row quick actions, right-click context menu, sorting modes, completion/failure notifications and engine-log display/copying
+- Native application menus with discoverable keyboard shortcuts plus a cross-platform tray/menu-bar controller with live aggregate speed, show/pause-all/resume-all/quit actions
 - Drag-and-drop `.torrent` files or text files containing URLs into the window
 - Clipboard monitoring for copied HTTP/FTP/magnet URLs
 - Optional completion action: do nothing, reveal the file or open it
@@ -60,9 +63,21 @@ The interface deliberately uses a simple monochrome visual language. State is co
 | --- | --- |
 | ![Main window](../docs/screenshots/crossplatform/main-light.png) | ![Detail pane](../docs/screenshots/crossplatform/detail-dark.png) |
 
+| Embedded media preview | Transfer context menu |
+| --- | --- |
+| ![Embedded media preview](../docs/screenshots/crossplatform/embedded-media.png) | ![Transfer context menu](../docs/screenshots/crossplatform/context-menu.png) |
+
+| Multi-select | Queue drag reorder |
+| --- | --- |
+| ![Multi-select](../docs/screenshots/crossplatform/multi-select.png) | ![Queue drag reorder](../docs/screenshots/crossplatform/queue-reorder.png) |
+
+| Native application menu | Tray/menu-bar controller |
+| --- | --- |
+| ![Native application menu](../docs/screenshots/crossplatform/native-file-menu.png) | ![Tray controller](../docs/screenshots/crossplatform/tray-menu.png) |
+
 ## Build and test
 
-Requirements: Rust 1.100 or newer; macOS 15 or newer for macOS builds, Windows 10 or newer with MSVC Build Tools for Windows builds, or the Ubuntu packages listed by the upstream [GPUI Kit installation guide](https://gpui-kit.com/installation) for Linux builds.
+Requirements: Rust 1.92 or newer; macOS 15 or newer for macOS builds, Windows 10 or newer with MSVC Build Tools for Windows builds, or the Ubuntu packages listed by the upstream [GPUI Kit installation guide](https://gpui-kit.com/installation) for Linux builds.
 
 ```bash
 cd CrossPlatform
@@ -82,7 +97,7 @@ cargo build --release -p swiftload-crossplatform
 
 ## Packages
 
-Current CI-built downloads are published on the [`crossplatform-v0.1.0` release page](https://github.com/yakushevhk/Download/releases/tag/crossplatform-v0.1.0). To build locally:
+Current CI-built downloads are published on the [`crossplatform-v0.2.0` release page](https://github.com/yakushevhk/Download/releases/tag/crossplatform-v0.2.0). To build locally:
 
 ```bash
 ./scripts/package.sh
@@ -142,6 +157,7 @@ macOS uses `Cmd`; Windows/Linux use `Ctrl`.
 | `Cmd/Ctrl+V` | Paste URL/text and add download(s) |
 | `Cmd/Ctrl+N` | Focus URL input |
 | `Cmd/Ctrl+F` | Focus search |
+| `Cmd/Ctrl+,` | Toggle settings |
 | `Enter` in URL input | Add download |
 | `Space` | Pause/resume selected transfer |
 | `Cmd/Ctrl+Shift+P` | Pause all active transfers |
@@ -166,11 +182,11 @@ State is stored in the platform data directory under `SwiftLoad/downloads.json`.
 
 ## Current differences from the primary Swift client
 
-The cross-platform client covers the core downloader, torrent/video engines, browser API and most power-user workflows, but it is not yet a pixel-for-pixel replacement for the native macOS app:
+The cross-platform client now covers the main downloader workflows, torrent/video engines, browser API, embedded media preview, multi-select, drag reorder, native menus/context menus and a tray/menu-bar controller. Remaining platform differences are intentionally explicit:
 
-- no menu-bar/tray controller yet
-- no embedded QuickLook/video player; image/text previews are inline and media opens through the system or stream URL
-- no multi-select range operations or drag reordering; priority shortcuts and mass pause/resume are available
+- previews are WebView/image/text based rather than full macOS QuickLook coverage for every document type
+- media codec support depends on the platform WebView engine; in particular some AV1 WebM files may not play in macOS WebKit even though the file downloads correctly
+- tray/menu-bar behavior depends on the desktop shell; Linux desktops need a StatusNotifier/KSNI-compatible panel
 - browser link drag-and-drop depends on what the operating system exposes; `.torrent` files and text/URL-list files are supported directly
 - the website copier is static and does not execute JavaScript
 

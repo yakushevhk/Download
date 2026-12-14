@@ -1,14 +1,16 @@
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::label::Label;
+use gpui_kit::component::menu::{ContextMenuExt, PopupMenuItem};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::progress::Progress;
 use gpui_kit::component::{ActiveTheme, IconName, Sizable, Theme, ThemeMode, WindowExt as _};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use gpui_webview::WebView;
 use regex::Regex;
 use smol::Timer;
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex};
@@ -17,7 +19,16 @@ use swiftload_core::{
     AddDownloadOptions, ApiServer, DownloadItem, DownloadManager, DownloadSnapshot, DownloadStatus,
     WebsiteCopyOptions, copy_website, expand_batch_urls, format_bytes, format_eta, format_speed,
 };
+use tray_icon::menu::{
+    Menu as TrayMenu, MenuEvent as TrayMenuEvent, MenuItem as TrayMenuItem, PredefinedMenuItem,
+};
+use tray_icon::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use uuid::Uuid;
+
+const TRAY_SHOW: &str = "swiftload-show";
+const TRAY_PAUSE_ALL: &str = "swiftload-pause-all";
+const TRAY_RESUME_ALL: &str = "swiftload-resume-all";
+const TRAY_QUIT: &str = "swiftload-quit";
 
 actions!(
     swiftload,
@@ -29,6 +40,8 @@ actions!(
         ResumeAll,
         RetrySelected,
         RemoveSelected,
+        ToggleSettings,
+        OpenProjectWebsite,
         OpenSelected,
         RevealSelected,
         ClearCompleted,
@@ -116,6 +129,50 @@ fn preview_image_path(path: &std::path::Path) -> std::path::PathBuf {
     cache_path
 }
 
+fn media_preview_target(item: &DownloadItem) -> Option<String> {
+    if item.status.is_active()
+        && let Some(stream_url) = item.stream_url.as_ref().filter(|url| !url.is_empty())
+    {
+        return Some(stream_url.clone());
+    }
+
+    if let Some(path) = item.final_path.as_ref().filter(|path| path.is_file()) {
+        let extension = path
+            .extension()
+            .and_then(|value| value.to_str())
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        let embedded_browser_preview = matches!(
+            extension.as_str(),
+            "mp4"
+                | "m4v"
+                | "mov"
+                | "webm"
+                | "mkv"
+                | "avi"
+                | "mp3"
+                | "m4a"
+                | "aac"
+                | "wav"
+                | "ogg"
+                | "flac"
+                | "pdf"
+                | "html"
+                | "htm"
+        );
+        if embedded_browser_preview {
+            return url::Url::from_file_path(path)
+                .ok()
+                .map(|url| url.to_string());
+        }
+    }
+
+    item.stream_url
+        .as_ref()
+        .filter(|url| !url.is_empty())
+        .cloned()
+}
+
 fn start_api(
     manager: &DownloadManager,
     enabled: bool,
@@ -135,40 +192,159 @@ fn start_api(
     (api, status)
 }
 
+fn tray_icon_image() -> Option<tray_icon::Icon> {
+    let size = 32_u32;
+    let mut rgba = vec![0_u8; (size * size * 4) as usize];
+    let mut put = |x: u32, y: u32| {
+        if x < size && y < size {
+            let index = ((y * size + x) * 4) as usize;
+            rgba[index] = 0;
+            rgba[index + 1] = 0;
+            rgba[index + 2] = 0;
+            rgba[index + 3] = 255;
+        }
+    };
+    for y in 3_u32..19 {
+        for x in 13_u32..19 {
+            put(x, y);
+        }
+    }
+    for y in 16_u32..25 {
+        let inset = y.saturating_sub(16);
+        for x in (6 + inset)..(26_u32.saturating_sub(inset)) {
+            put(x, y);
+        }
+    }
+    for x in 8_u32..24 {
+        for y in 25_u32..28 {
+            put(x, y);
+        }
+    }
+    tray_icon::Icon::from_rgba(rgba, size, size).ok()
+}
+
+fn build_tray_icon() -> Option<TrayIcon> {
+    let menu = TrayMenu::new();
+    let show = TrayMenuItem::with_id(TRAY_SHOW, "Show SwiftLoad", true, None);
+    let pause_all = TrayMenuItem::with_id(TRAY_PAUSE_ALL, "Pause All", true, None);
+    let resume_all = TrayMenuItem::with_id(TRAY_RESUME_ALL, "Resume All", true, None);
+    let separator = PredefinedMenuItem::separator();
+    let quit = TrayMenuItem::with_id(TRAY_QUIT, "Quit SwiftLoad", true, None);
+    if menu
+        .append_items(&[&show, &pause_all, &resume_all, &separator, &quit])
+        .is_err()
+    {
+        return None;
+    }
+    let icon = tray_icon_image()?;
+    match TrayIconBuilder::new()
+        .with_menu(Box::new(menu))
+        .with_menu_on_left_click(false)
+        .with_tooltip("SwiftLoad")
+        .with_title("")
+        .with_icon_templated(icon)
+        .with_autosave_name("SwiftLoadCrossPlatform")
+        .build()
+    {
+        Ok(tray) => Some(tray),
+        Err(error) => {
+            log::warn!("system tray unavailable: {error}");
+            None
+        }
+    }
+}
+
 fn main() {
     env_logger::init();
-    gpui_kit::application()
-        .with_assets(gpui_kit::assets::Assets)
-        .run(|cx| {
-            gpui_kit::init(cx);
-            apply_monochrome_theme(false, cx);
-            bind_keys(cx);
+    #[cfg(target_os = "windows")]
+    unsafe {
+        std::env::set_var("GPUI_DISABLE_DIRECT_COMPOSITION", "true");
+    }
 
-            let manager = DownloadManager::new(DownloadManager::default_state_dir(), true)
-                .expect("failed to initialize SwiftLoad state");
-            if manager.snapshot().settings.monochrome_dark {
-                apply_monochrome_theme(true, cx);
-            }
-            let options = WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
-                    None,
-                    size(px(1180.), px(760.)),
-                    cx,
-                ))),
-                ..WindowOptions::default()
-            };
-            cx.on_action(|_: &Quit, cx: &mut App| cx.quit());
-            cx.on_window_closed(|cx, _| {
-                if cx.windows().is_empty() {
-                    cx.quit();
-                }
-            })
-            .detach();
-            gpui_kit::open_window(options, cx, |window, cx| {
-                cx.new(|cx| SwiftLoadApp::new(manager, window, cx))
-            })
-            .detach_and_log_err(cx);
+    #[cfg(target_os = "linux")]
+    let app = gpui_kit::platform::linux(WindowingModes::X11);
+    #[cfg(not(target_os = "linux"))]
+    let app = gpui_kit::application();
+
+    app.with_assets(gpui_kit::assets::Assets).run(|cx| {
+        gpui_kit::init(cx);
+        apply_monochrome_theme(false, cx);
+        bind_keys(cx);
+        install_menus(cx);
+
+        let manager = DownloadManager::new(DownloadManager::default_state_dir(), true)
+            .expect("failed to initialize SwiftLoad state");
+        if manager.snapshot().settings.monochrome_dark {
+            apply_monochrome_theme(true, cx);
+        }
+        let options = WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+                None,
+                size(px(1180.), px(760.)),
+                cx,
+            ))),
+            ..WindowOptions::default()
+        };
+        cx.on_action(|_: &Quit, cx: &mut App| cx.quit());
+        cx.on_action(|_: &OpenProjectWebsite, _| {
+            open_url("https://github.com/yakushevhk/Download");
         });
+        cx.on_window_closed(|cx, _| {
+            if cx.windows().is_empty() {
+                cx.quit();
+            }
+        })
+        .detach();
+        gpui_kit::open_window(options, cx, |window, cx| {
+            cx.new(|cx| SwiftLoadApp::new(manager, window, cx))
+        })
+        .detach_and_log_err(cx);
+    });
+}
+
+fn install_menus(cx: &mut App) {
+    cx.set_menus(vec![
+        Menu::new("SwiftLoad").items([
+            MenuItem::action("About SwiftLoad", OpenProjectWebsite),
+            MenuItem::separator(),
+            MenuItem::action("Settings…", ToggleSettings),
+            MenuItem::separator(),
+            MenuItem::action("Quit SwiftLoad", Quit),
+        ]),
+        Menu::new("File").items([
+            MenuItem::action("Add Download…", FocusUrlInput),
+            MenuItem::action("Add From Clipboard", AddFromClipboard),
+            MenuItem::separator(),
+            MenuItem::action("Open Download", OpenSelected),
+            MenuItem::action("Reveal in Folder", RevealSelected),
+            MenuItem::separator(),
+            MenuItem::action("Clear Completed", ClearCompleted),
+        ]),
+        Menu::new("Edit").items([
+            MenuItem::action("Undo", gpui_kit::component::input::Undo),
+            MenuItem::action("Redo", gpui_kit::component::input::Redo),
+            MenuItem::separator(),
+            MenuItem::action("Cut", gpui_kit::component::input::Cut),
+            MenuItem::action("Copy", gpui_kit::component::input::Copy),
+            MenuItem::action("Paste", gpui_kit::component::input::Paste),
+            MenuItem::action("Select All", gpui_kit::component::input::SelectAll),
+        ]),
+        Menu::new("Transfers").items([
+            MenuItem::action("Pause or Resume", PauseOrResumeSelected),
+            MenuItem::action("Retry", RetrySelected),
+            MenuItem::action("Remove", RemoveSelected),
+            MenuItem::separator(),
+            MenuItem::action("Pause All", PauseAll),
+            MenuItem::action("Resume All", ResumeAll),
+            MenuItem::separator(),
+            MenuItem::action("Increase Priority", IncreasePriority),
+            MenuItem::action("Decrease Priority", DecreasePriority),
+        ]),
+        Menu::new("View").items([
+            MenuItem::action("Search", FocusSearch),
+            MenuItem::action("Toggle Dark Theme", ToggleMonochromeTheme),
+        ]),
+    ]);
 }
 
 fn bind_keys(cx: &mut App) {
@@ -177,6 +353,7 @@ fn bind_keys(cx: &mut App) {
             KeyBinding::new("cmd-v", AddFromClipboard, Some("SwiftLoad")),
             KeyBinding::new("cmd-n", FocusUrlInput, Some("SwiftLoad")),
             KeyBinding::new("cmd-f", FocusSearch, Some("SwiftLoad")),
+            KeyBinding::new("cmd-,", ToggleSettings, Some("SwiftLoad")),
             KeyBinding::new("space", PauseOrResumeSelected, Some("SwiftLoad")),
             KeyBinding::new("cmd-shift-p", PauseAll, Some("SwiftLoad")),
             KeyBinding::new("cmd-shift-r", ResumeAll, Some("SwiftLoad")),
@@ -197,6 +374,7 @@ fn bind_keys(cx: &mut App) {
             KeyBinding::new("ctrl-v", AddFromClipboard, Some("SwiftLoad")),
             KeyBinding::new("ctrl-n", FocusUrlInput, Some("SwiftLoad")),
             KeyBinding::new("ctrl-f", FocusSearch, Some("SwiftLoad")),
+            KeyBinding::new("ctrl-,", ToggleSettings, Some("SwiftLoad")),
             KeyBinding::new("space", PauseOrResumeSelected, Some("SwiftLoad")),
             KeyBinding::new("ctrl-shift-p", PauseAll, Some("SwiftLoad")),
             KeyBinding::new("ctrl-shift-r", ResumeAll, Some("SwiftLoad")),
@@ -295,6 +473,28 @@ fn apply_monochrome_theme(dark: bool, cx: &mut App) {
     });
 }
 
+#[derive(Clone)]
+struct DragTransferRow {
+    id: Uuid,
+    name: SharedString,
+}
+
+impl Render for DragTransferRow {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .px_3()
+            .py_2()
+            .border_1()
+            .border_color(cx.theme().border)
+            .rounded_md()
+            .bg(cx.theme().popover)
+            .text_color(cx.theme().popover_foreground)
+            .opacity(0.92)
+            .shadow_md()
+            .child(self.name.clone())
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum TransferSortMode {
     Queue,
@@ -331,6 +531,8 @@ struct SwiftLoadApp {
     _api: Option<ApiServer>,
     snapshot: DownloadSnapshot,
     selected: Option<Uuid>,
+    selected_items: BTreeSet<Uuid>,
+    selection_anchor: Option<Uuid>,
     url_input: Entity<InputState>,
     search_input: Entity<InputState>,
     download_dir_input: Entity<InputState>,
@@ -349,6 +551,10 @@ struct SwiftLoadApp {
     schedule_start_input: Entity<InputState>,
     schedule_end_input: Entity<InputState>,
     remote_port_input: Entity<InputState>,
+    media_webview: Option<Entity<WebView>>,
+    tray_icon: Option<TrayIcon>,
+    tray_speed_title: String,
+    media_url: Option<String>,
     focus_handle: FocusHandle,
     speed_history: VecDeque<f64>,
     item_speed_history: HashMap<Uuid, VecDeque<f64>>,
@@ -498,6 +704,19 @@ impl SwiftLoadApp {
             );
         });
 
+        let media_webview = match WebView::build(wry::WebViewBuilder::new(), window, cx) {
+            Ok(view) => {
+                let view = cx.new(|_| view);
+                view.update(cx, |view, _| view.hide());
+                Some(view)
+            }
+            Err(error) => {
+                log::warn!("embedded media preview unavailable: {error:#}");
+                None
+            }
+        };
+
+        let tray_icon = build_tray_icon();
         let initial_dark = snapshot.settings.monochrome_dark;
         let focus_handle = cx.focus_handle().tab_stop(true);
         focus_handle.focus(window, cx);
@@ -507,7 +726,9 @@ impl SwiftLoadApp {
                 let result = this.update(cx, |this, cx| {
                     this.monitor_clipboard(cx);
                     this.poll_site_copy(cx);
+                    this.poll_tray(cx);
                     this.refresh_snapshot();
+                    this.sync_media_preview(cx);
                     cx.notify();
                 });
                 if result.is_err() {
@@ -522,6 +743,8 @@ impl SwiftLoadApp {
             _api: api,
             snapshot,
             selected: None,
+            selected_items: BTreeSet::new(),
+            selection_anchor: None,
             url_input,
             search_input,
             download_dir_input,
@@ -540,6 +763,10 @@ impl SwiftLoadApp {
             schedule_start_input,
             schedule_end_input,
             remote_port_input,
+            media_webview,
+            tray_icon,
+            tray_speed_title: String::new(),
+            media_url: None,
             focus_handle,
             speed_history: VecDeque::with_capacity(120),
             item_speed_history: HashMap::new(),
@@ -597,6 +824,83 @@ impl SwiftLoadApp {
             }
         });
         cx.notify();
+    }
+
+    fn poll_tray(&mut self, cx: &mut Context<Self>) {
+        while let Ok(event) = TrayMenuEvent::receiver().try_recv() {
+            match event.id.as_ref() {
+                TRAY_SHOW => {
+                    cx.activate(true);
+                }
+                TRAY_PAUSE_ALL => {
+                    let ids: Vec<_> = self
+                        .snapshot
+                        .items
+                        .iter()
+                        .filter(|item| {
+                            item.status.is_active() || item.status == DownloadStatus::WaitingRetry
+                        })
+                        .map(|item| item.id)
+                        .collect();
+                    let count = ids.into_iter().filter(|id| self.manager.pause(*id)).count();
+                    self.status_message = format!("Paused {count} downloads from tray").into();
+                }
+                TRAY_RESUME_ALL => {
+                    let ids: Vec<_> = self
+                        .snapshot
+                        .items
+                        .iter()
+                        .filter(|item| item.status.can_resume())
+                        .map(|item| item.id)
+                        .collect();
+                    let count = ids
+                        .into_iter()
+                        .filter(|id| self.manager.resume(*id))
+                        .count();
+                    self.status_message = format!("Resumed {count} downloads from tray").into();
+                }
+                TRAY_QUIT => cx.quit(),
+                _ => {}
+            }
+        }
+        while let Ok(event) = TrayIconEvent::receiver().try_recv() {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                cx.activate(true);
+            }
+        }
+
+        let active = self
+            .snapshot
+            .items
+            .iter()
+            .filter(|item| item.status.is_active())
+            .count();
+        let speed = self
+            .snapshot
+            .items
+            .iter()
+            .map(|item| item.speed_bytes_per_second)
+            .sum::<f64>();
+        let title = if speed > 0.5 {
+            format_speed(speed)
+        } else {
+            String::new()
+        };
+        if title != self.tray_speed_title {
+            self.tray_speed_title = title.clone();
+            if let Some(tray) = self.tray_icon.as_ref() {
+                tray.set_title(Some(title));
+                let _ = tray.set_tooltip(Some(format!(
+                    "SwiftLoad — {active} active · {}",
+                    format_speed(speed)
+                )));
+            }
+        }
     }
 
     fn poll_site_copy(&mut self, cx: &mut Context<Self>) {
@@ -707,6 +1011,28 @@ impl SwiftLoadApp {
         cx.notify();
     }
 
+    fn sync_media_preview(&mut self, cx: &mut Context<Self>) {
+        let target = if self.show_settings {
+            None
+        } else {
+            self.selected_item().and_then(media_preview_target)
+        };
+        if target == self.media_url {
+            return;
+        }
+        self.media_url = target.clone();
+        if let Some(webview) = self.media_webview.as_ref() {
+            webview.update(cx, |view, _| {
+                if let Some(url) = target {
+                    view.load_url(&url);
+                    view.show();
+                } else {
+                    view.hide();
+                }
+            });
+        }
+    }
+
     fn refresh_snapshot(&mut self) {
         self.snapshot = self.manager.snapshot();
         let total_speed: f64 = self
@@ -737,6 +1063,14 @@ impl SwiftLoadApp {
             && !self.snapshot.items.iter().any(|item| item.id == selected)
         {
             self.selected = None;
+        }
+        self.selected_items
+            .retain(|id| self.snapshot.items.iter().any(|item| item.id == *id));
+        if self
+            .selection_anchor
+            .is_some_and(|anchor| !self.snapshot.items.iter().any(|item| item.id == anchor))
+        {
+            self.selection_anchor = self.selected;
         }
     }
 
@@ -820,6 +1154,89 @@ impl SwiftLoadApp {
         items
     }
 
+    fn selection_ids(&self) -> Vec<Uuid> {
+        if self.selected_items.is_empty() {
+            self.selected.into_iter().collect()
+        } else {
+            self.selected_items.iter().copied().collect()
+        }
+    }
+
+    fn prepare_context_selection(&mut self, id: Uuid) {
+        if !self.selected_items.contains(&id) {
+            self.selected_items.clear();
+            self.selected_items.insert(id);
+            self.selection_anchor = Some(id);
+        }
+        self.selected = Some(id);
+    }
+
+    fn select_transfer(&mut self, id: Uuid, shift: bool, secondary: bool, cx: &mut Context<Self>) {
+        if shift {
+            let items = self.visible_items(cx);
+            let anchor = self.selection_anchor.or(self.selected).unwrap_or(id);
+            if let (Some(anchor_index), Some(target_index)) = (
+                items.iter().position(|item| item.id == anchor),
+                items.iter().position(|item| item.id == id),
+            ) {
+                let (start, end) = if anchor_index <= target_index {
+                    (anchor_index, target_index)
+                } else {
+                    (target_index, anchor_index)
+                };
+                self.selected_items = items[start..=end].iter().map(|item| item.id).collect();
+            } else {
+                self.selected_items.clear();
+                self.selected_items.insert(id);
+            }
+            self.selected = Some(id);
+        } else if secondary {
+            if !self.selected_items.insert(id) {
+                self.selected_items.remove(&id);
+                if self.selected == Some(id) {
+                    self.selected = self.selected_items.iter().next().copied();
+                }
+            } else {
+                self.selected = Some(id);
+            }
+            self.selection_anchor = Some(id);
+        } else {
+            self.selected_items.clear();
+            self.selected_items.insert(id);
+            self.selection_anchor = Some(id);
+            self.selected = Some(id);
+        }
+        self.show_settings = false;
+        self.sync_media_preview(cx);
+    }
+
+    fn pause_or_resume_selection(&mut self, cx: &mut Context<Self>) {
+        let ids = self.selection_ids();
+        let active_ids: Vec<_> = self
+            .snapshot
+            .items
+            .iter()
+            .filter(|item| ids.contains(&item.id))
+            .filter(|item| item.status.is_active() || item.status == DownloadStatus::WaitingRetry)
+            .map(|item| item.id)
+            .collect();
+        if !active_ids.is_empty() {
+            let count = active_ids
+                .into_iter()
+                .filter(|id| self.manager.pause(*id))
+                .count();
+            self.status_message = format!("Paused {count} selected").into();
+        } else {
+            let count = ids
+                .into_iter()
+                .filter(|id| self.manager.resume(*id))
+                .count();
+            self.status_message = format!("Resumed {count} selected").into();
+        }
+        self.refresh_snapshot();
+        cx.notify();
+    }
+
     fn move_selection(&mut self, direction: isize, cx: &mut Context<Self>) {
         let items = self.visible_items(cx);
         if items.is_empty() {
@@ -833,7 +1250,11 @@ impl SwiftLoadApp {
             None => 0,
         };
         self.selected = Some(items[next].id);
+        self.selected_items.clear();
+        self.selected_items.insert(items[next].id);
+        self.selection_anchor = Some(items[next].id);
         self.show_settings = false;
+        self.sync_media_preview(cx);
         cx.notify();
     }
 
@@ -842,8 +1263,17 @@ impl SwiftLoadApp {
             return;
         };
         let priority = (item.priority + delta).clamp(-10, 10);
-        self.manager.set_priority(item.id, priority);
-        self.status_message = format!("Priority {priority}").into();
+        let ids = self.selection_ids();
+        let count = ids.len();
+        for id in ids {
+            self.manager.set_priority(id, priority);
+        }
+        self.status_message = if count > 1 {
+            format!("Priority {priority} for {count} selected")
+        } else {
+            format!("Priority {priority}")
+        }
+        .into();
         self.refresh_snapshot();
         cx.notify();
     }
@@ -905,19 +1335,26 @@ impl SwiftLoadApp {
     }
 
     fn remove_selected(&mut self, delete_file: bool, cx: &mut Context<Self>) {
-        if let Some(id) = self.selected {
-            self.manager.remove(id, delete_file);
-            self.confirm_remove = None;
-            self.selected = None;
-            self.status_message = if delete_file {
-                "Removed with file"
-            } else {
-                "Removed"
-            }
-            .into();
-            self.refresh_snapshot();
-            cx.notify();
+        let ids = self.selection_ids();
+        if ids.is_empty() {
+            return;
         }
+        let count = ids
+            .into_iter()
+            .filter(|id| self.manager.remove(*id, delete_file))
+            .count();
+        self.confirm_remove = None;
+        self.selected = None;
+        self.selected_items.clear();
+        self.selection_anchor = None;
+        self.status_message = if delete_file {
+            format!("Removed {count} with files")
+        } else {
+            format!("Removed {count}")
+        }
+        .into();
+        self.refresh_snapshot();
+        cx.notify();
     }
 
     fn open_selected_path(&mut self, reveal: bool, cx: &mut Context<Self>) {
@@ -1168,6 +1605,10 @@ impl Render for SwiftLoadApp {
             .map(|item| item.speed_bytes_per_second)
             .sum();
         let selected_id = self.selected;
+        let selected_count = self
+            .selected_items
+            .len()
+            .max(usize::from(self.selected.is_some()));
 
         div()
             .flex()
@@ -1193,10 +1634,13 @@ impl Render for SwiftLoadApp {
                 this.search_input
                     .update(cx, |input, cx| input.focus(window, cx));
             }))
+            .on_action(cx.listener(|this, _: &ToggleSettings, _, cx| {
+                this.show_settings = !this.show_settings;
+                this.sync_media_preview(cx);
+                cx.notify();
+            }))
             .on_action(cx.listener(|this, _: &PauseOrResumeSelected, _, cx| {
-                if let Some(id) = this.selected {
-                    this.pause_or_resume(id, cx);
-                }
+                this.pause_or_resume_selection(cx);
             }))
             .on_action(cx.listener(|this, _: &PauseAll, _, cx| {
                 let ids: Vec<_> = this
@@ -1230,14 +1674,17 @@ impl Render for SwiftLoadApp {
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &RetrySelected, _, cx| {
-                if let Some(id) = this.selected {
-                    this.manager.retry(id);
-                    this.refresh_snapshot();
-                    cx.notify();
-                }
+                let count = this
+                    .selection_ids()
+                    .into_iter()
+                    .filter(|id| this.manager.retry(*id))
+                    .count();
+                this.status_message = format!("Retried {count} selected").into();
+                this.refresh_snapshot();
+                cx.notify();
             }))
             .on_action(cx.listener(|this, _: &RemoveSelected, _, cx| {
-                if this.selected.is_some() {
+                if !this.selection_ids().is_empty() {
                     this.confirm_remove = this.selected;
                     cx.notify();
                 }
@@ -1283,7 +1730,11 @@ impl Render for SwiftLoadApp {
                         .px_4()
                         .py_2()
                         .bg(cx.theme().secondary)
-                        .child("Remove this download?")
+                        .child(if self.selection_ids().len() > 1 {
+                            format!("Remove {} selected downloads?", self.selection_ids().len())
+                        } else {
+                            "Remove this download?".into()
+                        })
                         .child(
                             Button::new("remove-entry")
                                 .small()
@@ -1354,7 +1805,7 @@ impl Render for SwiftLoadApp {
                     .flex()
                     .flex_1()
                     .min_h_0()
-                    .child(self.render_transfer_list(items, selected_id, cx))
+                    .child(self.render_transfer_list(items, selected_id, selected_count, cx))
                     .child(self.render_detail_or_settings(cx)),
             )
             .child(self.render_footer(cx))
@@ -1428,6 +1879,7 @@ impl SwiftLoadApp {
                     })
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.show_settings = !this.show_settings;
+                        this.sync_media_preview(cx);
                         cx.notify();
                     })),
             )
@@ -1437,117 +1889,250 @@ impl SwiftLoadApp {
         &mut self,
         items: Vec<DownloadItem>,
         selected_id: Option<Uuid>,
+        selected_count: usize,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let row_count = items.len();
-        let rows = items.into_iter().map(|item| {
-            let id = item.id;
-            let selected = selected_id == Some(id);
-            let status = status_name(item.status);
-            div()
-                .id(format!("download-{}", id))
-                .flex()
-                .flex_col()
-                .gap_1()
-                .px_3()
-                .py_2()
-                .border_b_1()
-                .border_color(cx.theme().border)
-                .when(selected, |this| this.bg(cx.theme().list_active))
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.selected = Some(id);
-                    this.show_settings = false;
-                    let focus = this.focus_handle.clone();
-                    focus.focus(window, cx);
-                    cx.notify();
-                }))
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .child(
-                            div()
-                                .flex_1()
-                                .text_sm()
-                                .child(item.display_name().to_string()),
-                        )
-                        .child(
-                            div()
-                                .px_2()
-                                .py_0p5()
-                                .rounded(cx.theme().radius)
-                                .bg(cx.theme().secondary)
-                                .text_xs()
-                                .child(status),
-                        )
-                        .when(item.status.is_active(), |this| {
-                            this.child(
-                                Button::new(format!("row-pause-{id}"))
+        let view = cx.entity();
+        let rows =
+            items.into_iter().map(|item| {
+                let id = item.id;
+                let selected = self.selected_items.contains(&id)
+                    || (self.selected_items.is_empty() && selected_id == Some(id));
+                let status = status_name(item.status);
+                let menu_view = view.clone();
+                let copy_url = item.url.clone();
+                let copy_path = item.final_path.clone();
+                div()
+                    .id(format!("download-{}", id))
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .px_3()
+                    .py_2()
+                    .border_b_1()
+                    .border_color(cx.theme().border)
+                    .when(selected, |this| this.bg(cx.theme().list_active))
+                    .on_drag(
+                        DragTransferRow {
+                            id,
+                            name: item.display_name().into(),
+                        },
+                        |drag, _, _, cx| {
+                            cx.stop_propagation();
+                            cx.new(|_| drag.clone())
+                        },
+                    )
+                    .drag_over::<DragTransferRow>(|style, _, _, cx| style.bg(cx.theme().list_hover))
+                    .on_drop(cx.listener(move |this, drag: &DragTransferRow, _, cx| {
+                        if drag.id == id {
+                            return;
+                        }
+                        if let Some(target_index) =
+                            this.snapshot.items.iter().position(|item| item.id == id)
+                            && this.manager.reorder(drag.id, target_index)
+                        {
+                            this.status_message = "Queue order updated".into();
+                            this.refresh_snapshot();
+                            cx.notify();
+                        }
+                    }))
+                    .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                        let secondary = if cx.platform_info().is_mac() {
+                            event.modifiers().platform
+                        } else {
+                            event.modifiers().control
+                        };
+                        this.select_transfer(id, event.modifiers().shift, secondary, cx);
+                        let focus = this.focus_handle.clone();
+                        focus.focus(window, cx);
+                        cx.notify();
+                    }))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .text_sm()
+                                    .child(item.display_name().to_string()),
+                            )
+                            .child(
+                                div()
+                                    .px_2()
+                                    .py_0p5()
+                                    .rounded(cx.theme().radius)
+                                    .bg(cx.theme().secondary)
+                                    .text_xs()
+                                    .child(status),
+                            )
+                            .when(item.status.is_active(), |this| {
+                                this.child(
+                                    Button::new(format!("row-pause-{id}"))
+                                        .small()
+                                        .ghost()
+                                        .label("Pause")
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.manager.pause(id);
+                                            this.refresh_snapshot();
+                                            cx.notify();
+                                        })),
+                                )
+                            })
+                            .when(item.status.can_resume(), |this| {
+                                this.child(
+                                    Button::new(format!("row-resume-{id}"))
+                                        .small()
+                                        .ghost()
+                                        .label("Resume")
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.manager.resume(id);
+                                            this.refresh_snapshot();
+                                            cx.notify();
+                                        })),
+                                )
+                            })
+                            .child(
+                                Button::new(format!("row-remove-{id}"))
                                     .small()
                                     .ghost()
-                                    .label("Pause")
+                                    .label("×")
                                     .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.manager.pause(id);
-                                        this.refresh_snapshot();
+                                        if !this.selected_items.contains(&id) {
+                                            this.selected_items.clear();
+                                            this.selected_items.insert(id);
+                                            this.selection_anchor = Some(id);
+                                        }
+                                        this.selected = Some(id);
+                                        this.confirm_remove = Some(id);
                                         cx.notify();
                                     })),
-                            )
-                        })
-                        .when(item.status.can_resume(), |this| {
-                            this.child(
-                                Button::new(format!("row-resume-{id}"))
-                                    .small()
-                                    .ghost()
-                                    .label("Resume")
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.manager.resume(id);
-                                        this.refresh_snapshot();
-                                        cx.notify();
-                                    })),
-                            )
-                        })
-                        .child(
-                            Button::new(format!("row-remove-{id}"))
-                                .small()
-                                .ghost()
-                                .label("×")
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.selected = Some(id);
-                                    this.confirm_remove = Some(id);
-                                    cx.notify();
-                                })),
-                        ),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .child(
-                            div().flex_1().child(
-                                Progress::new(format!("progress-{id}"))
-                                    .small()
-                                    .color(cx.theme().muted_foreground)
-                                    .value(item.progress() * 100.),
                             ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                div().flex_1().child(
+                                    Progress::new(format!("progress-{id}"))
+                                        .small()
+                                        .color(cx.theme().muted_foreground)
+                                        .value(item.progress() * 100.),
+                                ),
+                            )
+                            .child(
+                                div()
+                                    .w(px(170.))
+                                    .text_xs()
+                                    .text_color(cx.theme().muted_foreground)
+                                    .child(format!(
+                                        "{} / {} · {}",
+                                        format_bytes(item.downloaded),
+                                        item.total_size
+                                            .map(format_bytes)
+                                            .unwrap_or_else(|| "unknown".into()),
+                                        format_speed(item.speed_bytes_per_second)
+                                    )),
+                            ),
+                    )
+                    .context_menu(move |menu, window, _| {
+                        menu.item(PopupMenuItem::new("Pause / Resume").on_click(
+                            window.listener_for(&menu_view, move |this, _, _, cx| {
+                                this.prepare_context_selection(id);
+                                this.pause_or_resume_selection(cx);
+                            }),
+                        ))
+                        .item(PopupMenuItem::new("Retry").on_click(window.listener_for(
+                            &menu_view,
+                            move |this, _, _, cx| {
+                                this.prepare_context_selection(id);
+                                let count = this
+                                    .selection_ids()
+                                    .into_iter()
+                                    .filter(|selected| this.manager.retry(*selected))
+                                    .count();
+                                this.status_message = format!("Retried {count} selected").into();
+                                this.refresh_snapshot();
+                                cx.notify();
+                            },
+                        )))
+                        .separator()
+                        .item(PopupMenuItem::new("Open").on_click(window.listener_for(
+                            &menu_view,
+                            move |this, _, _, cx| {
+                                this.prepare_context_selection(id);
+                                this.open_selected_path(false, cx);
+                            },
+                        )))
+                        .item(
+                            PopupMenuItem::new("Reveal in Folder").on_click(window.listener_for(
+                                &menu_view,
+                                move |this, _, _, cx| {
+                                    this.prepare_context_selection(id);
+                                    this.open_selected_path(true, cx);
+                                },
+                            )),
                         )
-                        .child(
-                            div()
-                                .w(px(170.))
-                                .text_xs()
-                                .text_color(cx.theme().muted_foreground)
-                                .child(format!(
-                                    "{} / {} · {}",
-                                    format_bytes(item.downloaded),
-                                    item.total_size
-                                        .map(format_bytes)
-                                        .unwrap_or_else(|| "unknown".into()),
-                                    format_speed(item.speed_bytes_per_second)
+                        .separator()
+                        .item({
+                            let copy_url = copy_url.clone();
+                            PopupMenuItem::new("Copy URL").on_click(window.listener_for(
+                                &menu_view,
+                                move |this, _, _, cx| {
+                                    cx.write_to_clipboard(ClipboardItem::new_string(
+                                        copy_url.clone(),
+                                    ));
+                                    this.status_message = "URL copied".into();
+                                    cx.notify();
+                                },
+                            ))
+                        })
+                        .item({
+                            let copy_path = copy_path.clone();
+                            PopupMenuItem::new("Copy File Path")
+                                .disabled(copy_path.is_none())
+                                .on_click(window.listener_for(&menu_view, move |this, _, _, cx| {
+                                    if let Some(path) = copy_path.as_ref() {
+                                        cx.write_to_clipboard(ClipboardItem::new_string(
+                                            path.to_string_lossy().to_string(),
+                                        ));
+                                        this.status_message = "File path copied".into();
+                                        cx.notify();
+                                    }
+                                }))
+                        })
+                        .separator()
+                        .item(PopupMenuItem::new("Increase Priority").on_click(
+                            window.listener_for(&menu_view, move |this, _, _, cx| {
+                                this.prepare_context_selection(id);
+                                this.change_priority(1, cx);
+                            }),
+                        ))
+                        .item(PopupMenuItem::new("Decrease Priority").on_click(
+                            window.listener_for(&menu_view, move |this, _, _, cx| {
+                                this.prepare_context_selection(id);
+                                this.change_priority(-1, cx);
+                            }),
+                        ))
+                        .separator()
+                        .item(
+                            PopupMenuItem::new("Remove…")
+                                .danger()
+                                .on_click(window.listener_for(
+                                    &menu_view,
+                                    move |this, _, _, cx| {
+                                        this.prepare_context_selection(id);
+                                        this.confirm_remove = Some(id);
+                                        cx.notify();
+                                    },
                                 )),
-                        ),
-                )
-        });
+                        )
+                    })
+            });
         div()
             .flex()
             .flex_col()
@@ -1564,7 +2149,11 @@ impl SwiftLoadApp {
                     .border_b_1()
                     .border_color(cx.theme().border)
                     .text_sm()
-                    .child(div().flex_1().child(format!("Transfers ({row_count})")))
+                    .child(div().flex_1().child(if selected_count > 1 {
+                        format!("Transfers ({row_count}) · {selected_count} selected")
+                    } else {
+                        format!("Transfers ({row_count})")
+                    }))
                     .child(
                         Button::new("cycle-sort")
                             .small()
@@ -1994,6 +2583,33 @@ impl SwiftLoadApp {
                             cx.notify();
                         }),
                     )),
+            )
+            .when_some(
+                self.media_webview
+                    .clone()
+                    .filter(|_| self.media_url.is_some()),
+                |this, webview| {
+                    this.child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_2()
+                            .px_4()
+                            .py_2()
+                            .border_b_1()
+                            .border_color(cx.theme().border)
+                            .child(Label::new("Embedded media preview").text_xs())
+                            .child(
+                                div()
+                                    .w_full()
+                                    .h(px(220.))
+                                    .border_1()
+                                    .border_color(cx.theme().border)
+                                    .rounded_md()
+                                    .child(webview),
+                            ),
+                    )
+                },
             )
             .child(
                 div()

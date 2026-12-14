@@ -691,11 +691,14 @@ impl DownloadManager {
                     state
                         .items
                         .iter()
-                        .filter(|item| {
+                        .enumerate()
+                        .filter(|(_, item)| {
                             item.status == DownloadStatus::Queued && !running_ids.contains(&item.id)
                         })
-                        .max_by_key(|item| (item.priority, item.created_at))
-                        .map(|item| item.id)
+                        .max_by_key(|(index, item)| {
+                            (item.priority, std::cmp::Reverse(*index), item.created_at)
+                        })
+                        .map(|(_, item)| item.id)
                 }
             };
             let Some(id) = candidate else { break };

@@ -686,3 +686,43 @@ fn disabled_schedule_window_keeps_download_queued() {
     manager.pump();
     assert_eq!(manager.item(id).unwrap().status, DownloadStatus::Queued);
 }
+
+#[test]
+fn reorder_moves_items_in_visible_queue_order_and_persists() {
+    let temp = tempfile::tempdir().unwrap();
+    let manager = DownloadManager::new(temp.path(), false).unwrap();
+    let first = manager
+        .add_download(AddDownloadOptions::new("http://127.0.0.1/one.bin"))
+        .unwrap();
+    let second = manager
+        .add_download(AddDownloadOptions::new("http://127.0.0.1/two.bin"))
+        .unwrap();
+    let third = manager
+        .add_download(AddDownloadOptions::new("http://127.0.0.1/three.bin"))
+        .unwrap();
+
+    let initial: Vec<_> = manager
+        .snapshot()
+        .items
+        .iter()
+        .map(|item| item.id)
+        .collect();
+    assert_eq!(initial, vec![third, second, first]);
+    assert!(manager.reorder(first, 0));
+    let reordered: Vec<_> = manager
+        .snapshot()
+        .items
+        .iter()
+        .map(|item| item.id)
+        .collect();
+    assert_eq!(reordered, vec![first, third, second]);
+
+    let restored = DownloadManager::new(temp.path(), false).unwrap();
+    let persisted: Vec<_> = restored
+        .snapshot()
+        .items
+        .iter()
+        .map(|item| item.id)
+        .collect();
+    assert_eq!(persisted, vec![first, third, second]);
+}
