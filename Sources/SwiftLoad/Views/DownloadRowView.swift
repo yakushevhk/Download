@@ -46,8 +46,12 @@ struct DownloadRowView: View {
                     Text("\(ByteFormat.string(item.downloadedBytes)) / \(ByteFormat.string(item.totalBytes))")
                     Text(ByteFormat.percent(item.progress))
                         .monospacedDigit()
-                    Text(ByteFormat.speed(item.speedBytesPerSecond))
-                    Text("ETA \(ByteFormat.duration(item.etaSeconds))")
+                    if item.status.isActive || item.speedBytesPerSecond > 0 {
+                        Text(ByteFormat.speed(item.speedBytesPerSecond))
+                    }
+                    if item.status.isActive {
+                        Text("ETA \(ByteFormat.duration(item.etaSeconds))")
+                    }
                     if !compact {
                         Text(item.category)
                     }

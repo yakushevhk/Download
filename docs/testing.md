@@ -80,7 +80,7 @@ For a release candidate, use the published DMG rather than the development build
 - batch import valid/invalid URLs, test queue ordering, priority, search, sorting, filters and bulk pause/start;
 - manually exercise the shortcut table, especially direct ⌘V outside text fields, normal ⌘V inside text fields, arrows/shift-selection, Space preview, ⌘F search and sheet dismissal;
 - inspect the details panel for an active segmented HTTP download and a real torrent: overview metadata, segment/piece map, per-file progress/selection and external log;
-- verify image/PDF/video/QuickLook document/generic thumbnails and quick previews, including on-demand SHA-256 calculation/copy/match display;
+- verify image thumbnails plus interactive PDF page rendering, video/audio playback and selectable text previews, including on-demand SHA-256 calculation/copy/match display;
 - test category folders, compact rows, light/dark appearance, persistence, export/import and menu-bar controls;
 - run website copier and an FTP fixture where available;
 - add a real magnet while incomplete, open cinema, verify frames, peers/buffer status, subtitles when present and a far seek;

@@ -349,12 +349,32 @@ struct RootView: View {
     private var downloadsList: some View {
         Group {
             if visibleDownloads.isEmpty {
-                ContentUnavailableView {
-                    Label("Нет загрузок", systemImage: "arrow.down.doc")
-                } description: {
-                    Text("Нажмите +, ⌘V с готовой ссылкой или перетащите ссылку в окно.")
-                } actions: {
-                    Button("Добавить загрузку") { showingAddDownload = true }
+                if manager.downloads.isEmpty {
+                    ContentUnavailableView {
+                        Label("Нет загрузок", systemImage: "arrow.down.doc")
+                    } description: {
+                        Text("Нажмите +, ⌘V с готовой ссылкой или перетащите ссылку в окно.")
+                    } actions: {
+                        Button("Добавить загрузку") { showingAddDownload = true }
+                    }
+                } else {
+                    ContentUnavailableView {
+                        Label("Ничего не найдено", systemImage: "magnifyingglass")
+                    } description: {
+                        Text("Попробуйте изменить поисковый запрос или выбрать другой фильтр.")
+                    } actions: {
+                        if !searchText.isEmpty {
+                            Button("Сбросить поиск") {
+                                searchText = ""
+                                releaseSearchFocus()
+                            }
+                        }
+                        Button("Показать все") {
+                            sidebarSelection = "all"
+                            searchText = ""
+                            releaseSearchFocus()
+                        }
+                    }
                 }
             } else {
                 ScrollView {

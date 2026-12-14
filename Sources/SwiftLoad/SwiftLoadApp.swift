@@ -105,9 +105,17 @@ struct SwiftLoadApp: App {
             }
         }
 
-        MenuBarExtra("SwiftLoad", systemImage: "arrow.down.circle") {
+        MenuBarExtra {
             MenuBarContentView()
                 .environmentObject(downloadManager)
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "arrow.down.circle")
+                if downloadManager.settings.showMenuBarSpeed, downloadManager.totalSpeedBytesPerSecond > 0 {
+                    Text(ByteFormat.speed(downloadManager.totalSpeedBytesPerSecond))
+                        .font(.caption.monospacedDigit())
+                }
+            }
         }
         .menuBarExtraStyle(.window)
 

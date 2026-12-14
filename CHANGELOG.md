@@ -4,6 +4,15 @@ All notable changes to SwiftLoad are documented here. The format is inspired by 
 
 ## [Unreleased]
 
+## [0.7.2] - 2026-12-13
+
+### Improved
+
+- File preview is now type-aware: PDFs render as real pages, video/audio opens in an AVKit player, and text-like files show selectable content with a 64 KB preview cap.
+- Empty search/filter results now have a distinct recovery state with reset actions instead of looking like an empty library.
+- Download rows and detail metadata hide speed/ETA placeholders for inactive completed items while preserving live speed/ETA during transfers.
+- The menu-bar item now actually shows live transfer speed next to the icon when the corresponding setting is enabled.
+
 ## [0.7.1] - 2026-12-13
 
 ### Fixed

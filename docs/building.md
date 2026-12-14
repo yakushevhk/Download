@@ -40,8 +40,8 @@ Outputs:
 
 - `dist/SwiftLoad.app`
 - `dist/SwiftLoad-macOS.zip`
-- `dist/SwiftLoad-0.7.1.dmg` (name changes with `MARKETING_VERSION`)
-- `dist/SwiftLoad-0.7.1-SHA256SUMS.txt`
+- `dist/SwiftLoad-0.7.2.dmg` (name changes with `MARKETING_VERSION`)
+- `dist/SwiftLoad-0.7.2-SHA256SUMS.txt`
 
 The packaging script performs an ad-hoc release build, signs the embedded framework and native WebTorrent modules separately, creates a zip and then builds a branded DMG.
 

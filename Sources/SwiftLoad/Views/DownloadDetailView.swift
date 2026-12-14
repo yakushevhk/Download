@@ -100,16 +100,20 @@ struct DownloadDetailView: View {
                         detailCell("Прогресс", ByteFormat.percent(item.progress))
                     }
                     GridRow {
-                        detailCell("Скорость", ByteFormat.speed(item.speedBytesPerSecond))
-                        detailCell("ETA", ByteFormat.duration(item.etaSeconds))
                         detailCell("Приоритет", item.priority.displayName)
                         detailCell("Категория", item.category)
+                        detailCell("Лимит", item.speedLimitBytesPerSecond.map { ByteFormat.speed(Double($0)) } ?? "Общий")
+                        detailCell("Пиры", item.externalPeerCount.map(String.init) ?? "—")
                     }
                     GridRow {
                         detailCell("Создана", DateFormat.short(item.createdAt))
                         detailCell("Обновлена", DateFormat.short(item.updatedAt))
-                        detailCell("Лимит", item.speedLimitBytesPerSecond.map { ByteFormat.speed(Double($0)) } ?? "Общий")
-                        detailCell("Пиры", item.externalPeerCount.map(String.init) ?? "—")
+                        if item.status.isActive || item.speedBytesPerSecond > 0 {
+                            detailCell("Скорость", ByteFormat.speed(item.speedBytesPerSecond))
+                        }
+                        if item.status.isActive {
+                            detailCell("ETA", ByteFormat.duration(item.etaSeconds))
+                        }
                     }
                 }
 

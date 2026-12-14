@@ -2,6 +2,7 @@ import SwiftUI
 import SwiftLoadCore
 import AppKit
 import AVFoundation
+import AVKit
 import PDFKit
 import UniformTypeIdentifiers
 #if canImport(QuickLookThumbnailing)
@@ -92,6 +93,75 @@ enum FilePreviewImageLoader {
         let ext = URL(fileURLWithPath: fileName).pathExtension
         guard !ext.isEmpty, let type = UTType(filenameExtension: ext) else { return nil }
         return NSWorkspace.shared.icon(for: type)
+    }
+}
+
+struct PDFPreviewView: NSViewRepresentable {
+    let url: URL
+
+    func makeNSView(context: Context) -> PDFView {
+        let view = PDFView()
+        view.document = PDFDocument(url: url)
+        view.autoScales = true
+        view.displayMode = .singlePageContinuous
+        view.backgroundColor = .clear
+        return view
+    }
+
+    func updateNSView(_ nsView: PDFView, context: Context) {
+        if nsView.document?.documentURL != url {
+            nsView.document = PDFDocument(url: url)
+        }
+    }
+}
+
+struct TextFilePreviewView: View {
+    let url: URL
+    @State private var text: String?
+    @State private var truncated = false
+
+    var body: some View {
+        Group {
+            if let text {
+                ScrollView {
+                    Text(text)
+                        .font(.system(.caption, design: .monospaced))
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(10)
+                }
+                .overlay(alignment: .bottomTrailing) {
+                    if truncated {
+                        Text("Показаны первые 64 КБ")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .padding(6)
+                            .background(.regularMaterial, in: Capsule())
+                            .padding(8)
+                    }
+                }
+            } else {
+                ProgressView()
+            }
+        }
+        .task(id: url.path) {
+            let result = await Task.detached(priority: .userInitiated) {
+                Self.loadTextPreview(for: url)
+            }.value
+            text = result.text
+            truncated = result.truncated
+        }
+    }
+
+    private static func loadTextPreview(for url: URL) -> (text: String, truncated: Bool) {
+        let limit = 64 * 1024
+        guard let handle = try? FileHandle(forReadingFrom: url) else {
+            return ("Не удалось прочитать текстовый файл.", false)
+        }
+        defer { try? handle.close() }
+        let data = handle.readData(ofLength: limit + 1)
+        let slice = data.prefix(limit)
+        return (String(decoding: slice, as: UTF8.self), data.count > limit)
     }
 }
 
@@ -251,6 +321,7 @@ struct FilePreviewView: View {
     @Environment(\.dismiss) private var dismiss
     let item: DownloadItem
     @State private var image: NSImage?
+    @State private var player: AVPlayer?
 
     private var previewURL: URL? { previewFileURL(for: item) }
 
@@ -278,7 +349,17 @@ struct FilePreviewView: View {
             if let previewURL {
                 HStack(alignment: .top, spacing: 20) {
                     ZStack {
-                        if let image {
+                        if isPDF(previewURL) {
+                            PDFPreviewView(url: previewURL)
+                        } else if isMedia(previewURL) {
+                            if let player {
+                                VideoPlayer(player: player)
+                            } else {
+                                ProgressView()
+                            }
+                        } else if isText(previewURL) {
+                            TextFilePreviewView(url: previewURL)
+                        } else if let image {
                             Image(nsImage: image)
                                 .resizable()
                                 .scaledToFit()
@@ -334,7 +415,21 @@ struct FilePreviewView: View {
         .padding(22)
         .frame(minWidth: 720, minHeight: 360)
         .task(id: previewURL?.path) {
-            image = await FilePreviewImageLoader.image(for: previewURL, fallbackName: item.fileName)
+            guard let previewURL else {
+                image = nil
+                player = nil
+                return
+            }
+            if isMedia(previewURL) {
+                player = AVPlayer(url: previewURL)
+                image = nil
+            } else {
+                player = nil
+                image = await FilePreviewImageLoader.image(for: previewURL, fallbackName: item.fileName)
+            }
+        }
+        .onDisappear {
+            player?.pause()
         }
         .onExitCommand {
             dismiss()
@@ -352,6 +447,21 @@ struct FilePreviewView: View {
                 .textSelection(.enabled)
                 .lineLimit(2)
         }
+    }
+
+    private func isPDF(_ url: URL) -> Bool {
+        UTType(filenameExtension: url.pathExtension.lowercased())?.conforms(to: .pdf) == true
+    }
+
+    private func isMedia(_ url: URL) -> Bool {
+        guard let type = UTType(filenameExtension: url.pathExtension.lowercased()) else { return false }
+        return type.conforms(to: .audiovisualContent) || type.conforms(to: .movie) || type.conforms(to: .audio)
+    }
+
+    private func isText(_ url: URL) -> Bool {
+        let ext = url.pathExtension.lowercased()
+        if ["txt", "md", "json", "csv", "log", "srt", "vtt", "xml", "yaml", "yml", "swift", "js", "css", "html"].contains(ext) { return true }
+        return UTType(filenameExtension: ext)?.conforms(to: .text) == true
     }
 
     private func typeDescription(for url: URL) -> String {
