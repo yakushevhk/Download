@@ -58,6 +58,7 @@ PLIST
     cp ../THIRD_PARTY_NOTICES.md "$app/Contents/Resources/THIRD_PARTY_NOTICES.md" 2>/dev/null || true
     cp THIRD_PARTY_NOTICES.html "$app/Contents/Resources/THIRD_PARTY_NOTICES.html" 2>/dev/null || true
     codesign --force --deep --sign - "$app" >/dev/null 2>&1 || true
+    rm -f dist/SwiftLoad-CrossPlatform-macOS.zip
     (cd dist && zip -qry SwiftLoad-CrossPlatform-macOS.zip SwiftLoad-CrossPlatform.app)
     shasum -a256 dist/SwiftLoad-CrossPlatform-macOS.zip
     ;;
@@ -72,6 +73,7 @@ PLIST
     cp ../LICENSE "$stage/LICENSE" 2>/dev/null || true
     cp ../THIRD_PARTY_NOTICES.md "$stage/THIRD_PARTY_NOTICES.md" 2>/dev/null || true
     cp THIRD_PARTY_NOTICES.html "$stage/THIRD_PARTY_NOTICES.html" 2>/dev/null || true
+    rm -f dist/SwiftLoad-CrossPlatform-linux.tar.gz
     tar -C dist -czf dist/SwiftLoad-CrossPlatform-linux.tar.gz SwiftLoad-CrossPlatform-linux
     sha256sum dist/SwiftLoad-CrossPlatform-linux.tar.gz
     ;;
@@ -86,6 +88,7 @@ PLIST
     cp ../LICENSE "$stage/LICENSE" 2>/dev/null || true
     cp ../THIRD_PARTY_NOTICES.md "$stage/THIRD_PARTY_NOTICES.md" 2>/dev/null || true
     cp THIRD_PARTY_NOTICES.html "$stage/THIRD_PARTY_NOTICES.html" 2>/dev/null || true
+    rm -f dist/SwiftLoad-CrossPlatform-windows.zip
     if command -v zip >/dev/null 2>&1; then
       (cd dist && zip -qr SwiftLoad-CrossPlatform-windows.zip SwiftLoad-CrossPlatform-windows)
     else
