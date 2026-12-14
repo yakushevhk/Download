@@ -1,0 +1,86 @@
+name: Cross-platform runtime smoke
+
+on:
+  workflow_dispatch:
+
+jobs:
+  linux-release:
+    name: Linux release runtime smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Install runtime dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb curl gcc g++ clang libfontconfig-dev libwayland-dev libxkbcommon-x11-dev libx11-xcb-dev libssl-dev libzstd-dev libasound2-dev libvulkan1 libwebkit2gtk-4.1-dev
+
+      - name: Download public Linux artifact
+        run: curl -fL -o linux.tar.gz https://github.com/yakushevhk/Download/releases/download/crossplatform-v0.2.0/SwiftLoad-CrossPlatform-linux.tar.gz
+
+      - name: Run app under Xvfb and poll local API
+        shell: bash
+        run: |
+          set -euo pipefail
+          tar -xzf linux.tar.gz
+          binary="$PWD/SwiftLoad-CrossPlatform-linux/swiftload-crossplatform"
+          chmod +x "$binary"
+          xvfb-run -a "$binary" >swiftload-linux.log 2>&1 &
+          runner_pid=$!
+          ready=0
+          for _ in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:46123/ping >ping.json 2>/dev/null; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+          cat swiftload-linux.log || true
+          if [ "$ready" != 1 ]; then
+            echo "Linux app did not expose the local API" >&2
+            exit 1
+          fi
+          cat ping.json
+          grep -q '"ok":true' ping.json
+          grep -q '"version":"0.2.0"' ping.json
+          kill "$runner_pid" 2>/dev/null || true
+          pkill -f 'SwiftLoad-CrossPlatform-linux/swiftload-crossplatform' 2>/dev/null || true
+
+  windows-release:
+    name: Windows release runtime smoke
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Download public Windows artifact
+        shell: pwsh
+        run: Invoke-WebRequest -Uri https://github.com/yakushevhk/Download/releases/download/crossplatform-v0.2.0/SwiftLoad-CrossPlatform-windows.zip -OutFile windows.zip
+
+      - name: Run app and poll local API
+        shell: pwsh
+        run: |
+          Expand-Archive -Path windows.zip -DestinationPath windows-app -Force
+          $exe = Resolve-Path windows-app/SwiftLoad-CrossPlatform-windows/swiftload-crossplatform.exe
+          $process = Start-Process -FilePath $exe -PassThru
+          $ready = $false
+          for ($i = 0; $i -lt 60; $i++) {
+            try {
+              $ping = Invoke-RestMethod -Uri http://127.0.0.1:46123/ping -TimeoutSec 2
+              if ($ping.ok -eq $true) {
+                $ready = $true
+                break
+              }
+            } catch {
+              Start-Sleep -Seconds 1
+            }
+          }
+          if (-not $ready) {
+            Write-Host "Windows app did not expose the local API"
+            Write-Host "Process has exited: $($process.HasExited)"
+            exit 1
+          }
+          if ($ping.version -ne '0.2.0' -or $ping.app -ne 'swiftload-crossplatform') {
+            Write-Host "Unexpected ping response"
+            $ping | ConvertTo-Json -Compress
+            exit 1
+          }
+          $ping | ConvertTo-Json -Compress
+          Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
