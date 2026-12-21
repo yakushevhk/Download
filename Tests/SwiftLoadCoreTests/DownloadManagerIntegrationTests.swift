@@ -495,7 +495,19 @@ final class DownloadManagerIntegrationTests: XCTestCase {
         try XCTSkipUnless(ExternalToolLocator.locate("node") != nil, "node не установлен")
         let testFile = URL(fileURLWithPath: #filePath)
         let repoRoot = testFile.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        let fixture = repoRoot.appendingPathComponent("Tests/Fixtures/big-buck-bunny.torrent")
+        let fixtureDirectory = try makeTempDirectory()
+        let generator = Process()
+        generator.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+        generator.arguments = [
+            "python3",
+            repoRoot.appendingPathComponent("TestServer/make_webseed_torrent.py").path,
+            fixtureDirectory.path,
+            url("/webseed/").absoluteString
+        ]
+        try generator.run()
+        generator.waitUntilExit()
+        XCTAssertEqual(generator.terminationStatus, 0)
+        let fixture = fixtureDirectory.appendingPathComponent("big-buck-bunny-local.torrent")
         let manager = try makeManager()
         let id = try await manager.addTorrentFile(
             at: fixture,

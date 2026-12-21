@@ -9,7 +9,9 @@ import tempfile
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
+
+from make_webseed_torrent import FILES as TORRENT_FILES, pattern_slice
 
 BLOCK_SIZE = 64 * 1024
 rng = random.Random(1234)
@@ -179,6 +181,49 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             if not head_only:
                 self.wfile.write(data)
+            return
+
+        if path.startswith("/webseed/"):
+            name = unquote(path[len("/webseed/"):])
+            if name.startswith("Big Buck Bunny/"):
+                name = name[len("Big Buck Bunny/"):]
+            sizes = dict(TORRENT_FILES)
+            if name not in sizes:
+                self.send_response(404)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            total = sizes[name]
+            start = 0
+            end = total - 1
+            range_header = self.headers.get("Range")
+            if range_header:
+                match = re.fullmatch(r"bytes=(\d+)-(\d*)", range_header.strip())
+                if match:
+                    start = int(match.group(1))
+                    end = int(match.group(2)) if match.group(2) else total - 1
+                    end = min(end, total - 1)
+            if start >= total or start > end:
+                self.send_response(416)
+                self.send_header("Content-Range", f"bytes */{total}")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            length = end - start + 1
+            self.send_response(206 if range_header else 200)
+            self.send_header("Accept-Ranges", "bytes")
+            if range_header:
+                self.send_header("Content-Range", f"bytes {start}-{end}/{total}")
+            self.send_header("Content-Length", str(length))
+            self.send_header("Content-Type", "application/octet-stream")
+            self.end_headers()
+            if not head_only:
+                cursor = start
+                while cursor <= end:
+                    chunk_end = min(cursor + 1024 * 1024 - 1, end)
+                    self.wfile.write(pattern_slice(name, cursor, chunk_end))
+                    self.wfile.flush()
+                    cursor = chunk_end + 1
             return
 
         if path not in FILES:

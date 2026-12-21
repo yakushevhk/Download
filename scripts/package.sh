@@ -8,7 +8,11 @@ xcodebuild -project SwiftLoad.xcodeproj -scheme SwiftLoad -configuration Release
 cp -R build/release/Build/Products/Release/SwiftLoad.app dist/SwiftLoad.app
 cp LICENSE dist/SwiftLoad.app/Contents/Resources/LICENSE
 cp THIRD_PARTY_NOTICES.md dist/SwiftLoad.app/Contents/Resources/THIRD_PARTY_NOTICES.md
-find dist/SwiftLoad.app/Contents/Resources/WebTorrentBridge/node_modules \( -name '*.node' -o -name '*.dylib' \) -type f -exec codesign --force --sign - --identifier=com.yakushev.swiftload.webtorrent {} \;
+find dist/SwiftLoad.app/Contents/Resources/WebTorrentBridge/node_modules \( -name '*.node' -o -name '*.dylib' \) -type f | while read -r plugin; do
+  if file "$plugin" | grep -q 'Mach-O'; then
+    codesign --force --sign - --identifier=com.yakushev.swiftload.webtorrent "$plugin"
+  fi
+done
 codesign --force --sign - --identifier=com.yakushev.swiftload.core dist/SwiftLoad.app/Contents/Frameworks/SwiftLoadCore.framework
 codesign --force --sign - --identifier=com.yakushev.swiftload dist/SwiftLoad.app
 cd dist

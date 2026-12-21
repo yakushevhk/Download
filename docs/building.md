@@ -69,7 +69,7 @@ lipo -info dist/SwiftLoad.app/Contents/MacOS/SwiftLoad
 
 `Resources/WebTorrentBridge/webtorrent-node_modules.tar.gz` is a vendored dependency archive. During the app build, Xcode copies `helper.mjs` and `package.json` into the app bundle and refreshes `node_modules` from that archive whenever any bridge input changes.
 
-The archive intentionally contains only macOS `arm64`/`x86_64` native prebuilds. `node-datachannel` is repacked as a universal Mach-O binary so torrent/WebRTC pieces work in both slices of the app.
+The archive contains `node-datachannel` prebuilds for Linux, macOS and Windows on `x64`/`arm64`; its loader selects the current platform at runtime. Optional `utp-native` acceleration uses whatever matching host prebuild is available, while ordinary TCP torrent peers do not depend on it.
 
 To refresh WebTorrent dependencies deliberately, update `package.json`/`package-lock.json` first, then rebuild the vendored archive reproducibly:
 

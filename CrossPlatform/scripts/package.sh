@@ -63,7 +63,11 @@ PLIST
       rm -rf "$iconset"
     fi
     if copy_webtorrent_bridge "$app/Contents/Resources"; then
-      find "$app/Contents/Resources/WebTorrentBridge/node_modules" \( -name '*.node' -o -name '*.dylib' \) -type f -exec codesign --force --sign - {} \; 2>/dev/null || true
+      find "$app/Contents/Resources/WebTorrentBridge/node_modules" \( -name '*.node' -o -name '*.dylib' \) -type f 2>/dev/null | while read -r plugin; do
+        if file "$plugin" | grep -q 'Mach-O'; then
+          codesign --force --sign - "$plugin" 2>/dev/null || true
+        fi
+      done
     fi
     cp ../LICENSE "$app/Contents/Resources/LICENSE" 2>/dev/null || true
     cp ../THIRD_PARTY_NOTICES.md "$app/Contents/Resources/THIRD_PARTY_NOTICES.md" 2>/dev/null || true
