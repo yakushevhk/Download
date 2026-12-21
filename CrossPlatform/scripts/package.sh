@@ -14,7 +14,8 @@ copy_webtorrent_bridge() {
   cp -R ../Resources/WebTorrentBridge "$destination"
   bridge="$destination/WebTorrentBridge"
   archive="$bridge/webtorrent-node_modules.tar.gz"
-  if [ ! -d "$bridge/node_modules" ] && [ -f "$archive" ]; then
+  if [ -f "$archive" ]; then
+    rm -rf "$bridge/node_modules"
     tar -xzf "$archive" -C "$bridge"
   fi
   rm -f "$archive"

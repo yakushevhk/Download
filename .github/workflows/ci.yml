@@ -101,10 +101,6 @@ jobs:
         run: cargo test --workspace
         working-directory: CrossPlatform
 
-      - name: Install WebTorrent bridge dependencies
-        run: npm ci
-        working-directory: Resources/WebTorrentBridge
-
       - name: Package native artifact
         run: ./scripts/package.sh
         working-directory: CrossPlatform
