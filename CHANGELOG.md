@@ -25,7 +25,6 @@ All notable changes to SwiftLoad are documented here. The format is inspired by 
 
 - Polished the monochrome cross-platform interface, grouped settings, transfer rows, menus, notifications and public screenshot gallery.
 - Browser extension 0.3.4 skips URLs already present in SwiftLoad during page-scan batch handoff instead of failing duplicate additions, and its host access is narrowed to localhost plus temporary user-invoked `activeTab` page access.
-- The default native HTTP User-Agent now matches the 0.7.5 application version instead of a stale release string.
 
 ## [0.7.5] - 2026-12-22
 
@@ -33,7 +32,8 @@ All notable changes to SwiftLoad are documented here. The format is inspired by 
 
 - Refreshed the flat application icon, browser-extension icons, DMG artwork and social-preview artwork across the native app package.
 - Refreshed the vendored WebTorrent runtime archive used by the embedded bridge and documented the Node.js 22+ requirement more prominently.
-- Browser extension 0.3.4 handles duplicate page-scan URLs more gracefully.
+- Browser extension 0.3.4 handles duplicate page-scan URLs more gracefully and narrows host access to localhost plus temporary user-invoked `activeTab` page access.
+- The default native HTTP User-Agent now matches the 0.7.5 application version instead of a stale release string.
 
 ### Fixed
 
