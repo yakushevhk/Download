@@ -4,19 +4,24 @@
   <meta charset="utf-8">
   <style>
     html { margin: 0; padding: 0; }
-    body { width: 330px; max-height: 580px; overflow-y: auto; box-sizing: border-box; margin: 0; font: 13px -apple-system, BlinkMacSystemFont, sans-serif; padding: 14px; }
-    h1 { font-size: 16px; margin: 0 0 10px; }
+    body { width: 330px; max-height: 580px; overflow-y: auto; box-sizing: border-box; margin: 0; font: 13px -apple-system, BlinkMacSystemFont, sans-serif; padding: 14px; background: #f7f9fc; color: #101828; }
+    .header { display: flex; align-items: center; gap: 9px; margin-bottom: 10px; }
+    .header img { width: 28px; height: 28px; border-radius: 7px; }
+    h1 { font-size: 16px; margin: 0; }
     label { display: flex; gap: 8px; align-items: center; margin: 10px 0; }
-    input[type="text"], input[type="number"] { width: 100%; box-sizing: border-box; padding: 6px; border: 1px solid #aaa; border-radius: 5px; }
+    input[type="text"], input[type="number"] { width: 100%; box-sizing: border-box; padding: 6px; border: 1px solid #b8c2cf; border-radius: 6px; background: white; color: #101828; }
     input[type="number"] { width: 80px; }
     .caption { color: #666; font-size: 11px; margin: -5px 0 8px; }
-    #status { padding: 7px 9px; border-radius: 7px; background: #eee; }
+    #status { padding: 7px 9px; border-radius: 7px; background: white; border: 1px solid #d7dee8; }
     #status.ok { background: #dff5df; color: #176b22; }
     #status.bad { background: #ffe4e1; color: #8c1d18; }
-    button { width: 100%; padding: 7px 10px; margin-top: 8px; }
+    button { width: 100%; padding: 7px 10px; margin-top: 8px; border: 0; border-radius: 7px; background: #e5ebf3; color: #101828; font-weight: 600; cursor: pointer; }
+    button:hover { background: #d9e2ed; }
+    button.primary { background: #101828; color: white; }
+    button.primary:hover { background: #243146; }
     .button-row { display: flex; gap: 8px; }
     .button-row button { margin-top: 8px; flex: 1; min-width: 0; white-space: normal; }
-    #scan-panel { margin-top: 9px; border: 1px solid #ddd; border-radius: 7px; padding: 7px; }
+    #scan-panel { margin-top: 9px; border: 1px solid #d7dee8; border-radius: 7px; padding: 7px; background: white; }
     #scan-list { max-height: 148px; overflow: auto; margin-top: 5px; }
     .scan-item { display: flex; gap: 6px; align-items: flex-start; font-size: 11px; margin: 4px 0; word-break: break-all; }
     .scan-item input { margin-top: 2px; }
@@ -24,7 +29,7 @@
   </style>
 </head>
 <body>
-  <h1>SwiftLoad Connector</h1>
+  <div class="header"><img src="icon32.png" alt=""><h1>SwiftLoad Connector</h1></div>
   <div id="status">Проверка соединения…</div>
   <div id="stats" class="caption"></div>
   <label>Порт API <input id="api-port" type="number" min="1024" max="65535" step="1"></label>
@@ -36,14 +41,14 @@
   </div>
   <label>Минимальный размер <input id="min-size" type="number" min="0" step="1"> МБ</label>
   <label><input id="media" type="checkbox"> Перехватывать audio/video даже без подходящего расширения</label>
-  <button id="send-page">Скачать текущую страницу/ссылку</button>
-  <button id="scan-links">Найти файлы на странице</button>
+  <button id="send-page" class="primary">Скачать текущую страницу/ссылку</button>
+  <button id="scan-links" class="primary">Найти файлы на странице</button>
   <div id="scan-panel" hidden>
     <div id="scan-summary" class="caption"></div>
     <div id="scan-list"></div>
     <div class="button-row">
       <button id="scan-select-all">Выбрать все</button>
-      <button id="send-selected">Скачать выбранные</button>
+      <button id="send-selected" class="primary">Скачать выбранные</button>
     </div>
   </div>
   <button id="diagnostics">Диагностика сети</button>

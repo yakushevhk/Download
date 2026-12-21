@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "SwiftLoad Connector",
-  "description": "Передаёт ссылки из браузера в SwiftLoad для macOS",
-  "version": "0.3.3",
+  "description": "Передаёт ссылки из браузера в SwiftLoad",
+  "version": "0.3.4",
   "minimum_chrome_version": "102",
   "permissions": ["contextMenus", "downloads", "storage", "tabs", "scripting"],
   "host_permissions": ["<all_urls>"],

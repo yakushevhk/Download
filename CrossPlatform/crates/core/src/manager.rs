@@ -326,6 +326,7 @@ impl DownloadManager {
 
     pub fn retry(&self, id: Uuid) -> bool {
         let mut state = self.inner.state.lock();
+        let mut restart_part_dir = None;
         if let Some(item) = state.items.iter_mut().find(|item| item.id == id)
             && matches!(
                 item.status,
@@ -333,14 +334,28 @@ impl DownloadManager {
                     | DownloadStatus::Canceled
                     | DownloadStatus::Paused
                     | DownloadStatus::WaitingRetry
+                    | DownloadStatus::Completed
             )
         {
+            if item.status == DownloadStatus::Completed {
+                item.downloaded = 0;
+                item.total_size = None;
+                item.supports_ranges = false;
+                item.segments.clear();
+                item.final_path = None;
+                item.sha256 = None;
+                item.completed_at = None;
+                restart_part_dir = Some(item.destination.join(format!(".swiftload-{id}")));
+            }
             item.status = DownloadStatus::Queued;
             item.error = None;
             item.retry_count = 0;
             item.next_retry_at = None;
             item.updated_at = chrono::Utc::now();
             drop(state);
+            if let Some(part_dir) = restart_part_dir {
+                let _ = fs::remove_dir_all(part_dir);
+            }
             self.persist(true);
             return true;
         }
@@ -854,7 +869,7 @@ impl DownloadManager {
                     .entry(id)
                     .or_insert((Instant::now(), item.downloaded));
                 let elapsed = last_at.elapsed().as_secs_f64();
-                if elapsed >= 0.5 {
+                if elapsed >= 1.0 {
                     let delta = item.downloaded.saturating_sub(*last_bytes);
                     item.speed_bytes_per_second = delta as f64 / elapsed;
                     item.eta_seconds = match (item.total_size, item.speed_bytes_per_second > 0.1) {

@@ -219,6 +219,49 @@ fn segmented_download_completes_with_exact_hash() {
 }
 
 #[test]
+fn retrying_completed_download_restarts_without_overwriting() {
+    let data = deterministic_bytes(1024 * 1024 + 31);
+    let expected = hex::encode(Sha256::digest(&data));
+    let port = start_range_server(data, 0);
+    let temp = tempfile::tempdir().unwrap();
+    let manager = DownloadManager::new(temp.path().join("state"), true).unwrap();
+    let id = manager
+        .add_download(AddDownloadOptions {
+            url: format!("http://127.0.0.1:{port}/restart.bin"),
+            parts: Some(2),
+            destination: Some(temp.path().to_path_buf()),
+            ..AddDownloadOptions::new("")
+        })
+        .unwrap();
+    assert!(wait_for(
+        || manager
+            .item(id)
+            .is_some_and(|item| item.status == DownloadStatus::Completed),
+        Duration::from_secs(10),
+    ));
+    let first_path = manager.item(id).unwrap().final_path.unwrap();
+
+    assert!(manager.retry(id));
+    let reset = manager.item(id).unwrap();
+    assert_eq!(reset.status, DownloadStatus::Queued);
+    assert_eq!(reset.downloaded, 0);
+    assert!(reset.final_path.is_none());
+
+    assert!(wait_for(
+        || manager
+            .item(id)
+            .is_some_and(|item| item.status == DownloadStatus::Completed),
+        Duration::from_secs(10),
+    ));
+    let second = manager.item(id).unwrap();
+    let second_path = second.final_path.unwrap();
+    assert_ne!(first_path, second_path);
+    assert!(first_path.exists());
+    assert!(second_path.exists());
+    assert_eq!(sha256_file(&second_path).unwrap(), expected);
+}
+
+#[test]
 fn advertised_but_broken_ranges_fall_back_to_single_connection() {
     let data = deterministic_bytes(512 * 1024 + 17);
     let expected = hex::encode(Sha256::digest(&data));

@@ -239,11 +239,22 @@ fn default_video_quality() -> String {
     "best".into()
 }
 
+pub fn default_download_directory() -> std::path::PathBuf {
+    if let Some(directory) = dirs::download_dir() {
+        return directory;
+    }
+    let home = dirs::home_dir().unwrap_or_default();
+    if home.as_os_str().is_empty() {
+        home
+    } else {
+        home.join("Downloads")
+    }
+}
+
 impl Default for DownloadSettings {
     fn default() -> Self {
         Self {
-            download_directory: dirs::download_dir()
-                .unwrap_or_else(|| dirs::home_dir().unwrap_or_default()),
+            download_directory: default_download_directory(),
             max_concurrent_downloads: 3,
             default_parts: 8,
             global_speed_limit_bytes_per_second: None,

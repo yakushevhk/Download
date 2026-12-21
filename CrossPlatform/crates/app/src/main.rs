@@ -18,8 +18,9 @@ use std::process::Command;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use swiftload_core::{
-    AddDownloadOptions, ApiServer, DownloadItem, DownloadManager, DownloadSnapshot, DownloadStatus,
-    WebsiteCopyOptions, copy_website, expand_batch_urls, format_bytes, format_eta, format_speed,
+    AddDownloadOptions, ApiServer, DownloadItem, DownloadManager, DownloadSettings,
+    DownloadSnapshot, DownloadStatus, WebsiteCopyOptions, copy_website, expand_batch_urls,
+    format_bytes, format_eta, format_speed,
 };
 use tray_icon::menu::{
     Menu as TrayMenu, MenuEvent as TrayMenuEvent, MenuItem as TrayMenuItem, PredefinedMenuItem,
@@ -292,9 +293,11 @@ fn main() {
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
                 None,
-                size(px(1180.), px(760.)),
+                size(px(1280.), px(820.)),
                 cx,
             ))),
+            window_min_size: Some(size(px(980.), px(640.))),
+            app_id: Some("swiftload-crossplatform".into()),
             ..WindowOptions::default()
         };
         cx.on_action(|_: &Quit, cx: &mut App| cx.quit());
@@ -396,9 +399,6 @@ fn bind_keys(cx: &mut App) {
             KeyBinding::new("shift-up", ExtendSelectionUp, Some("SwiftLoad")),
             KeyBinding::new("shift-down", ExtendSelectionDown, Some("SwiftLoad")),
             KeyBinding::new("escape", ClearSelectionOrSearch, Some("SwiftLoad")),
-            KeyBinding::new("shift-up", ExtendSelectionUp, Some("SwiftLoad")),
-            KeyBinding::new("shift-down", ExtendSelectionDown, Some("SwiftLoad")),
-            KeyBinding::new("escape", ClearSelectionOrSearch, Some("SwiftLoad")),
             KeyBinding::new("cmd-alt-up", IncreasePriority, Some("SwiftLoad")),
             KeyBinding::new("cmd-alt-down", DecreasePriority, Some("SwiftLoad")),
             KeyBinding::new("cmd-shift-d", ToggleMonochromeTheme, Some("SwiftLoad")),
@@ -429,6 +429,9 @@ fn bind_keys(cx: &mut App) {
             KeyBinding::new("ctrl-shift-backspace", ClearCompleted, Some("SwiftLoad")),
             KeyBinding::new("up", MoveSelectionUp, Some("SwiftLoad")),
             KeyBinding::new("down", MoveSelectionDown, Some("SwiftLoad")),
+            KeyBinding::new("shift-up", ExtendSelectionUp, Some("SwiftLoad")),
+            KeyBinding::new("shift-down", ExtendSelectionDown, Some("SwiftLoad")),
+            KeyBinding::new("escape", ClearSelectionOrSearch, Some("SwiftLoad")),
             KeyBinding::new("ctrl-alt-up", IncreasePriority, Some("SwiftLoad")),
             KeyBinding::new("ctrl-alt-down", DecreasePriority, Some("SwiftLoad")),
             KeyBinding::new("ctrl-shift-d", ToggleMonochromeTheme, Some("SwiftLoad")),
@@ -450,13 +453,14 @@ fn apply_monochrome_theme(dark: bool, cx: &mut App) {
         cx,
     );
     Theme::update(cx, |theme| {
-        let (background, foreground, subtle, muted, inverse) = if dark {
+        let (background, foreground, subtle, muted, inverse, active) = if dark {
             (
                 rgb(0x111111),
                 rgb(0xf2f2f2),
                 rgb(0x1c1c1c),
                 rgb(0x909090),
                 rgb(0x050505),
+                rgb(0x2f2f2f),
             )
         } else {
             (
@@ -465,6 +469,7 @@ fn apply_monochrome_theme(dark: bool, cx: &mut App) {
                 rgb(0xececec),
                 rgb(0x6a6a6a),
                 rgb(0xffffff),
+                rgb(0xd9d9d9),
             )
         };
         theme.colors.background = background.into();
@@ -482,7 +487,7 @@ fn apply_monochrome_theme(dark: bool, cx: &mut App) {
         theme.colors.accent_foreground = foreground.into();
         theme.colors.list = background.into();
         theme.colors.list_hover = subtle.into();
-        theme.colors.list_active = subtle.into();
+        theme.colors.list_active = active.into();
         theme.colors.list_active_border = foreground.into();
         theme.colors.primary = foreground.into();
         theme.colors.primary_foreground = inverse.into();
@@ -686,11 +691,12 @@ impl SwiftLoadApp {
         });
         speed_limit_input.update(cx, |input, cx| {
             input.set_value(
-                snapshot
-                    .settings
-                    .global_speed_limit_bytes_per_second
-                    .map(|value| value.to_string())
-                    .unwrap_or_else(|| "0".into()),
+                format_megabytes_per_second(
+                    snapshot
+                        .settings
+                        .global_speed_limit_bytes_per_second
+                        .unwrap_or(0),
+                ),
                 window,
                 cx,
             );
@@ -1121,12 +1127,8 @@ impl SwiftLoadApp {
     fn pick_torrent_file(&mut self, cx: &mut Context<Self>) {
         self.status_message = "Choose a torrent file".into();
         cx.spawn(async move |this, cx| {
-            let file = rfd::AsyncFileDialog::new()
-                .add_filter("Torrent", &["torrent"])
-                .pick_file()
-                .await;
-            if let Some(file) = file {
-                let path = file.path().to_path_buf();
+            let file = pick_torrent_file_dialog().await;
+            if let Some(path) = file {
                 let _ = this.update(cx, |this, cx| this.add_torrent_path(path, cx));
             } else {
                 let _ = this.update(cx, |this, cx| {
@@ -1272,6 +1274,10 @@ impl SwiftLoadApp {
     fn add_url(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
         let urls = extract_downloadable_urls(&text);
         if urls.is_empty() {
+            if !text.trim().is_empty() {
+                self.status_message = "Paste a valid HTTP, HTTPS, FTP or magnet URL".into();
+                cx.notify();
+            }
             return;
         }
         let urls: Vec<String> = urls
@@ -1287,6 +1293,9 @@ impl SwiftLoadApp {
             {
                 Ok(id) => {
                     self.selected = Some(id);
+                    self.selected_items.clear();
+                    self.selected_items.insert(id);
+                    self.selection_anchor = Some(id);
                     added += 1;
                 }
                 Err(err) => errors.push(err),
@@ -1426,7 +1435,11 @@ impl SwiftLoadApp {
                 .into_iter()
                 .filter(|id| self.manager.resume(*id))
                 .count();
-            self.status_message = format!("Resumed {count} selected").into();
+            self.status_message = if count == 0 {
+                "No selected downloads can be paused or resumed".into()
+            } else {
+                format!("Resumed {count} selected").into()
+            };
         }
         self.refresh_snapshot();
         cx.notify();
@@ -1474,11 +1487,9 @@ impl SwiftLoadApp {
     }
 
     fn export_downloads(&mut self, cx: &mut Context<Self>) {
-        let Some(path) = rfd::FileDialog::new()
-            .set_title("Export SwiftLoad downloads")
-            .set_file_name("swiftload-downloads.json")
-            .save_file()
-        else {
+        let Some(path) = state_file_dialog(true) else {
+            self.status_message = "Export cancelled or file picker unavailable".into();
+            cx.notify();
             return;
         };
         self.status_message = match self.manager.export_state(&path) {
@@ -1489,11 +1500,9 @@ impl SwiftLoadApp {
     }
 
     fn import_downloads(&mut self, cx: &mut Context<Self>) {
-        let Some(path) = rfd::FileDialog::new()
-            .set_title("Import SwiftLoad downloads")
-            .add_filter("SwiftLoad state", &["json"])
-            .pick_file()
-        else {
+        let Some(path) = state_file_dialog(false) else {
+            self.status_message = "Import cancelled or file picker unavailable".into();
+            cx.notify();
             return;
         };
         self.status_message = match self.manager.import_state(&path) {
@@ -1560,13 +1569,20 @@ impl SwiftLoadApp {
             .final_path
             .clone()
             .unwrap_or_else(|| item.destination.join(&item.file_name));
-        open_path(&path, reveal);
-        self.status_message = if reveal {
-            "Revealed in file manager"
-        } else {
-            "Opened"
+        if !reveal && !path.exists() {
+            self.status_message = "The file will be available after the download completes".into();
+            cx.notify();
+            return;
         }
-        .into();
+        self.status_message = match open_path(&path, reveal) {
+            Ok(()) => if reveal {
+                "Revealed in file manager"
+            } else {
+                "Opened"
+            }
+            .into(),
+            Err(err) => err.into(),
+        };
         cx.notify();
     }
 
@@ -1584,98 +1600,54 @@ impl SwiftLoadApp {
 
     fn save_settings(&mut self, cx: &mut Context<Self>) {
         let dir = self.download_dir_input.read(cx).value().to_string();
-        let max = self
-            .max_concurrent_input
-            .read(cx)
-            .value()
-            .parse::<usize>()
-            .unwrap_or(3)
-            .clamp(1, 16);
-        let parts = self
-            .parts_input
-            .read(cx)
-            .value()
-            .parse::<usize>()
-            .unwrap_or(8)
-            .clamp(1, 64);
-        let speed = self
-            .speed_limit_input
-            .read(cx)
-            .value()
-            .parse::<u64>()
-            .unwrap_or(0);
-        let retry_limit = self
-            .retry_limit_input
-            .read(cx)
-            .value()
-            .parse::<u32>()
-            .unwrap_or(8)
-            .clamp(0, 100);
+        let max_concurrent = self.max_concurrent_input.read(cx).value().to_string();
+        let parts = self.parts_input.read(cx).value().to_string();
+        let speed_limit = self.speed_limit_input.read(cx).value().to_string();
+        let retry_limit = self.retry_limit_input.read(cx).value().to_string();
         let user_agent = self.user_agent_input.read(cx).value().to_string();
         let proxy = self.proxy_input.read(cx).value().to_string();
         let video_quality = self.video_quality_input.read(cx).value().to_string();
-        let torrent_seed = self
-            .torrent_seed_input
-            .read(cx)
-            .value()
-            .parse::<u32>()
-            .unwrap_or(0);
-        let torrent_port = self
-            .torrent_port_input
-            .read(cx)
-            .value()
-            .parse::<u16>()
-            .unwrap_or(0);
-        let dht_port = self
-            .dht_port_input
-            .read(cx)
-            .value()
-            .parse::<u16>()
-            .unwrap_or(0);
-        let torrent_connections = self
-            .torrent_connections_input
-            .read(cx)
-            .value()
-            .parse::<u32>()
-            .unwrap_or(55)
-            .clamp(1, 500);
+        let torrent_seed = self.torrent_seed_input.read(cx).value().to_string();
+        let torrent_port = self.torrent_port_input.read(cx).value().to_string();
+        let dht_port = self.dht_port_input.read(cx).value().to_string();
+        let torrent_connections = self.torrent_connections_input.read(cx).value().to_string();
         let trackers = self.trackers_input.read(cx).value().to_string();
         let schedule_start = self.schedule_start_input.read(cx).value().to_string();
         let schedule_end = self.schedule_end_input.read(cx).value().to_string();
-        let remote_port = self
-            .remote_port_input
-            .read(cx)
-            .value()
-            .parse::<u16>()
-            .unwrap_or(46123)
-            .clamp(1024, u16::MAX);
-        self.manager.update_settings(|settings| {
-            if !dir.trim().is_empty() {
-                settings.download_directory = PathBuf::from(dir.trim());
-            }
-            settings.max_concurrent_downloads = max;
-            settings.default_parts = parts;
-            settings.global_speed_limit_bytes_per_second = (speed > 0).then_some(speed);
-            settings.retry_limit = retry_limit;
-            if !user_agent.trim().is_empty() {
-                settings.user_agent = user_agent.trim().to_string();
-            }
-            settings.proxy = (!proxy.trim().is_empty()).then(|| proxy.trim().to_string());
-            settings.video_quality = match video_quality.trim() {
-                "audio" | "720p" | "1080p" | "mp4" => video_quality.trim().into(),
-                _ => "best".into(),
-            };
-            settings.torrent_seed_minutes = torrent_seed;
-            settings.torrent_port = torrent_port;
-            settings.dht_port = dht_port;
-            settings.torrent_max_connections = torrent_connections;
-            settings.custom_trackers = trackers.trim().to_string();
-            settings.schedule_start = schedule_start.trim().to_string();
-            settings.schedule_end = schedule_end.trim().to_string();
-            settings.remote_control_port = remote_port;
-        });
-        let settings = self.manager.snapshot().settings;
-        if settings.remote_control_port != self.snapshot.settings.remote_control_port {
+        let remote_port = self.remote_port_input.read(cx).value().to_string();
+
+        let mut validated = self.manager.snapshot().settings;
+        if let Err(error) = apply_settings_form(
+            &mut validated,
+            SettingsFormValues {
+                download_dir: &dir,
+                max_concurrent: &max_concurrent,
+                parts: &parts,
+                speed_limit: &speed_limit,
+                retry_limit: &retry_limit,
+                user_agent: &user_agent,
+                proxy: &proxy,
+                video_quality: &video_quality,
+                torrent_seed: &torrent_seed,
+                torrent_port: &torrent_port,
+                dht_port: &dht_port,
+                torrent_connections: &torrent_connections,
+                trackers: &trackers,
+                schedule_start: &schedule_start,
+                schedule_end: &schedule_end,
+                remote_port: &remote_port,
+            },
+        ) {
+            self.status_message = error.into();
+            cx.notify();
+            return;
+        }
+
+        let previous_port = self.manager.snapshot().settings.remote_control_port;
+        let port_changed = validated.remote_control_port != previous_port;
+        self.manager
+            .update_settings(|settings| *settings = validated.clone());
+        if port_changed {
             self.restart_api();
         } else {
             self.status_message = "Settings saved".into();
@@ -1685,41 +1657,114 @@ impl SwiftLoadApp {
     }
 }
 
-fn open_path(path: &Path, reveal: bool) {
+fn open_path(path: &Path, reveal: bool) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
+        let mut command = Command::new("open");
         if reveal {
-            let _ = Command::new("open").arg("-R").arg(path).spawn();
-        } else {
-            let _ = Command::new("open").arg(path).spawn();
+            command.arg("-R");
         }
+        command.arg(path);
+        return command
+            .spawn()
+            .map(|_| ())
+            .map_err(|err| format!("Cannot open path: {err}"));
     }
     #[cfg(target_os = "windows")]
     {
-        if reveal {
-            let _ = Command::new("explorer")
+        let result = if reveal {
+            Command::new("explorer")
                 .arg(format!("/select,{}", path.display()))
-                .spawn();
+                .spawn()
         } else {
-            let _ = Command::new("cmd")
-                .arg("/C")
-                .arg("start")
-                .arg("")
-                .arg(path)
-                .spawn();
-        }
+            Command::new("cmd")
+                .args(["/C", "start", "", &path.display().to_string()])
+                .spawn()
+        };
+        return result
+            .map(|_| ())
+            .map_err(|err| format!("Cannot open path: {err}"));
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
-        let target = if reveal {
-            path.parent().unwrap_or(path)
-        } else {
-            path
-        };
-        let _ = Command::new("xdg-open").arg(target).spawn();
+        if reveal {
+            return linux_reveal_path(path);
+        }
+        if linux_registered_handler_missing(path) {
+            return Err(format!(
+                "No application is registered to open {} files; use Reveal instead",
+                path.extension()
+                    .and_then(|value| value.to_str())
+                    .filter(|value| !value.is_empty())
+                    .unwrap_or("this type of")
+            ));
+        }
+        Command::new("xdg-open")
+            .arg(path)
+            .spawn()
+            .map(|_| ())
+            .map_err(|err| format!("Cannot launch system opener: {err}"))
     }
 }
 
+#[cfg(all(unix, not(target_os = "macos")))]
+fn linux_reveal_path(path: &Path) -> Result<(), String> {
+    let parent = path.parent().unwrap_or(path);
+    let file_managers: &[(&str, &[&str])] = &[
+        ("dolphin", &["--select"]),
+        ("nautilus", &["--select"]),
+        ("nemo", &[]),
+        ("thunar", &[]),
+        ("pcmanfm", &[]),
+    ];
+    for (program, extra_args) in file_managers {
+        let mut command = Command::new(program);
+        command.args(*extra_args);
+        if matches!(*program, "thunar" | "pcmanfm") {
+            command.arg(parent);
+        } else {
+            command.arg(path);
+        }
+        if command.spawn().is_ok() {
+            return Ok(());
+        }
+    }
+    Command::new("xdg-open")
+        .arg(parent)
+        .spawn()
+        .map(|_| ())
+        .map_err(|err| format!("Cannot launch a file manager: {err}"))
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn linux_registered_handler_missing(path: &Path) -> bool {
+    let Ok(filetype) = Command::new("xdg-mime")
+        .args(["query", "filetype"])
+        .arg(path)
+        .output()
+    else {
+        return false;
+    };
+    if !filetype.status.success() {
+        return false;
+    }
+    let mime = String::from_utf8_lossy(&filetype.stdout);
+    let Some(mime) = mime
+        .lines()
+        .next()
+        .map(str::trim)
+        .filter(|mime| !mime.is_empty())
+    else {
+        return false;
+    };
+    let Ok(default) = Command::new("xdg-mime")
+        .args(["query", "default", mime])
+        .output()
+    else {
+        return false;
+    };
+    default.status.success() && String::from_utf8_lossy(&default.stdout).trim().is_empty()
+}
 impl SwiftLoadApp {
     fn notify_status_transitions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         for item in &self.snapshot.items {
@@ -1740,20 +1785,25 @@ impl SwiftLoadApp {
                     window.push_notification(
                         Notification::success(format!("{name} completed"))
                             .title("Download finished")
+                            .placement(Anchor::BottomRight)
                             .in_app_and_system(),
                         cx,
                     );
                     if let Some(path) = item.final_path.clone() {
-                        match self.snapshot.settings.completion_action.as_str() {
-                            "open" => open_path(&path, false),
-                            "reveal" => open_path(&path, true),
-                            _ => {}
+                        let result = match self.snapshot.settings.completion_action.as_str() {
+                            "open" => Some(open_path(&path, false)),
+                            "reveal" => Some(open_path(&path, true)),
+                            _ => None,
+                        };
+                        if let Some(Err(err)) = result {
+                            log::warn!("completion action failed: {err}");
                         }
                     }
                 }
                 DownloadStatus::Failed => window.push_notification(
                     Notification::error(format!("{name} failed"))
                         .title("Download failed")
+                        .placement(Anchor::BottomRight)
                         .in_app_and_system(),
                     cx,
                 ),
@@ -1866,7 +1916,11 @@ impl Render for SwiftLoadApp {
                     .map(|item| item.id)
                     .collect();
                 let count = ids.into_iter().filter(|id| this.manager.pause(*id)).count();
-                this.status_message = format!("Paused {count} downloads").into();
+                this.status_message = if count == 0 {
+                    "No active downloads to pause".into()
+                } else {
+                    format!("Paused {count} downloads").into()
+                };
                 this.refresh_snapshot();
                 cx.notify();
             }))
@@ -1882,7 +1936,11 @@ impl Render for SwiftLoadApp {
                     .into_iter()
                     .filter(|id| this.manager.resume(*id))
                     .count();
-                this.status_message = format!("Resumed {count} downloads").into();
+                this.status_message = if count == 0 {
+                    "No paused downloads to resume".into()
+                } else {
+                    format!("Resumed {count} downloads").into()
+                };
                 this.refresh_snapshot();
                 cx.notify();
             }))
@@ -2053,17 +2111,35 @@ impl SwiftLoadApp {
             .child(
                 div()
                     .flex()
-                    .flex_col()
-                    .w(px(170.))
-                    .child(Label::new("SwiftLoad").text_lg())
+                    .items_center()
+                    .gap_2()
+                    .w(px(232.))
                     .child(
                         div()
-                            .text_xs()
-                            .text_color(cx.theme().muted_foreground)
-                            .child(format!(
-                                "{active} active · {completed} done · {}",
-                                format_speed(total_speed)
-                            )),
+                            .size(px(28.))
+                            .rounded(px(6.))
+                            .bg(cx.theme().foreground)
+                            .text_color(cx.theme().background)
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .text_sm()
+                            .child("↓"),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .child(Label::new("SwiftLoad").text_lg())
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(cx.theme().muted_foreground)
+                                    .child(format!(
+                                        "{active} active · {completed} done · {}",
+                                        format_speed(total_speed)
+                                    )),
+                            ),
                     ),
             )
             .child(div().flex_1().child(Input::new(&self.url_input)))
@@ -2251,114 +2327,128 @@ impl SwiftLoadApp {
                                     .w(px(170.))
                                     .text_xs()
                                     .text_color(cx.theme().muted_foreground)
-                                    .child(format!(
-                                        "{} / {} · {}",
-                                        format_bytes(item.downloaded),
-                                        item.total_size
-                                            .map(format_bytes)
-                                            .unwrap_or_else(|| "unknown".into()),
-                                        format_speed(item.speed_bytes_per_second)
-                                    )),
+                                    .child(transfer_row_meta(&item)),
                             ),
                     )
-                    .context_menu(move |menu, window, _| {
-                        menu.item(PopupMenuItem::new("Pause / Resume").on_click(
-                            window.listener_for(&menu_view, move |this, _, _, cx| {
-                                this.prepare_context_selection(id);
-                                this.pause_or_resume_selection(cx);
-                            }),
-                        ))
-                        .item(PopupMenuItem::new("Retry").on_click(window.listener_for(
-                            &menu_view,
-                            move |this, _, _, cx| {
-                                this.prepare_context_selection(id);
-                                let count = this
-                                    .selection_ids()
-                                    .into_iter()
-                                    .filter(|selected| this.manager.retry(*selected))
-                                    .count();
-                                this.status_message = format!("Retried {count} selected").into();
-                                this.refresh_snapshot();
-                                cx.notify();
-                            },
-                        )))
-                        .separator()
-                        .item(PopupMenuItem::new("Open").on_click(window.listener_for(
-                            &menu_view,
-                            move |this, _, _, cx| {
-                                this.prepare_context_selection(id);
-                                this.open_selected_path(false, cx);
-                            },
-                        )))
-                        .item(
-                            PopupMenuItem::new("Reveal in Folder").on_click(window.listener_for(
-                                &menu_view,
-                                move |this, _, _, cx| {
+                    .context_menu({
+                        let can_cancel = matches!(
+                            item.status,
+                            DownloadStatus::Queued
+                                | DownloadStatus::Downloading
+                                | DownloadStatus::Merging
+                                | DownloadStatus::WaitingRetry
+                        );
+                        let can_retry = matches!(
+                            item.status,
+                            DownloadStatus::Failed
+                                | DownloadStatus::Canceled
+                                | DownloadStatus::WaitingRetry
+                                | DownloadStatus::Completed
+                        );
+                        let can_open = item.final_path.as_ref().is_some_and(|path| path.is_file());
+                        move |menu, window, _| {
+                            menu.item(PopupMenuItem::new("Pause / Resume").on_click(
+                                window.listener_for(&menu_view, move |this, _, _, cx| {
+                                    this.prepare_context_selection(id);
+                                    this.pause_or_resume_selection(cx);
+                                }),
+                            ))
+                            .item(PopupMenuItem::new("Cancel").disabled(!can_cancel).on_click(
+                                window.listener_for(&menu_view, move |this, _, _, cx| {
+                                    this.prepare_context_selection(id);
+                                    this.cancel_selection(cx);
+                                }),
+                            ))
+                            .item(PopupMenuItem::new("Retry").disabled(!can_retry).on_click(
+                                window.listener_for(&menu_view, move |this, _, _, cx| {
+                                    this.prepare_context_selection(id);
+                                    let count = this
+                                        .selection_ids()
+                                        .into_iter()
+                                        .filter(|selected| this.manager.retry(*selected))
+                                        .count();
+                                    this.status_message =
+                                        format!("Retried {count} selected").into();
+                                    this.refresh_snapshot();
+                                    cx.notify();
+                                }),
+                            ))
+                            .separator()
+                            .item(PopupMenuItem::new("Open").disabled(!can_open).on_click(
+                                window.listener_for(&menu_view, move |this, _, _, cx| {
+                                    this.prepare_context_selection(id);
+                                    this.open_selected_path(false, cx);
+                                }),
+                            ))
+                            .item(PopupMenuItem::new("Reveal in Folder").on_click(
+                                window.listener_for(&menu_view, move |this, _, _, cx| {
                                     this.prepare_context_selection(id);
                                     this.open_selected_path(true, cx);
-                                },
-                            )),
-                        )
-                        .separator()
-                        .item({
-                            let copy_url = copy_url.clone();
-                            PopupMenuItem::new("Copy URL").on_click(window.listener_for(
-                                &menu_view,
-                                move |this, _, _, cx| {
-                                    cx.write_to_clipboard(ClipboardItem::new_string(
-                                        copy_url.clone(),
-                                    ));
-                                    this.status_message = "URL copied".into();
-                                    cx.notify();
-                                },
+                                }),
                             ))
-                        })
-                        .item({
-                            let copy_path = copy_path.clone();
-                            PopupMenuItem::new("Copy File Path")
-                                .disabled(copy_path.is_none())
-                                .on_click(window.listener_for(&menu_view, move |this, _, _, cx| {
-                                    if let Some(path) = copy_path.as_ref() {
-                                        cx.write_to_clipboard(ClipboardItem::new_string(
-                                            path.to_string_lossy().to_string(),
-                                        ));
-                                        this.status_message = "File path copied".into();
-                                        cx.notify();
-                                    }
-                                }))
-                        })
-                        .separator()
-                        .item(PopupMenuItem::new("Increase Priority").on_click(
-                            window.listener_for(&menu_view, move |this, _, _, cx| {
-                                this.prepare_context_selection(id);
-                                this.change_priority(1, cx);
-                            }),
-                        ))
-                        .item(PopupMenuItem::new("Decrease Priority").on_click(
-                            window.listener_for(&menu_view, move |this, _, _, cx| {
-                                this.prepare_context_selection(id);
-                                this.change_priority(-1, cx);
-                            }),
-                        ))
-                        .separator()
-                        .item(
-                            PopupMenuItem::new("Remove…")
-                                .danger()
-                                .on_click(window.listener_for(
+                            .separator()
+                            .item({
+                                let copy_url = copy_url.clone();
+                                PopupMenuItem::new("Copy URL").on_click(window.listener_for(
                                     &menu_view,
                                     move |this, _, _, cx| {
+                                        cx.write_to_clipboard(ClipboardItem::new_string(
+                                            copy_url.clone(),
+                                        ));
+                                        this.status_message = "URL copied".into();
+                                        cx.notify();
+                                    },
+                                ))
+                            })
+                            .item({
+                                let copy_path = copy_path.clone();
+                                PopupMenuItem::new("Copy File Path")
+                                    .disabled(copy_path.is_none())
+                                    .on_click(window.listener_for(
+                                        &menu_view,
+                                        move |this, _, _, cx| {
+                                            if let Some(path) = copy_path.as_ref() {
+                                                cx.write_to_clipboard(ClipboardItem::new_string(
+                                                    path.to_string_lossy().to_string(),
+                                                ));
+                                                this.status_message = "File path copied".into();
+                                                cx.notify();
+                                            }
+                                        },
+                                    ))
+                            })
+                            .separator()
+                            .item(PopupMenuItem::new("Increase Priority").on_click(
+                                window.listener_for(&menu_view, move |this, _, _, cx| {
+                                    this.prepare_context_selection(id);
+                                    this.change_priority(1, cx);
+                                }),
+                            ))
+                            .item(PopupMenuItem::new("Decrease Priority").on_click(
+                                window.listener_for(&menu_view, move |this, _, _, cx| {
+                                    this.prepare_context_selection(id);
+                                    this.change_priority(-1, cx);
+                                }),
+                            ))
+                            .separator()
+                            .item(
+                                PopupMenuItem::new("Remove…").danger().on_click(
+                                    window.listener_for(&menu_view, move |this, _, _, cx| {
                                         this.prepare_context_selection(id);
                                         this.confirm_remove = Some(id);
                                         cx.notify();
-                                    },
-                                )),
-                        )
+                                    }),
+                                ),
+                            )
+                        }
                     })
             });
         div()
             .flex()
             .flex_col()
-            .w(px(430.))
+            .w(relative(0.34))
+            .min_w(px(360.))
+            .max_w(px(560.))
             .h_full()
             .border_r_1()
             .border_color(cx.theme().border)
@@ -2419,18 +2509,35 @@ impl SwiftLoadApp {
             .flex_1()
             .min_w_0()
             .w_full()
+            .max_w(px(980.))
+            .mx_auto()
             .h_full()
             .min_h_0()
             .overflow_y_scroll()
             .p_4()
-            .child(Label::new("Settings").text_lg())
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .child(div().flex_1().child(Label::new("Settings").text_lg()))
+                    .child(
+                        Button::new("save-settings-top")
+                            .primary()
+                            .label("Save settings")
+                            .on_click(cx.listener(|this, _, _, cx| this.save_settings(cx))),
+                    ),
+            )
+            .child(settings_section("Downloads", cx))
             .child(setting_row("Download directory", Input::new(&self.download_dir_input).into_any_element()))
             .child(setting_row("Concurrent downloads", Input::new(&self.max_concurrent_input).into_any_element()))
             .child(setting_row("Segments per download", Input::new(&self.parts_input).into_any_element()))
-            .child(setting_row("Global speed limit, bytes/s", Input::new(&self.speed_limit_input).into_any_element()))
+            .child(setting_row("Global speed limit, MB/s", Input::new(&self.speed_limit_input).into_any_element()))
             .child(setting_row("Automatic retry limit", Input::new(&self.retry_limit_input).into_any_element()))
+            .child(settings_section("Network and automation", cx))
             .child(setting_row("User-Agent", Input::new(&self.user_agent_input).into_any_element()))
             .child(setting_row("Proxy", Input::new(&self.proxy_input).into_any_element()))
+            .child(setting_row("Local API port", Input::new(&self.remote_port_input).into_any_element()))
+            .child(settings_section("Torrents and video", cx))
             .child(setting_row("Video quality", Input::new(&self.video_quality_input).into_any_element()))
             .child(setting_row("Torrent seed minutes", Input::new(&self.torrent_seed_input).into_any_element()))
             .child(setting_row("Torrent TCP port", Input::new(&self.torrent_port_input).into_any_element()))
@@ -2439,7 +2546,6 @@ impl SwiftLoadApp {
             .child(setting_row("Extra trackers", Input::new(&self.trackers_input).into_any_element()))
             .child(setting_row("Schedule start HH:MM", Input::new(&self.schedule_start_input).into_any_element()))
             .child(setting_row("Schedule end HH:MM", Input::new(&self.schedule_end_input).into_any_element()))
-            .child(setting_row("Local API port", Input::new(&self.remote_port_input).into_any_element()))
             .child(
                 div()
                     .flex()
@@ -2657,6 +2763,7 @@ impl SwiftLoadApp {
     }
 
     fn render_detail(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+        let has_items = !self.snapshot.items.is_empty();
         let Some(item) = self.selected_item().cloned() else {
             return div()
                 .flex()
@@ -2664,16 +2771,53 @@ impl SwiftLoadApp {
                 .flex_1()
                 .items_center()
                 .justify_center()
-                .gap_2()
-                .child(Label::new("Select a transfer").text_lg())
+                .gap_3()
+                .child(
+                    Label::new(if has_items {
+                        "Select a transfer"
+                    } else {
+                        "Downloads start here"
+                    })
+                    .text_lg(),
+                )
                 .child(
                     div()
                         .text_sm()
                         .text_color(cx.theme().muted_foreground)
-                        .child(
-                            "Paste a URL, press Enter in the field, or use the shortcuts below.",
-                        ),
-                );
+                        .max_w(px(430.))
+                        .child(if has_items {
+                            "Choose a download in the list to inspect progress, segments, files and actions."
+                        } else {
+                            "Paste one or many links into the field above, drop a .torrent or URL-list file into the window, then press Enter."
+                        }),
+                )
+                .when(!has_items, |this| {
+                    this.child(
+                        div()
+                            .flex()
+                            .gap_2()
+                            .child(
+                                Button::new("empty-paste-add")
+                                    .primary()
+                                    .label("Paste link")
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        if let Some(text) =
+                                            cx.read_from_clipboard().and_then(|item| item.text())
+                                        {
+                                            this.add_url(text.to_string(), window, cx);
+                                        }
+                                    })),
+                            )
+                            .child(
+                                Button::new("empty-add-torrent")
+                                    .outline()
+                                    .label("Add torrent")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.pick_torrent_file(cx)
+                                    })),
+                            ),
+                    )
+                });
         };
         let id = item.id;
         let copy_url = item.url.clone();
@@ -2681,11 +2825,13 @@ impl SwiftLoadApp {
             item.status,
             DownloadStatus::Downloading | DownloadStatus::Merging
         );
-        let active_speeds: Vec<f64> = self
+        let raw_speeds: Vec<f64> = self
             .item_speed_history
             .get(&id)
             .map(|history| history.iter().copied().collect())
             .unwrap_or_default();
+        let active_speeds = speed_graph_samples(&raw_speeds);
+        let show_speed_graph = stream_active || active_speeds.iter().any(|speed| *speed > 0.0);
         let max_speed = active_speeds.iter().copied().fold(1.0_f64, f64::max);
         let graph_bars = active_speeds
             .iter()
@@ -2764,20 +2910,61 @@ impl SwiftLoadApp {
                             ))
                         },
                     )
-                    .child(action_button(
-                        "retry",
-                        "Retry",
-                        cx.listener(move |this, _, _, cx| {
-                            this.manager.retry(id);
-                            this.refresh_snapshot();
-                            cx.notify();
-                        }),
-                    ))
-                    .child(action_button(
-                        "open",
-                        "Open",
-                        cx.listener(move |this, _, _, cx| this.open_selected_path(false, cx)),
-                    ))
+                    .when(
+                        matches!(
+                            item.status,
+                            DownloadStatus::Downloading
+                                | DownloadStatus::Queued
+                                | DownloadStatus::Merging
+                                | DownloadStatus::WaitingRetry
+                        ),
+                        |this| {
+                            this.child(action_button(
+                                "cancel",
+                                "Cancel",
+                                cx.listener(move |this, _, _, cx| {
+                                    this.manager.cancel(id);
+                                    this.status_message = "Download canceled".into();
+                                    this.refresh_snapshot();
+                                    cx.notify();
+                                }),
+                            ))
+                        },
+                    )
+                    .when(
+                        matches!(
+                            item.status,
+                            DownloadStatus::Failed
+                                | DownloadStatus::Canceled
+                                | DownloadStatus::WaitingRetry
+                                | DownloadStatus::Completed
+                        ),
+                        |this| {
+                            this.child(action_button(
+                                "retry",
+                                "Retry",
+                                cx.listener(move |this, _, _, cx| {
+                                    this.manager.retry(id);
+                                    this.refresh_snapshot();
+                                    cx.notify();
+                                }),
+                            ))
+                        },
+                    )
+                    .when(
+                        item.final_path
+                            .as_ref()
+                            .is_some_and(|path| path.is_file()),
+                        |this| {
+                            this.child(action_button(
+                                "open",
+                                "Open",
+                                cx.listener(move |this, _, _, cx| {
+                                    this.open_selected_path(false, cx)
+                                }),
+                            ))
+                        },
+                    )
                     .when_some(
                         item.stream_url.clone().filter(|_| stream_active),
                         |this, stream_url| {
@@ -3046,10 +3233,12 @@ impl SwiftLoadApp {
                                             Button::new("copy-engine-log")
                                                 .outline()
                                                 .label("Copy")
-                                                .on_click(cx.listener(move |_, _, _, cx| {
+                                                .on_click(cx.listener(move |this, _, _, cx| {
                                                     cx.write_to_clipboard(
                                                         ClipboardItem::new_string(full_log.clone()),
                                                     );
+                                                    this.status_message = "Engine log copied".into();
+                                                    cx.notify();
                                                 })),
                                         ),
                                 )
@@ -3087,17 +3276,23 @@ impl SwiftLoadApp {
                                         .rounded_md()
                                         .when(is_image, |this| {
                                             this.child(
-                                                img(preview_image_path(&path))
-                                                    .id(format!("preview-image-{}", item.id))
+                                                div()
                                                     .w_full()
                                                     .h(px(180.))
-                                                    .object_fit(ObjectFit::Contain)
+                                                    .overflow_hidden()
+                                                    .child(
+                                                        img(preview_image_path(&path))
+                                                            .id(format!("preview-image-{}", item.id))
+                                                            .w_full()
+                                                            .h_full()
+                                                            .object_fit(ObjectFit::Contain)
                                                     .with_loading(|| {
                                                         div().child("Loading preview…").into_any_element()
                                                     })
                                                     .with_fallback(|| {
                                                         div().child("Preview unavailable").into_any_element()
                                                     }),
+                                                ),
                                             )
                                         })
                                         .when(is_text, |this| {
@@ -3129,26 +3324,28 @@ impl SwiftLoadApp {
                                 ),
                         )
                     })
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap_2()
-                            .child(Label::new("Speed").text_sm())
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_end()
-                                    .gap(px(1.))
-                                    .h(px(56.))
-                                    .px_2()
-                                    .py_1()
-                                    .border_1()
-                                    .border_color(cx.theme().border)
-                                    .rounded(cx.theme().radius)
-                                    .children(graph_bars),
-                            ),
-                    )
+                    .when(show_speed_graph, |this| {
+                        this.child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap_2()
+                                .child(Label::new("Speed").text_sm())
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_end()
+                                        .gap(px(1.))
+                                        .h(px(56.))
+                                        .px_2()
+                                        .py_1()
+                                        .border_1()
+                                        .border_color(cx.theme().border)
+                                        .rounded(cx.theme().radius)
+                                        .children(graph_bars),
+                                ),
+                        )
+                    })
                     .child(self.render_segment_map(&item, cx))
                     .child(self.render_torrent_details(&item, cx))
                     .child(
@@ -3372,8 +3569,86 @@ impl SwiftLoadApp {
             .text_xs()
             .text_color(cx.theme().muted_foreground)
             .child(div().flex_1().child(self.status_message.clone()))
-            .child("⌘/Ctrl+V paste · N add · F search · Space pause · ⇧P/⇧R all · ↑/↓ select · ⌥↑/↓ priority · R retry · O open · ⇧O reveal · ⌫ delete")
+            .child("Ctrl/⌘+V paste · Ctrl/⌘+F search · Space pause/resume · Ctrl/⌘+, settings")
     }
+}
+
+async fn pick_torrent_file_dialog() -> Option<PathBuf> {
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        if linux_portal_unavailable() {
+            return smol::unblock(|| {
+                let home = dirs::home_dir().unwrap_or_default();
+                let output = Command::new("kdialog")
+                    .arg("--getopenfilename")
+                    .arg(home)
+                    .arg("*.torrent")
+                    .output()
+                    .ok()?;
+                if !output.status.success() {
+                    return None;
+                }
+                let path = String::from_utf8_lossy(&output.stdout).trim().to_string();
+                (!path.is_empty()).then_some(PathBuf::from(path))
+            })
+            .await;
+        }
+    }
+    rfd::AsyncFileDialog::new()
+        .add_filter("Torrent", &["torrent"])
+        .pick_file()
+        .await
+        .map(|file| file.path().to_path_buf())
+}
+
+fn state_file_dialog(save: bool) -> Option<PathBuf> {
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        if linux_portal_unavailable() {
+            let home = dirs::home_dir().unwrap_or_default();
+            let default_path = home.join("swiftload-downloads.json");
+            let mut command = Command::new("kdialog");
+            if save {
+                command
+                    .arg("--getsavefilename")
+                    .arg(default_path)
+                    .arg("*.json");
+            } else {
+                command.arg("--getopenfilename").arg(home).arg("*.json");
+            }
+            if let Ok(output) = command.output()
+                && output.status.success()
+            {
+                let path = String::from_utf8_lossy(&output.stdout).trim().to_string();
+                if !path.is_empty() {
+                    return Some(PathBuf::from(path));
+                }
+            }
+            return None;
+        }
+    }
+
+    if save {
+        rfd::FileDialog::new()
+            .set_title("Export SwiftLoad downloads")
+            .set_file_name("swiftload-downloads.json")
+            .save_file()
+    } else {
+        rfd::FileDialog::new()
+            .set_title("Import SwiftLoad downloads")
+            .add_filter("SwiftLoad state", &["json"])
+            .pick_file()
+    }
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn linux_portal_unavailable() -> bool {
+    std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_none_or(|value| {
+        let value = value.to_string_lossy();
+        value
+            .strip_prefix("unix:path=")
+            .is_some_and(|path| !Path::new(path).exists())
+    })
 }
 
 fn extract_downloadable_urls(text: &str) -> Vec<String> {
@@ -3408,6 +3683,168 @@ fn status_name(status: DownloadStatus) -> &'static str {
         DownloadStatus::Failed => "failed",
         DownloadStatus::Canceled => "canceled",
     }
+}
+
+fn transfer_row_meta(item: &DownloadItem) -> String {
+    let percent = item.progress() * 100.0;
+    if item.status.is_active() {
+        return format!(
+            "{percent:.0}% · {}",
+            format_speed(item.speed_bytes_per_second)
+        );
+    }
+    if item.status == DownloadStatus::Completed {
+        return item
+            .total_size
+            .map(format_bytes)
+            .unwrap_or_else(|| format_bytes(item.downloaded));
+    }
+    if let Some(total) = item.total_size {
+        return format!("{percent:.0}% of {}", format_bytes(total));
+    }
+    format_bytes(item.downloaded)
+}
+
+fn speed_graph_samples(samples: &[f64]) -> Vec<f64> {
+    const TARGET_BARS: usize = 48;
+    if samples.len() <= TARGET_BARS {
+        return samples.to_vec();
+    }
+    let bucket_size = samples.len().div_ceil(TARGET_BARS);
+    samples
+        .chunks(bucket_size)
+        .map(|chunk| chunk.iter().sum::<f64>() / chunk.len() as f64)
+        .collect()
+}
+
+struct SettingsFormValues<'a> {
+    download_dir: &'a str,
+    max_concurrent: &'a str,
+    parts: &'a str,
+    speed_limit: &'a str,
+    retry_limit: &'a str,
+    user_agent: &'a str,
+    proxy: &'a str,
+    video_quality: &'a str,
+    torrent_seed: &'a str,
+    torrent_port: &'a str,
+    dht_port: &'a str,
+    torrent_connections: &'a str,
+    trackers: &'a str,
+    schedule_start: &'a str,
+    schedule_end: &'a str,
+    remote_port: &'a str,
+}
+
+fn parse_form_number<T: std::str::FromStr>(raw: &str, label: &str) -> Result<T, String> {
+    raw.trim()
+        .parse::<T>()
+        .map_err(|_| format!("{label} must be a number"))
+}
+
+fn apply_settings_form(
+    settings: &mut DownloadSettings,
+    values: SettingsFormValues<'_>,
+) -> Result<(), String> {
+    let download_dir = values.download_dir.trim();
+    if download_dir.is_empty() {
+        return Err("Download directory cannot be empty".into());
+    }
+    let max_concurrent =
+        parse_form_number::<usize>(values.max_concurrent, "Concurrent downloads")?.clamp(1, 16);
+    let parts = parse_form_number::<usize>(values.parts, "Segments per download")?.clamp(1, 64);
+    let speed_limit = parse_megabytes_per_second(values.speed_limit)?;
+    let retry_limit =
+        parse_form_number::<u32>(values.retry_limit, "Automatic retry limit")?.clamp(0, 100);
+    let user_agent = values.user_agent.trim();
+    if user_agent.is_empty() {
+        return Err("User-Agent cannot be empty".into());
+    }
+    let proxy = values.proxy.trim();
+    if !proxy.is_empty() && !proxy.contains("://") {
+        return Err("Proxy must include a scheme, for example http://host:port".into());
+    }
+    let video_quality = match values.video_quality.trim().to_ascii_lowercase().as_str() {
+        "best" | "mp4" | "1080p" | "720p" | "audio" => {
+            values.video_quality.trim().to_ascii_lowercase()
+        }
+        _ => return Err("Video quality must be best, mp4, 1080p, 720p or audio".into()),
+    };
+    let torrent_seed = parse_form_number::<u32>(values.torrent_seed, "Torrent seed minutes")?;
+    let torrent_port = parse_form_number::<u16>(values.torrent_port, "Torrent TCP port")?;
+    let dht_port = parse_form_number::<u16>(values.dht_port, "Torrent DHT port")?;
+    let torrent_connections =
+        parse_form_number::<u32>(values.torrent_connections, "Torrent peer limit")?.clamp(1, 500);
+    if !valid_clock(values.schedule_start) || !valid_clock(values.schedule_end) {
+        return Err("Schedule times must use HH:MM, for example 22:30".into());
+    }
+    let remote_port = parse_form_number::<u16>(values.remote_port, "Local API port")?;
+    if remote_port < 1024 {
+        return Err("Local API port must be 1024 or higher".into());
+    }
+
+    settings.download_directory = PathBuf::from(download_dir);
+    settings.max_concurrent_downloads = max_concurrent;
+    settings.default_parts = parts;
+    settings.global_speed_limit_bytes_per_second = speed_limit;
+    settings.retry_limit = retry_limit;
+    settings.user_agent = user_agent.into();
+    settings.proxy = (!proxy.is_empty()).then(|| proxy.into());
+    settings.video_quality = video_quality;
+    settings.torrent_seed_minutes = torrent_seed;
+    settings.torrent_port = torrent_port;
+    settings.dht_port = dht_port;
+    settings.torrent_max_connections = torrent_connections;
+    settings.custom_trackers = values.trackers.trim().into();
+    settings.schedule_start = values.schedule_start.trim().into();
+    settings.schedule_end = values.schedule_end.trim().into();
+    settings.remote_control_port = remote_port;
+    Ok(())
+}
+
+fn format_megabytes_per_second(bytes: u64) -> String {
+    if bytes == 0 {
+        return "0".into();
+    }
+    let value = bytes as f64 / (1024.0 * 1024.0);
+    let mut formatted = format!("{value:.2}");
+    while formatted.contains('.') && formatted.ends_with('0') {
+        formatted.pop();
+    }
+    if formatted.ends_with('.') {
+        formatted.pop();
+    }
+    formatted
+}
+
+fn parse_megabytes_per_second(input: &str) -> Result<Option<u64>, String> {
+    let trimmed = input.trim();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+    let value = trimmed
+        .parse::<f64>()
+        .map_err(|_| "Global speed limit must be a number of MB/s".to_string())?;
+    if !value.is_finite() || value < 0.0 || value > 1024.0 * 1024.0 {
+        return Err("Global speed limit must be between 0 and 1 TB/s".into());
+    }
+    let bytes = (value * 1024.0 * 1024.0).round() as u64;
+    Ok((bytes > 0).then_some(bytes))
+}
+
+fn valid_clock(value: &str) -> bool {
+    let Some((hour, minute)) = value.trim().split_once(':') else {
+        return false;
+    };
+    matches!(hour.parse::<u32>(), Ok(0..=23)) && matches!(minute.parse::<u32>(), Ok(0..=59))
+}
+
+fn settings_section(label: &str, cx: &mut Context<SwiftLoadApp>) -> impl IntoElement {
+    div()
+        .pt_2()
+        .text_sm()
+        .text_color(cx.theme().foreground)
+        .child(label.to_string())
 }
 
 fn setting_row(label: &str, control: AnyElement) -> impl IntoElement {
@@ -3447,7 +3884,32 @@ fn action_button(
 
 #[cfg(test)]
 mod tests {
-    use super::extract_downloadable_urls;
+    use super::{
+        SettingsFormValues, apply_settings_form, extract_downloadable_urls,
+        format_megabytes_per_second, parse_megabytes_per_second, speed_graph_samples, valid_clock,
+    };
+    use swiftload_core::DownloadSettings;
+
+    fn valid_form() -> SettingsFormValues<'static> {
+        SettingsFormValues {
+            download_dir: "/tmp/downloads",
+            max_concurrent: "3",
+            parts: "8",
+            speed_limit: "1",
+            retry_limit: "8",
+            user_agent: "SwiftLoad test",
+            proxy: "",
+            video_quality: "best",
+            torrent_seed: "0",
+            torrent_port: "0",
+            dht_port: "0",
+            torrent_connections: "55",
+            trackers: "",
+            schedule_start: "00:00",
+            schedule_end: "00:00",
+            remote_port: "46123",
+        }
+    }
 
     #[test]
     fn concatenated_urls_are_split() {
@@ -3467,5 +3929,67 @@ mod tests {
             extract_downloadable_urls("get http://a.test/file-[01-03].bin now"),
             vec!["http://a.test/file-[01-03].bin"]
         );
+    }
+
+    #[test]
+    fn megabyte_speed_limits_round_trip() {
+        assert_eq!(format_megabytes_per_second(0), "0");
+        assert_eq!(format_megabytes_per_second(512 * 1024), "0.5");
+        assert_eq!(format_megabytes_per_second(1024 * 1024), "1");
+        assert_eq!(
+            parse_megabytes_per_second("1.5").unwrap(),
+            Some(1536 * 1024)
+        );
+        assert_eq!(parse_megabytes_per_second("").unwrap(), None);
+        assert!(parse_megabytes_per_second("fast").is_err());
+    }
+
+    #[test]
+    fn clock_validation_is_strict() {
+        assert!(valid_clock("00:00"));
+        assert!(valid_clock("23:59"));
+        assert!(!valid_clock("24:00"));
+        assert!(!valid_clock("12:60"));
+        assert!(!valid_clock("noon"));
+    }
+
+    #[test]
+    fn speed_graph_is_resampled_for_wide_views() {
+        let samples = vec![10.0; 120];
+        let buckets = speed_graph_samples(&samples);
+        assert!(buckets.len() <= 48);
+        assert!(buckets.iter().all(|value| *value == 10.0));
+        assert_eq!(speed_graph_samples(&[1.0, 2.0]), vec![1.0, 2.0]);
+    }
+
+    #[test]
+    fn settings_form_validation_preserves_values() {
+        let mut settings = DownloadSettings::default();
+        apply_settings_form(&mut settings, valid_form()).unwrap();
+        assert_eq!(settings.max_concurrent_downloads, 3);
+        assert_eq!(settings.default_parts, 8);
+        assert_eq!(
+            settings.global_speed_limit_bytes_per_second,
+            Some(1024 * 1024)
+        );
+        assert_eq!(settings.remote_control_port, 46123);
+    }
+
+    #[test]
+    fn settings_form_validation_rejects_bad_input() {
+        let mut settings = DownloadSettings::default();
+        let mut form = valid_form();
+        form.parts = "many";
+        assert!(apply_settings_form(&mut settings, form).is_err());
+
+        let mut settings = DownloadSettings::default();
+        let mut form = valid_form();
+        form.schedule_start = "25:00";
+        assert!(apply_settings_form(&mut settings, form).is_err());
+
+        let mut settings = DownloadSettings::default();
+        let mut form = valid_form();
+        form.video_quality = "4k";
+        assert!(apply_settings_form(&mut settings, form).is_err());
     }
 }

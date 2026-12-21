@@ -1,9 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-  <rect x="64" y="64" width="896" height="896" rx="205" fill="#007AFF"/>
-  <g fill="none" stroke="#FFFFFF" stroke-width="112" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M512 226V630"/>
-    <path d="M342 486L512 656L682 486"/>
+  <title>SwiftLoad app icon</title>
+  <rect x="64" y="64" width="896" height="896" rx="205" fill="#101828"/>
+  <g fill="#24D3EE">
+    <path d="M216 248H476L432 314H172Z" opacity="0.95"/>
+    <path d="M274 358H492L448 424H230Z" opacity="0.62"/>
+    <path d="M334 468H506L462 534H290Z" opacity="0.34"/>
   </g>
-  <rect x="330" y="795" width="364" height="44" rx="22" fill="#FFFFFF" opacity="0.28"/>
-  <rect x="330" y="795" width="205" height="44" rx="22" fill="#62E6FF"/>
+  <path fill="#FFFFFF" d="M456 190H568V500H728L512 756L296 500H456Z"/>
+  <rect x="342" y="812" width="340" height="46" rx="23" fill="#24D3EE"/>
 </svg>

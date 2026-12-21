@@ -170,6 +170,9 @@ fn route(manager: &DownloadManager, method: Method, url: &str, body: &str) -> (u
             }
             match manager.add_download(options) {
                 Ok(id) => (200, json!({"ok":true,"id":id.to_string()}).to_string()),
+                Err(err) if err == "Duplicate download URL" => {
+                    (409, json!({"error":err}).to_string())
+                }
                 Err(err) => (500, json!({"error":err}).to_string()),
             }
         }
@@ -235,7 +238,12 @@ fn route(manager: &DownloadManager, method: Method, url: &str, body: &str) -> (u
                 .timeout(std::time::Duration::from_secs(5))
                 .build()
                 .ok()
-                .and_then(|client| client.get("https://speed.hetzner.de/100KB.bin").send().ok())
+                .and_then(|client| {
+                    client
+                        .get("https://speed.cloudflare.com/__down?bytes=1000000")
+                        .send()
+                        .ok()
+                })
                 .and_then(|mut response| {
                     let mut bytes = Vec::new();
                     std::io::Read::read_to_end(&mut response, &mut bytes)

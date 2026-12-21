@@ -41,7 +41,7 @@ The interface deliberately uses a simple monochrome visual language. State is co
 - Stream button opens the WebTorrent HTTP stream while downloading for cinema-style playback in the system/browser player
 - Video-site downloads through `yt-dlp` with the same broad domain support as the primary client
 - FTP/FTPS downloads through `curl`, including resume/collision-safe output names
-- Embedded browser-backed media preview for video/audio/PDF/HTML plus inline image/text previews; other file types open in the system viewer
+- Embedded browser-backed media preview for video/audio/HTML plus inline image/text previews; PDF preview appears where the platform WebView includes PDF support, and other file types open in the system viewer
 
 ### Desktop integration
 
@@ -50,26 +50,31 @@ The interface deliberately uses a simple monochrome visual language. State is co
 - Multi-select with plain click, platform-convention toggle click, Shift ranges and mass pause/resume/retry/priority/remove actions
 - Drag-and-drop queue reordering in queue sort mode; equal-priority queued items start in visible queue order
 - Row quick actions, right-click context menu, sorting modes, completion/failure notifications and engine-log display/copying
-- Native application menus with discoverable keyboard shortcuts plus a cross-platform tray/menu-bar controller with live aggregate speed, show/pause-all/resume-all/quit actions
+- Native application menus where the platform shell exposes them, discoverable keyboard shortcuts everywhere, plus a cross-platform tray/menu-bar controller with live aggregate speed, show/pause-all/resume-all/quit actions
 - Drag-and-drop `.torrent` files or text files containing URLs into the window
 - Clipboard monitoring for copied HTTP/FTP/magnet URLs
 - Optional completion action: do nothing, reveal the file or open it
 - Open/reveal actions for macOS, Windows and Linux shells
 - Keyboard-first operation on all platforms
+- Clear first-run and selection states plus validated, grouped settings
 
 ## Screenshots
 
-| Light transfer list | Dark detail and settings |
+| Light transfer list | Dark transfer detail |
 | --- | --- |
 | ![Main window](../docs/screenshots/crossplatform/main-light.png) | ![Detail pane](../docs/screenshots/crossplatform/detail-dark.png) |
 
-| Embedded media preview | Transfer context menu |
+| Embedded media preview | Inline image preview |
 | --- | --- |
-| ![Embedded media preview](../docs/screenshots/crossplatform/embedded-media.png) | ![Transfer context menu](../docs/screenshots/crossplatform/context-menu.png) |
+| ![Embedded media preview](../docs/screenshots/crossplatform/embedded-media.png) | ![Inline image preview](../docs/screenshots/crossplatform/file-preview.png) |
 
-| Multi-select | Queue drag reorder |
+| Multi-select | Grouped settings |
 | --- | --- |
-| ![Multi-select](../docs/screenshots/crossplatform/multi-select.png) | ![Queue drag reorder](../docs/screenshots/crossplatform/queue-reorder.png) |
+| ![Multi-select](../docs/screenshots/crossplatform/multi-select.png) | ![Settings](../docs/screenshots/crossplatform/settings.png) |
+
+| Transfer context menu | Queue drag reorder |
+| --- | --- |
+| ![Transfer context menu](../docs/screenshots/crossplatform/context-menu.png) | ![Queue drag reorder](../docs/screenshots/crossplatform/queue-reorder.png) |
 
 | Native File menu | Native Transfers menu | Tray/menu-bar controller |
 | --- | --- | --- |
@@ -193,8 +198,9 @@ State is stored in the platform data directory under `SwiftLoad/downloads.json`.
 The cross-platform client now covers the main downloader workflows, torrent/video engines, browser API, embedded media preview, multi-select, drag reorder, native menus/context menus and a tray/menu-bar controller. Remaining platform differences are intentionally explicit:
 
 - previews are WebView/image/text based rather than full macOS QuickLook coverage for every document type
-- media codec support depends on the platform WebView engine; in particular some AV1 WebM files may not play in macOS WebKit even though the file downloads correctly
-- tray/menu-bar behavior depends on the desktop shell; Linux desktops need a StatusNotifier/KSNI-compatible panel
+- media codec support depends on the platform WebView engine and installed codecs; for example some AV1 WebM files may not play in macOS WebKit, and Linux distributions without the relevant GStreamer codecs may not play H.264 MP4 even though the file downloads correctly
+- tray/menu-bar behavior depends on the desktop shell; Linux desktops need a StatusNotifier/KSNI-compatible panel, and Linux native application menus may be absent even though every keyboard shortcut remains available
+- embedded PDF preview depends on WebView PDF support; when unavailable the PDF still downloads correctly and can be opened in a system viewer
 - browser link drag-and-drop depends on what the operating system exposes; `.torrent` files and text/URL-list files are supported directly
 - the website copier is static and does not execute JavaScript
 

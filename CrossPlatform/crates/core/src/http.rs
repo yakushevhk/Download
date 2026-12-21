@@ -23,21 +23,21 @@ pub enum DownloadOutcome {
 #[derive(Debug)]
 pub struct RateLimiter {
     limit: AtomicU64,
-    state: Mutex<(Instant, u64)>,
+    state: Mutex<(Instant, f64)>,
 }
 
 impl RateLimiter {
     pub fn new(limit: Option<u64>) -> Self {
         Self {
             limit: AtomicU64::new(limit.unwrap_or(0)),
-            state: Mutex::new((Instant::now(), 0)),
+            state: Mutex::new((Instant::now(), 0.0)),
         }
     }
 
     pub fn set_limit(&self, bytes_per_second: Option<u64>) {
         self.limit
             .store(bytes_per_second.unwrap_or(0), Ordering::Relaxed);
-        *self.state.lock() = (Instant::now(), 0);
+        *self.state.lock() = (Instant::now(), 0.0);
     }
 
     pub fn acquire(&self, bytes: usize) {
@@ -45,24 +45,24 @@ impl RateLimiter {
         if limit == 0 || bytes == 0 {
             return;
         }
+        let limit = limit as f64;
+        let bytes = bytes as f64;
         loop {
             let wait = {
                 let mut state = self.state.lock();
-                let elapsed = state.0.elapsed();
-                if elapsed >= Duration::from_secs(1) {
-                    *state = (Instant::now(), 0);
-                }
-                state.1 = state.1.saturating_add(bytes as u64);
-                if state.1 <= limit {
+                let now = Instant::now();
+                let elapsed = now.duration_since(state.0).as_secs_f64();
+                state.0 = now;
+                state.1 = (state.1 + elapsed * limit).min(limit);
+                if state.1 >= bytes {
+                    state.1 -= bytes;
                     None
                 } else {
-                    Some(Duration::from_secs(1).saturating_sub(state.0.elapsed()))
+                    Some(Duration::from_secs_f64((bytes - state.1) / limit))
                 }
             };
             match wait {
-                Some(wait) if !wait.is_zero() => {
-                    thread::sleep(wait.min(Duration::from_millis(250)))
-                }
+                Some(wait) if !wait.is_zero() => thread::sleep(wait.min(Duration::from_millis(25))),
                 Some(_) => {}
                 None => return,
             }
@@ -688,5 +688,34 @@ where
         }
         Err(err) if err == "__paused__" => DownloadOutcome::Paused,
         Err(err) => DownloadOutcome::Failed(err),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::RateLimiter;
+    use std::sync::Arc;
+    use std::thread;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn shared_rate_limiter_applies_across_parallel_workers() {
+        let limiter = Arc::new(RateLimiter::new(Some(1024 * 1024)));
+        let started = Instant::now();
+        let mut workers = Vec::new();
+        for _ in 0..16 {
+            let limiter = limiter.clone();
+            workers.push(thread::spawn(move || {
+                limiter.acquire(64 * 1024);
+            }));
+        }
+        for worker in workers {
+            worker.join().unwrap();
+        }
+        assert!(
+            started.elapsed() >= Duration::from_millis(850),
+            "parallel workers finished a shared 1 MiB allowance too quickly: {:?}",
+            started.elapsed()
+        );
     }
 }

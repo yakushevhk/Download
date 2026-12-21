@@ -24,7 +24,13 @@ async function sendToSwiftLoad(url, referrer) {
     headers: { "Content-Type": "application/json", ...SWIFTLOAD_CLIENT_HEADER },
     body: JSON.stringify({ url, referrer })
   });
-  if (!response.ok) throw new Error(`SwiftLoad HTTP ${response.status}`);
+  if (!response.ok) {
+    const errorText = await response.text().catch(() => "");
+    if (response.status === 409 || errorText.includes("Duplicate download URL")) {
+      return { ok: true, duplicate: true };
+    }
+    throw new Error(`SwiftLoad HTTP ${response.status}`);
+  }
   return response.json();
 }
 

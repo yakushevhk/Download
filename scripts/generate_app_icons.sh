@@ -1,4 +1,4 @@
-#!/bin/zsh
+#!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -6,8 +6,23 @@ MASTER="Resources/Branding/SwiftLoadIcon.png"
 APPICON="Sources/SwiftLoad/Assets.xcassets/AppIcon.appiconset"
 [ -f "$MASTER" ] || { echo "missing $MASTER" >&2; exit 1; }
 
+resize_icon() {
+  local pixels="$1"
+  local output="$2"
+  if command -v sips >/dev/null 2>&1; then
+    sips -z "$pixels" "$pixels" "$MASTER" --out "$output" >/dev/null
+  elif command -v magick >/dev/null 2>&1; then
+    magick "$MASTER" -resize "${pixels}x${pixels}" "$output"
+  elif command -v convert >/dev/null 2>&1; then
+    convert "$MASTER" -resize "${pixels}x${pixels}" "$output"
+  else
+    echo "install sips or ImageMagick to resize icons" >&2
+    exit 1
+  fi
+}
+
 while read -r pixels filename; do
-  sips -z "$pixels" "$pixels" "$MASTER" --out "$APPICON/$filename" >/dev/null
+  resize_icon "$pixels" "$APPICON/$filename"
 done <<'EOF'
 16 icon_16_1x.png
 32 icon_16_2x.png
@@ -22,7 +37,7 @@ done <<'EOF'
 EOF
 
 for size in 16 32 48 128; do
-  sips -z "$size" "$size" "$MASTER" --out "BrowserExtension/icon${size}.png" >/dev/null
+  resize_icon "$size" "BrowserExtension/icon${size}.png"
 done
 
 echo "icons regenerated"

@@ -1,6 +1,6 @@
 # SwiftLoad Browser Extension
 
-SwiftLoad Connector is a Manifest V3 browser extension that sends downloads and magnet links to the native macOS app through the localhost API.
+SwiftLoad Connector is a Manifest V3 browser extension that sends downloads and magnet links to the native macOS app or the cross-platform client through the localhost API.
 
 ![SwiftLoad Connector](screenshots/browser-extension.png)
 
@@ -18,7 +18,7 @@ The extension does not need a remote server. It talks only to `127.0.0.1`, defau
 
 - Context-menu action **Download with SwiftLoad** for HTTP links, magnet links, media and pages.
 - Button for sending the current page or link to SwiftLoad.
-- Page scanner for file/media links: candidates are shown with checkboxes and selected URLs are sent to SwiftLoad in batches.
+- Page scanner for file/media links: candidates are shown with checkboxes and selected URLs are sent to SwiftLoad in batches. URLs already present in SwiftLoad are skipped and reported instead of failing as duplicate additions.
 - Optional interception of normal browser downloads. The browser transfer is cancelled before handoff to reduce small-file races; if SwiftLoad is unavailable, the original browser download is restarted once as a fallback.
 - Interception filters by file extension, minimum file size and audio/video MIME type.
 - Configurable local API port.

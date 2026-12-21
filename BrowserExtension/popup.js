@@ -267,9 +267,23 @@ scanSelectAllButton.addEventListener("click", () => {
 
 sendSelectedButton.addEventListener("click", async () => {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  const urls = Array.from(scanList.querySelectorAll('input[type="checkbox"]:checked')).map((checkbox) => checkbox.dataset.url).filter(Boolean);
-  if (!urls.length) return;
+  const checkedUrls = Array.from(scanList.querySelectorAll('input[type="checkbox"]:checked')).map((checkbox) => checkbox.dataset.url).filter(Boolean);
+  if (!checkedUrls.length) return;
+  let existingUrls = new Set();
+  try {
+    const response = await apiFetch("/downloads");
+    if (response.ok) {
+      existingUrls = new Set((await response.json()).map((item) => item.url));
+    }
+  } catch (_) {}
+  const urls = checkedUrls.filter((url) => !existingUrls.has(url));
+  const skipped = checkedUrls.length - urls.length;
   sendSelectedButton.disabled = true;
+  if (!urls.length) {
+    scanSummary.textContent = `Уже в SwiftLoad: ${skipped}`;
+    sendSelectedButton.disabled = false;
+    return;
+  }
   scanSummary.textContent = `Отправляю 0/${urls.length}…`;
   let sent = 0;
   let failed = 0;
@@ -286,7 +300,8 @@ sendSelectedButton.addEventListener("click", async () => {
     failed += results.filter((result) => result.status === "rejected").length;
     scanSummary.textContent = `Отправляю ${Math.min(index + chunk.length, urls.length)}/${urls.length}…`;
   }
-  scanSummary.textContent = failed ? `Добавлено: ${sent}, ошибок: ${failed}` : `Добавлено в SwiftLoad: ${sent}`;
+  const duplicateNote = skipped ? ` · уже есть: ${skipped}` : "";
+  scanSummary.textContent = failed ? `Добавлено: ${sent}, ошибок: ${failed}${duplicateNote}` : `Добавлено в SwiftLoad: ${sent}${duplicateNote}`;
   sendSelectedButton.disabled = false;
   setTimeout(ping, 700);
 });
