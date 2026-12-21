@@ -68,7 +68,8 @@ PLIST
       iconutil -c icns "$iconset" -o "$app/Contents/Resources/AppIcon.icns" 2>/dev/null || true
       rm -rf "$iconset"
     fi
-    if copy_webtorrent_bridge "$app/Contents/Resources"; then
+    copy_webtorrent_bridge "$app/Contents/Resources"
+    if [ -d "$app/Contents/Resources/WebTorrentBridge/node_modules" ]; then
       find "$app/Contents/Resources/WebTorrentBridge/node_modules" \( -name '*.node' -o -name '*.dylib' \) -type f 2>/dev/null | while read -r plugin; do
         if file "$plugin" | grep -q 'Mach-O'; then
           codesign --force --sign - "$plugin" 2>/dev/null || true
