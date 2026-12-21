@@ -1,5 +1,14 @@
 # Architecture
 
+## Repository clients
+
+This repository contains two desktop implementations that share the WebTorrent bridge and browser-extension API concepts:
+
+- the primary native macOS client in `Sources/` (SwiftUI + `SwiftLoadCore`), described below;
+- the alternative Rust/GPUI client in `CrossPlatform/`, split into `swiftload-core` (portable engine/API) and `swiftload-crossplatform` (desktop shell).
+
+The Swift implementation is the feature reference. The Rust implementation reuses the same `Resources/WebTorrentBridge` helper but has its own persistence, queue and UI code.
+
 ## High-level shape
 
 ```text
@@ -70,4 +79,4 @@ The browser extension talks to the localhost API. It does not implement download
 
 ## Testing philosophy
 
-The project favors integration tests against real local protocol fixtures over shallow mocks. `TestServer/` implements controlled HTTP range behavior, failure modes, FTP and proxy behavior. Torrent tests use small/public fixtures and are opt-in for slow live-network cases.
+The project favors integration tests against real local protocol fixtures over shallow mocks. `TestServer/` implements controlled HTTP range behavior, failure modes, FTP and proxy behavior. Torrent streaming/packaging tests use a deterministic local webseed fixture; only slow public-swarm cases remain explicitly opt-in.

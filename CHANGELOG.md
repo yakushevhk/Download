@@ -4,6 +4,39 @@ All notable changes to SwiftLoad are documented here. The format is inspired by 
 
 ## [Unreleased]
 
+## [crossplatform-0.2.1] - 2026-12-22
+
+### Fixed
+
+- Native HTTP bandwidth limiting is shared correctly across parallel segment workers, including live per-download limit changes.
+- Completed downloads can be restarted cleanly; stale temporary segment data is removed before the new attempt.
+- The default download directory now falls back safely when the platform does not expose a XDG/system Downloads directory.
+- Settings, speed-limit input and first-run/empty-selection states were tightened in the monochrome GPUI interface.
+- Open/reveal actions and file pickers use safer platform fallbacks on Linux and Windows.
+- The loopback API returns HTTP 409 for duplicate cross-platform download URLs and documents implementation-specific retry/restart behavior.
+- Very fast downloads now still produce completion notifications when the first UI observation is already the completed state.
+- Completed media previews resolve local files instead of stale WebTorrent stream URLs; torrent preview paths are constrained to safe relative paths.
+- WebTorrent runtime packaging is portable across macOS, Linux and Windows: the vendored archive contains matching native prebuilds, avoids Windows-hostile symlink shims and the helper detects both `node` and `node.exe` with a Node.js 22+ requirement.
+- Torrent packaging and streaming tests now use deterministic local webseed fixtures instead of relying on public-swarm availability.
+- The cross-platform macOS package `Info.plist` now derives its version from the Rust crate instead of a hardcoded release string.
+
+### Changed
+
+- Polished the monochrome cross-platform interface, grouped settings, transfer rows, menus, notifications and public screenshot gallery.
+- Browser extension 0.3.4 skips URLs already present in SwiftLoad during page-scan batch handoff instead of failing duplicate additions.
+
+## [0.7.5] - 2026-12-22
+
+### Changed
+
+- Refreshed the flat application icon, browser-extension icons, DMG artwork and social-preview artwork across the native app package.
+- Refreshed the vendored WebTorrent runtime archive used by the embedded bridge and documented the Node.js 22+ requirement more prominently.
+- Browser extension 0.3.4 handles duplicate page-scan URLs more gracefully.
+
+### Fixed
+
+- Release/test packaging is more portable: torrent fixtures are deterministic, native-module packaging avoids non-Mach-O signing attempts and the vendored archive can be reused safely across supported desktop platforms.
+
 ## [crossplatform-0.2.0] - 2026-12-14
 
 ### Added

@@ -2,6 +2,15 @@ name: Cross-platform runtime smoke
 
 on:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Cross-platform release tag to smoke-test
+        required: true
+        default: crossplatform-v0.2.1
+      expected_version:
+        description: Version expected in the /ping response
+        required: true
+        default: "0.2.1"
 
 jobs:
   linux-release:
@@ -15,7 +24,7 @@ jobs:
           sudo apt-get install -y xvfb curl gcc g++ clang libfontconfig-dev libwayland-dev libxkbcommon-x11-dev libx11-xcb-dev libssl-dev libzstd-dev libasound2-dev libvulkan1 libwebkit2gtk-4.1-dev
 
       - name: Download public Linux artifact
-        run: curl -fL -o linux.tar.gz https://github.com/yakushevhk/Download/releases/download/crossplatform-v0.2.0/SwiftLoad-CrossPlatform-linux.tar.gz
+        run: curl -fL -o linux.tar.gz https://github.com/yakushevhk/Download/releases/download/${{ inputs.release_tag }}/SwiftLoad-CrossPlatform-linux.tar.gz
 
       - name: Run app under Xvfb and poll local API
         shell: bash
@@ -41,7 +50,7 @@ jobs:
           fi
           cat ping.json
           grep -q '"ok":true' ping.json
-          grep -q '"version":"0.2.0"' ping.json
+          grep -q "\"version\":\"${{ inputs.expected_version }}\"" ping.json
           kill "$runner_pid" 2>/dev/null || true
           pkill -f 'SwiftLoad-CrossPlatform-linux/swiftload-crossplatform' 2>/dev/null || true
 
@@ -52,7 +61,7 @@ jobs:
     steps:
       - name: Download public Windows artifact
         shell: pwsh
-        run: Invoke-WebRequest -Uri https://github.com/yakushevhk/Download/releases/download/crossplatform-v0.2.0/SwiftLoad-CrossPlatform-windows.zip -OutFile windows.zip
+        run: Invoke-WebRequest -Uri https://github.com/yakushevhk/Download/releases/download/${{ inputs.release_tag }}/SwiftLoad-CrossPlatform-windows.zip -OutFile windows.zip
 
       - name: Run app and poll local API
         shell: pwsh
@@ -77,7 +86,7 @@ jobs:
             Write-Host "Process has exited: $($process.HasExited)"
             exit 1
           }
-          if ($ping.version -ne '0.2.0' -or $ping.app -ne 'swiftload-crossplatform') {
+          if ($ping.version -ne '${{ inputs.expected_version }}' -or $ping.app -ne 'swiftload-crossplatform') {
             Write-Host "Unexpected ping response"
             $ping | ConvertTo-Json -Compress
             exit 1

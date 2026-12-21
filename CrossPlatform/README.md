@@ -82,7 +82,7 @@ The interface deliberately uses a simple monochrome visual language. State is co
 
 ## Build and test
 
-Requirements: Rust 1.92 or newer; macOS 15 or newer for macOS builds, Windows 10 or newer with MSVC Build Tools for Windows builds, or the Ubuntu packages listed by the upstream [GPUI Kit installation guide](https://gpui-kit.com/installation) for Linux builds.
+Requirements: Rust 1.95 or newer (the maximum dependency MSRV in the locked tree); macOS 15 or newer for macOS builds, Windows 10 or newer with MSVC Build Tools for Windows builds, or the Ubuntu packages listed by the upstream [GPUI Kit getting-started guide](https://gpui-kit.com/docs/getting-started) for Linux builds.
 
 ```bash
 cd CrossPlatform
@@ -102,15 +102,23 @@ cargo build --release -p swiftload-crossplatform
 
 ## Packages
 
-Current CI-built downloads are published on the [`crossplatform-v0.2.0` release page](https://github.com/yakushevhk/Download/releases/tag/crossplatform-v0.2.0). To build locally:
+Current CI-built downloads are published on the [`crossplatform-v0.2.1` release page](https://github.com/yakushevhk/Download/releases/tag/crossplatform-v0.2.1). To build locally:
 
 ```bash
 ./scripts/package.sh
 ```
 
 - macOS: universal `arm64 + x86_64` `dist/SwiftLoad-CrossPlatform.app` and `SwiftLoad-CrossPlatform-macOS.zip` when both Rust targets are installed
-- Linux: `SwiftLoad-CrossPlatform-linux.tar.gz` with a portable directory layout
-- Windows: `SwiftLoad-CrossPlatform-windows.zip` with a portable directory layout
+- Linux: x86_64 GNU/Linux `SwiftLoad-CrossPlatform-linux.tar.gz` with a portable directory layout; CI builds it on the current Ubuntu runner, so very old distributions may need a source build
+- Windows: x86_64 `SwiftLoad-CrossPlatform-windows.zip` with a portable directory layout
+
+### Install/run the portable packages
+
+Before installing, download `SwiftLoad-CrossPlatform-0.2.1-SHA256SUMS.txt` from the same release and compare its matching line with the artifact hash produced by `sha256sum` on Linux, `shasum -a 256` on macOS or `Get-FileHash` on Windows.
+
+- macOS: unzip the archive, move `SwiftLoad-CrossPlatform.app` somewhere writable such as `Applications`, then right-click **Open** on first launch. Builds are ad-hoc signed and not notarized.
+- Linux: extract the tarball and run `./SwiftLoad-CrossPlatform-linux/swiftload-crossplatform`. The executable uses system GTK/WebKitGTK libraries; on Debian/Ubuntu install WebKitGTK 4.1, GTK 3, XKB/ALSA runtime libraries and GStreamer playback plugins (exact package names vary by release). Without the relevant codecs, downloads still work but embedded video preview can be blank.
+- Windows: extract the zip and run `swiftload-crossplatform.exe`. The WebView2 Runtime is required and is already present on most current Windows 10/11 systems; install Microsoft's Evergreen WebView2 Runtime if the window does not start. The portable executable is not code-signed, so SmartScreen may ask for explicit confirmation.
 
 Packages include `Resources/WebTorrentBridge` when it exists in the checkout, plus `LICENSE`, the npm bridge notices and the generated Rust dependency notices in `THIRD_PARTY_NOTICES.html`. The Rust notice inventory is reproducible with `cargo about generate about.hbs` using the checked-in `about.toml`/`about.hbs`. Build Windows artifacts on Windows (or the CI Windows runner); cross-compilation from macOS is not assumed. macOS builds are ad-hoc signed unless a signing identity is added by the packager.
 
@@ -126,10 +134,11 @@ brew install yt-dlp aria2 curl node ffmpeg
 
 # Windows example
 winget install yt-dlp aria2 ffmpeg
-# install Node.js and curl through their normal Windows installers
+# install Node.js 22+ and curl through their normal Windows installers
 
 # Debian/Ubuntu example
-sudo apt install yt-dlp aria2 curl ffmpeg
+sudo apt install aria2 curl ffmpeg
+# install a current yt-dlp release or pipx package; distro yt-dlp packages are often outdated
 # install Node.js 22+ through the official Node.js installer or NodeSource
 ```
 
@@ -152,7 +161,7 @@ The app listens on `127.0.0.1:46123` by default and implements the connector API
 - `POST /downloads/<id>/files` with `{"index": 0, "selected": false}` for selective torrent files
 - `DELETE /downloads/<id>`
 
-Protected endpoints require `X-SwiftLoad-Client: swiftload-macos`. The server binds only to loopback and does not send CORS allowances to websites; the browser extension uses its extension host permissions. Per-download header values are redacted in list/detail API responses, and state/export files are written user-private on Unix. `POST /downloads` accepts `url`, `fileName`, `category`, `parts`, `headers`, `referrer`, `speedLimitBytesPerSecond` and `checksumSHA256`.
+Protected endpoints require `X-SwiftLoad-Client: swiftload-macos`. The server binds only to loopback and does not send CORS allowances to websites; the browser extension uses its extension host permissions. Per-download header values are redacted in list/detail API responses, and state/export files are written user-private on Unix. `POST /downloads` accepts `url`, `fileName`, `category`, `parts`, `headers`, `referrer`, `speedLimitBytesPerSecond` and `checksumSHA256`; an exact duplicate URL returns HTTP 409.
 
 ## Keyboard shortcuts
 

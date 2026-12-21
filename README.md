@@ -11,11 +11,11 @@
 <a href="https://www.swift.org/"><img alt="Swift" src="https://img.shields.io/badge/Swift-5-orange"></a>
 <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-MIT-green"></a>
 <a href="https://github.com/yakushevhk/Download/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/yakushevhk/Download/actions/workflows/ci.yml/badge.svg"></a>
-<a href="docs/testing.md"><img alt="Tests" src="https://img.shields.io/badge/tests-82%20passed%20%C2%B7%202%20skipped-brightgreen"></a>
+<a href="docs/testing.md"><img alt="Test suites" src="https://img.shields.io/badge/test%20suites-Swift%20%2B%20Rust-brightgreen"></a>
 </p>
 
 <p>
-<a href="https://github.com/yakushevhk/Download/releases/latest">Download DMG</a> ·
+<a href="https://github.com/yakushevhk/Download/releases/tag/v0.7.5">Download DMG</a> ·
 <a href="docs/installation.md">Installation</a> ·
 <a href="docs/shortcuts.md">Keyboard shortcuts</a> ·
 <a href="docs/browser-extension.md">Browser extension</a> ·
@@ -29,7 +29,9 @@
 
 SwiftLoad is an open-source download manager for macOS in the spirit of Free Download Manager and Motrix. It combines a native segmented HTTP engine, torrents with cinema-style streaming, video-site downloads, browser integration, scheduling, bandwidth control and a local automation API in one SwiftUI application.
 
-> Русское резюме: нативный менеджер загрузок для macOS с многопоточным скачиванием, торрентами, просмотром видео из торрента во время докачки, загрузкой роликов с 100+ популярных видео/социальных сайтов через yt-dlp, браузерным расширением, лимитами скорости, планировщиком, шорткатами и локальным API. Готовый DMG лежит в [Releases](https://github.com/yakushevhk/Download/releases/latest).
+The primary macOS interface and bundled browser extension currently use Russian UI strings; this documentation is in English, and the cross-platform client uses concise English labels.
+
+> Русское резюме: нативный менеджер загрузок для macOS с многопоточным скачиванием, торрентами, просмотром видео из торрента во время докачки, загрузкой роликов с 100+ популярных видео/социальных сайтов через yt-dlp, браузерным расширением, лимитами скорости, планировщиком, шорткатами и локальным API. Готовый DMG лежит в [релизе SwiftLoad 0.7.5](https://github.com/yakushevhk/Download/releases/tag/v0.7.5).
 
 ## Why SwiftLoad
 
@@ -185,7 +187,7 @@ See [the full API reference](docs/api.md) for endpoints and examples.
 
 ## Cross-platform GPUI client
 
-An additional Rust/GPUI implementation for macOS, Windows and Linux lives in [`CrossPlatform/`](CrossPlatform/README.md). The native Swift/SwiftUI app documented here remains the primary macOS client; the GPUI client is the alternative monochrome cross-platform branch in the same repository. Its macOS package is universal (`arm64 + x86_64`). Download the current cross-platform packages from the [`crossplatform-v0.2.0` release](https://github.com/yakushevhk/Download/releases/tag/crossplatform-v0.2.0).
+An additional Rust/GPUI implementation for macOS, Windows and Linux lives in [`CrossPlatform/`](CrossPlatform/README.md). The native Swift/SwiftUI app documented here remains the primary macOS client; the GPUI client is the alternative monochrome cross-platform branch in the same repository. Its macOS package is universal (`arm64 + x86_64`). Download the current cross-platform packages from the [`crossplatform-v0.2.1` release](https://github.com/yakushevhk/Download/releases/tag/crossplatform-v0.2.1).
 
 | Cross-platform transfer list | Dark detail and segment map |
 | --- | --- |
@@ -193,10 +195,10 @@ An additional Rust/GPUI implementation for macOS, Windows and Linux lives in [`C
 
 ## Download
 
-Current release: **SwiftLoad 0.7.4**
+Current release: **SwiftLoad 0.7.5**
 
-1. Open [GitHub Releases](https://github.com/yakushevhk/Download/releases/latest).
-2. Download `SwiftLoad-0.7.4.dmg` (recommended) or `SwiftLoad-macOS.zip`.
+1. Open the [SwiftLoad 0.7.5 release](https://github.com/yakushevhk/Download/releases/tag/v0.7.5).
+2. Download `SwiftLoad-0.7.5.dmg` (recommended) or `SwiftLoad-macOS.zip`.
 3. Drag `SwiftLoad.app` into `Applications`.
 4. On first launch, right-click the app and choose **Open**.
 
@@ -235,7 +237,7 @@ Build release artifacts:
 
 ```sh
 ./scripts/package.sh
-# dist/SwiftLoad-0.7.4.dmg
+# dist/SwiftLoad-0.7.5.dmg
 # dist/SwiftLoad-macOS.zip
 ```
 
@@ -254,6 +256,7 @@ Build release artifacts:
 | Annotated real UI examples | [docs/feature-gallery.md](docs/feature-gallery.md) |
 | Performance and resource usage | [docs/benchmarks.md](docs/benchmarks.md) |
 | Release process | [docs/releasing.md](docs/releasing.md) |
+| Cross-platform client | [CrossPlatform/README.md](CrossPlatform/README.md) |
 | Architecture overview | [docs/architecture.md](docs/architecture.md) |
 
 ## Repository layout
@@ -264,6 +267,7 @@ Sources/SwiftLoad/           Native SwiftUI application
 Resources/WebTorrentBridge/  Embedded WebTorrent bridge and vendored node_modules archive
 Resources/Branding/          Master app icon and DMG artwork
 BrowserExtension/            Manifest V3 browser extension
+CrossPlatform/               Rust/GPUI cross-platform client workspace
 Tests/SwiftLoadCoreTests/    Unit and integration tests
 TestServer/                  Local HTTP/FTP/proxy test servers
 scripts/                     Build, test, icon, zip and DMG packaging scripts

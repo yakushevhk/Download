@@ -20,6 +20,14 @@ curl http://127.0.0.1:46123/ping
 {"ok":true,"service":"SwiftLoad"}
 ```
 
+The cross-platform client uses the same health endpoint but returns implementation metadata instead, for example:
+
+```json
+{"ok":true,"version":"0.2.1","app":"swiftload-crossplatform"}
+```
+
+Clients should treat every successful response with `"ok":true` as healthy and ignore unknown fields.
+
 ## Add a download
 
 ```sh
@@ -58,6 +66,8 @@ Response:
 {"ok":true,"id":"3D7D6A8C-..."}
 ```
 
+Duplicate behavior is implementation-specific: the cross-platform client returns HTTP 409 for an exact duplicate URL, while the primary macOS client can contain duplicate entries. The bundled browser extension checks the list first and skips duplicates itself, so extension behavior is consistent across both clients.
+
 ## List downloads
 
 ```sh
@@ -74,8 +84,14 @@ Replace `<uuid>` with the identifier returned by add/list.
 curl -X POST -H 'X-SwiftLoad-Client: swiftload-macos' http://127.0.0.1:46123/downloads/<uuid>/pause
 curl -X POST -H 'X-SwiftLoad-Client: swiftload-macos' http://127.0.0.1:46123/downloads/<uuid>/resume
 curl -X POST -H 'X-SwiftLoad-Client: swiftload-macos' http://127.0.0.1:46123/downloads/<uuid>/cancel
-curl -X POST -H 'X-SwiftLoad-Client: swiftload-macos' http://127.0.0.1:46123/downloads/<uuid>/restart
 ```
+
+Restart/retry naming differs by implementation:
+
+- primary macOS client: `POST /downloads/<uuid>/restart`;
+- cross-platform client: `POST /downloads/<uuid>/retry`.
+
+Both pause, resume and cancel endpoints are common to the two clients.
 
 Successful response:
 
@@ -96,6 +112,21 @@ For a torrent/video download that is ready to stream, returns a local or direct 
 ```
 
 Returns 404 while the stream is not ready.
+
+## Cross-platform extension endpoints
+
+The Rust/GPUI client additionally exposes:
+
+```text
+GET    /downloads/<uuid>
+DELETE /downloads/<uuid>
+POST   /downloads/<uuid>/speed     {"bytesPerSecond": 0}
+POST   /downloads/<uuid>/priority  {"priority": 0}
+POST   /downloads/<uuid>/url       {"url": "https://example.com/replacement"}
+POST   /downloads/<uuid>/files     {"index": 0, "selected": false}
+```
+
+A zero or omitted `bytesPerSecond` clears that download's speed limit. The `/url` endpoint replaces an expired HTTP link and preserves compatible partial progress; `/files` changes selective torrent-file inclusion. These endpoints are not currently implemented by the primary macOS API.
 
 ## Statistics
 

@@ -1,6 +1,6 @@
 # SwiftLoad Connector
 
-Manifest V3 browser extension for sending downloads, pages, media links and magnet links to the native SwiftLoad macOS app through the localhost API at `127.0.0.1:46123`.
+Manifest V3 browser extension for sending downloads, pages, media links and magnet links to the native SwiftLoad macOS app or the Rust/GPUI cross-platform client through the localhost API at `127.0.0.1:46123`.
 
 Full documentation: [`docs/browser-extension.md`](../docs/browser-extension.md)
 

@@ -4,66 +4,107 @@ This document is for maintainers.
 
 ## Versioning
 
-SwiftLoad currently uses simple semantic versions:
+SwiftLoad uses simple semantic versions:
 
 - patch — fixes and small refinements;
 - minor — user-visible features;
 - major — breaking architectural or compatibility changes.
 
-Update both values in `project.yml`:
+The repository contains two separately versioned desktop clients:
+
+| Client | Version source | Tag format | Current line |
+| --- | --- | --- | --- |
+| Native Swift macOS app | `project.yml` | `v0.7.5` | 0.7.x |
+| Rust/GPUI cross-platform app | `CrossPlatform/crates/*/Cargo.toml` | `crossplatform-v0.2.1` | 0.2.x |
+
+For the native app update both values in `project.yml`:
 
 ```yaml
-MARKETING_VERSION: "0.7.4"
-CURRENT_PROJECT_VERSION: "10"
+MARKETING_VERSION: "0.7.5"
+CURRENT_PROJECT_VERSION: "15"
 ```
 
-`CURRENT_PROJECT_VERSION` should increase monotonically.
+`CURRENT_PROJECT_VERSION` should increase monotonically. For the cross-platform client keep the `version` fields in `crates/app/Cargo.toml` and `crates/core/Cargo.toml` in sync, then refresh `Cargo.lock`.
 
 ## Release checklist
 
 1. Update `CHANGELOG.md`.
-2. Update documentation and screenshots when UI or packaging changed.
-3. Run the full test suite:
+2. Update README, installation docs and screenshots when UI, packaging or download versions changed.
+3. Run the native test suite on macOS:
 
    ```sh
    ./scripts/test.sh
    ```
 
-4. Build release artifacts:
+4. Run the cross-platform checks:
+
+   ```sh
+   cd CrossPlatform
+   cargo fmt --all -- --check
+   cargo clippy --workspace --all-targets -- -D warnings
+   cargo test --workspace
+   ./scripts/package.sh
+   ```
+
+5. Build native macOS release artifacts:
 
    ```sh
    ./scripts/package.sh
    ```
 
-5. Validate artifacts:
+6. Validate native artifacts on macOS:
 
    ```sh
-   hdiutil verify dist/SwiftLoad-0.7.4.dmg
+   hdiutil verify dist/SwiftLoad-0.7.5.dmg
    unzip -t dist/SwiftLoad-macOS.zip
    codesign --verify --deep --strict dist/SwiftLoad.app
+   (cd dist && shasum -a256 -c SwiftLoad-0.7.5-SHA256SUMS.txt)
    ```
 
-6. Mount the DMG and visually inspect icon, background, `Applications` link and window layout.
-7. Launch the packaged app once from `dist/` and perform a smoke test.
-8. Commit the release changes with a clean working tree.
-9. Tag and push:
+7. Mount the DMG and visually inspect icon, background, `Applications` link and window layout.
+8. Launch each packaged app once and perform a smoke test; include `/ping` for the cross-platform packages.
+9. Commit the release changes with a clean working tree and push `main`.
+10. Wait for CI to finish successfully and download the CI-built release artifacts.
+11. Tag and push each client release after validating its artifacts:
 
    ```sh
-   git tag v0.7.4
+   git tag crossplatform-v0.2.1
+   git tag v0.7.5
    git push origin main --tags
    ```
 
-10. Create a GitHub Release with:
-    - `dist/SwiftLoad-0.7.4.dmg`;
-    - `dist/SwiftLoad-macOS.zip`;
-    - `dist/SwiftLoad-0.7.4-SHA256SUMS.txt`;
+12. Create the cross-platform GitHub Release first with:
+    - `SwiftLoad-CrossPlatform-linux.tar.gz`;
+    - `SwiftLoad-CrossPlatform-macOS.zip`;
+    - `SwiftLoad-CrossPlatform-windows.zip`;
+    - `SwiftLoad-CrossPlatform-0.2.1-SHA256SUMS.txt`;
+    - platform/runtime caveats and Node.js 22+ notes.
+
+13. Create the native macOS GitHub Release second, so the repository's automatic “Latest” release is the primary macOS product, with:
+    - `SwiftLoad-0.7.5.dmg`;
+    - `SwiftLoad-macOS.zip`;
+    - `SwiftLoad-0.7.5-SHA256SUMS.txt`;
     - SHA-256 hashes in the release notes;
-    - gatekeeper/signing caveat and external dependency notes.
+    - Gatekeeper/signing caveat and external dependency notes.
+
+14. Run the manual `Cross-platform runtime smoke` workflow against the new cross-platform tag/version.
 
 ## Hash generation
 
+Native macOS artifacts:
+
 ```sh
-shasum -a 256 dist/SwiftLoad-0.7.4.dmg dist/SwiftLoad-macOS.zip
+(cd dist && shasum -a 256 SwiftLoad-0.7.5.dmg SwiftLoad-macOS.zip > SwiftLoad-0.7.5-SHA256SUMS.txt)
+```
+
+Cross-platform artifacts:
+
+```sh
+shasum -a 256 \
+  SwiftLoad-CrossPlatform-linux.tar.gz \
+  SwiftLoad-CrossPlatform-macOS.zip \
+  SwiftLoad-CrossPlatform-windows.zip \
+  > SwiftLoad-CrossPlatform-0.2.1-SHA256SUMS.txt
 ```
 
 ## Signing caveat

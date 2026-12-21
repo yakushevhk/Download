@@ -14,6 +14,7 @@ Optional runtime tools:
 
 ```sh
 brew install node aria2 yt-dlp ffmpeg
+# Node.js 22 or newer is required for the WebTorrent bridge
 ```
 
 ## Debug build
@@ -40,8 +41,8 @@ Outputs:
 
 - `dist/SwiftLoad.app`
 - `dist/SwiftLoad-macOS.zip`
-- `dist/SwiftLoad-0.7.4.dmg` (name changes with `MARKETING_VERSION`)
-- `dist/SwiftLoad-0.7.4-SHA256SUMS.txt`
+- `dist/SwiftLoad-0.7.5.dmg` (name changes with `MARKETING_VERSION`)
+- `dist/SwiftLoad-0.7.5-SHA256SUMS.txt`
 
 The packaging script performs an ad-hoc release build, signs the embedded framework and native WebTorrent modules separately, creates a zip and then builds a branded DMG.
 

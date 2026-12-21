@@ -1,14 +1,16 @@
 # Installation
 
+This page covers the primary native macOS app. For Windows, Linux or the alternative Rust/GPUI macOS client, use the [cross-platform package instructions](../CrossPlatform/README.md#installrun-the-portable-packages).
+
 ## Requirements
 
 - macOS 14 or newer on Apple Silicon or Intel.
-- Optional: `node`, `aria2`, `yt-dlp` and `ffmpeg` for torrent/video features.
+- Optional: Node.js 22 or newer, `aria2`, `yt-dlp` and `ffmpeg` for torrent/video features.
 
 ## Install from DMG
 
-1. Open [GitHub Releases](https://github.com/yakushevhk/Download/releases/latest).
-2. Download `SwiftLoad-0.7.4.dmg`.
+1. Open the [SwiftLoad 0.7.5 release](https://github.com/yakushevhk/Download/releases/tag/v0.7.5).
+2. Download `SwiftLoad-0.7.5.dmg`.
 3. Open the image and drag `SwiftLoad.app` to `Applications`.
 4. Eject the image.
 5. On first launch, right-click `SwiftLoad.app` and choose **Open**.
@@ -16,6 +18,16 @@
 ![DMG installer](screenshots/dmg-installer.png)
 
 The release is ad-hoc signed and not notarized. macOS may show a Gatekeeper warning because the developer certificate is not part of the Apple Developer Program. Use the right-click **Open** flow only if you trust the release source; alternatively build the application yourself from this repository.
+
+### Verify the download
+
+Download `SwiftLoad-0.7.5-SHA256SUMS.txt` from the same release and place it beside the DMG. To verify only the DMG, run:
+
+```sh
+grep -F 'SwiftLoad-0.7.5.dmg' SwiftLoad-0.7.5-SHA256SUMS.txt | shasum -a 256 -c -
+```
+
+If you also downloaded `SwiftLoad-macOS.zip`, place all three files in one directory and run `shasum -a 256 -c SwiftLoad-0.7.5-SHA256SUMS.txt`. Only install artifacts whose hashes match.
 
 ## Optional dependencies
 
@@ -25,7 +37,7 @@ brew install node aria2 yt-dlp ffmpeg
 
 | Tool | Used for | Required? |
 | --- | --- | --- |
-| `node` | Embedded WebTorrent bridge and cinema streaming | Only for full cinema mode |
+| Node.js 22+ | Embedded WebTorrent bridge and cinema streaming | Only for full cinema mode |
 | `aria2c` | Fallback torrent engine | Optional |
 | `yt-dlp` | YouTube, Vimeo, TikTok, VK, Reddit, Bilibili, SoundCloud and 100+ routed video/audio sites; see [video-downloads.md](video-downloads.md) | Optional |
 | `ffmpeg` | Merging/transcoding media downloaded through `yt-dlp` | Optional |

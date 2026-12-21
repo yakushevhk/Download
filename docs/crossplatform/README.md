@@ -32,4 +32,4 @@ cargo test --workspace
 ./scripts/package.sh
 ```
 
-CI also performs the Rust checks on macOS and native package builds on macOS, Ubuntu and Windows.
+CI runs formatting, Clippy and Rust tests on Ubuntu, then builds native packages on macOS, Ubuntu and Windows runners.

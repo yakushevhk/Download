@@ -6,7 +6,7 @@
 ./scripts/test.sh
 ```
 
-Current local verification for the 0.7.4 final polish round: **84 tests executed, 82 passed, 0 failed, 2 skipped by design**; the exact packaged build also passed the broad manual regression described below.
+Exact pass/skip counts vary with host capabilities and optional external engines, so the CI badge is the authoritative current status. In the 2026-12-22 release verification run, the macOS suite executed **84 tests with 0 failures and 5 environment-dependent skips**, and the Linux Rust workspace suite passed; the exact packaged cross-platform build also passed the broad manual regression described below.
 
 ## What is covered
 
@@ -34,7 +34,7 @@ The XCTest suite starts controlled local services and covers:
 - extended statistics/diagnostics API payloads;
 - accurate pause accounting while throttled;
 - smooth chunking without large bandwidth bursts;
-- WebTorrent streaming of an active torrent, including early header, continuous first MiB, seek at 100 MiB and far seek at 230 MiB;
+- WebTorrent streaming of an active torrent from the deterministic local webseed fixture, including early header, continuous first MiB, seek at 100 MiB and far seek at 230 MiB;
 - disk-space preflight calculations against real volume capacity;
 - expanded video/audio domain detection, custom domain normalization and forwarding custom headers to `yt-dlp`;
 - torrent path traversal/empty-component sanitization and selective-file cleanup containment;
@@ -92,6 +92,16 @@ For a release candidate, use the published DMG rather than the development build
 - load the browser extension in a disposable profile, verify popup status/statistics, HTTP and magnet context-menu handoff, interception filters, bulk actions and scan-page-links/send-selected flow;
 - cross-check `/downloads`, actions, `/stats`, `/diagnostics` and ranged playback from `/downloads/<uuid>/stream`;
 - visually spot-check the public README screenshots, CI badge and release assets.
+
+For a cross-platform release candidate, additionally verify the exact portable package rather than only a development binary:
+
+- confirm the artifact hash and that `/ping` reports the expected crate version;
+- launch from a fresh user-data directory and confirm the first window renders;
+- complete a small deterministic HTTP download, verify the completion notification and embedded preview;
+- retry the completed download and confirm collision-safe output naming;
+- open settings, reject one invalid value, close settings and confirm the detail UI still responds;
+- exercise context-menu Copy URL, keyboard search/escape behavior and Open/Reveal actions;
+- complete the deterministic `.torrent` webseed fixture with Node.js 22+ and confirm nested media preview renders where platform codecs are installed.
 
 Merge-style imports intentionally deduplicate identical URLs; use replace-style import when the goal is to restore an exported list exactly.
 

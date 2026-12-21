@@ -18,12 +18,22 @@ brew install xcodegen node aria2 yt-dlp ffmpeg
 ./scripts/test.sh
 ```
 
+Node.js 22 or newer is required for WebTorrent integration tests. For the Rust/GPUI client, also see [`CrossPlatform/README.md`](CrossPlatform/README.md):
+
+```sh
+cd CrossPlatform
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+```
+
 The integration suite starts local HTTP/FTP/proxy fixtures itself. Some optional tests are skipped automatically when external engines or explicit torrent E2E marker files are unavailable.
 
 ## Pull request checklist
 
 - [ ] `./scripts/build.sh` passes.
-- [ ] `./scripts/test.sh` passes, or every skip/failure is explained.
+- [ ] `./scripts/test.sh` passes on macOS, or every skip/failure is explained.
+- [ ] Cross-platform Rust changes pass `cargo fmt --check`, `cargo clippy -D warnings` and `cargo test --workspace`.
 - [ ] New behavior has XCTest coverage where practical.
 - [ ] User-visible changes are documented in `README.md` or `docs/`.
 - [ ] No secrets or machine-specific paths were added.

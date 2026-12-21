@@ -11,14 +11,25 @@ body:
     id: version
     attributes:
       label: SwiftLoad version
-      placeholder: "0.4.1 (build 5)"
+      placeholder: "0.7.5 (build 15)"
+    validations:
+      required: true
+  - type: dropdown
+    id: client
+    attributes:
+      label: Client
+      options:
+        - Native Swift macOS app
+        - Rust/GPUI cross-platform app
+        - Browser extension
+        - Other/unsure
     validations:
       required: true
   - type: input
-    id: macos
+    id: os
     attributes:
-      label: macOS version and CPU
-      placeholder: "macOS 14.5, Apple Silicon"
+      label: Operating system and CPU
+      placeholder: "macOS 14.5 Apple Silicon, Windows 11 x64, or Ubuntu 24.04 x64"
     validations:
       required: true
   - type: dropdown
