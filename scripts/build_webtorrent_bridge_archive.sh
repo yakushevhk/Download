@@ -66,6 +66,7 @@ if [ -d "$UTP_DIR" ]; then
   fi
 fi
 
+rm -rf "$STAGE/node_modules/.bin"
 (
   cd "$STAGE"
   COPYFILE_DISABLE=1 tar -cf - node_modules | gzip -n > "$REPO_ROOT/$BRIDGE_DIR/webtorrent-node_modules.tar.gz"
