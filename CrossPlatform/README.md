@@ -109,7 +109,7 @@ Current CI-built downloads are published on the [`crossplatform-v0.2.1` release 
 ```
 
 - macOS: universal `arm64 + x86_64` `dist/SwiftLoad-CrossPlatform.app` and `SwiftLoad-CrossPlatform-macOS.zip` when both Rust targets are installed
-- Linux: x86_64 GNU/Linux `SwiftLoad-CrossPlatform-linux.tar.gz` with a portable directory layout; CI builds it on the current Ubuntu runner, so very old distributions may need a source build
+- Linux: x86_64 GNU/Linux `SwiftLoad-CrossPlatform-linux.tar.gz` with a portable directory layout; CI builds it on Ubuntu 22.04 for broader GNU/Linux compatibility; distributions with glibc older than 2.35 may need a source build
 - Windows: x86_64 `SwiftLoad-CrossPlatform-windows.zip` with a portable directory layout
 
 ### Install/run the portable packages
@@ -122,7 +122,7 @@ Before installing, download `SwiftLoad-CrossPlatform-0.2.1-SHA256SUMS.txt` from 
 
 Packages include `Resources/WebTorrentBridge` when it exists in the checkout, plus `LICENSE`, the npm bridge notices and the generated Rust dependency notices in `THIRD_PARTY_NOTICES.html`. The vendored WebTorrent archive is authoritative inside portable packages, even if a development `node_modules` directory exists in the checkout. The Rust notice inventory is reproducible with `cargo about generate about.hbs` using the checked-in `about.toml`/`about.hbs`. Build Windows artifacts on Windows (or the CI Windows runner); cross-compilation from macOS is not assumed. macOS builds are ad-hoc signed unless a signing identity is added by the packager.
 
-CI runs formatting, Clippy and tests on Ubuntu, then packages native artifacts on macOS, Ubuntu and Windows runners.
+CI runs formatting, Clippy and tests on Ubuntu 22.04, then packages native artifacts on macOS, Ubuntu 22.04 and Windows runners.
 
 ## External tools
 

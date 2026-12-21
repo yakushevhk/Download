@@ -18,6 +18,7 @@ All notable changes to SwiftLoad are documented here. The format is inspired by 
 - Completed media previews resolve local files instead of stale WebTorrent stream URLs; torrent preview paths are constrained to safe relative paths.
 - WebTorrent runtime packaging is portable across macOS, Linux and Windows: the vendored archive contains matching native prebuilds, avoids Windows-hostile symlink shims and the helper detects both `node` and `node.exe` with a Node.js 22+ requirement.
 - Portable packages now always refresh bundled WebTorrent modules from the vendored archive, even when a development `node_modules` directory exists in the checkout; macOS bridge-copy failures are no longer hidden by shell conditional error suppression.
+- Linux release builds now use the Ubuntu 22.04 runner instead of the moving latest Ubuntu image, keeping prebuilt artifacts compatible with glibc 2.35 and newer.
 - Torrent packaging and streaming tests now use deterministic local webseed fixtures instead of relying on public-swarm availability.
 - The cross-platform macOS package `Info.plist` now derives its version from the Rust crate instead of a hardcoded release string.
 
