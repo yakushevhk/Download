@@ -259,7 +259,9 @@ pub fn can_use_webtorrent() -> bool {
         return false;
     };
     webtorrent_dependencies_installed(&helper)
-        && tool_path("node").is_some_and(|node| node_supports_webtorrent(&node))
+        && tool_path("node")
+            .or_else(|| tool_path("node.exe"))
+            .is_some_and(|node| node_supports_webtorrent(&node))
 }
 
 pub fn download_external<FUpdate>(
