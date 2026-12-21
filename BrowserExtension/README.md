@@ -19,7 +19,7 @@ Full documentation: [`docs/browser-extension.md`](../docs/browser-extension.md)
 - filters by extension, minimum size and MIME type;
 - configurable local API port;
 - popup statistics and pause-all/start-all controls;
-- localhost-only communication.
+- localhost-only host permissions plus temporary `activeTab` access for the user-invoked page scanner.
 
 ## Safari
 

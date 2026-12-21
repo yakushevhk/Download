@@ -74,7 +74,7 @@ Duplicate behavior is implementation-specific: the cross-platform client returns
 curl -H 'X-SwiftLoad-Client: swiftload-macos' http://127.0.0.1:46123/downloads
 ```
 
-Returns the serialized download list used by the browser extension and integrations. Fields can evolve with app versions; consumers should ignore unknown fields. Values in `customHeaders` are redacted as `•••` so cookies and tokens are not exposed back through the API.
+Returns the serialized download list used by the browser extension and integrations. Fields can evolve with app versions; consumers should ignore unknown fields. Per-download header values are redacted as `•••` so cookies and tokens are not exposed back through the API (`customHeaders` in the primary client and `headers` in the cross-platform client).
 
 ## Control a download
 

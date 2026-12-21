@@ -28,7 +28,7 @@ The extension does not need a remote server. It talks only to `127.0.0.1`, defau
 
 ## Permissions and privacy
 
-The extension requests browser permissions needed to implement download interception and context-menu integration. It does not send browsing data to a third-party server. Requests are made only to the local SwiftLoad API.
+The extension uses least-privilege host access: network host permissions are limited to `127.0.0.1`/`localhost`, while `activeTab` grants temporary page access only after the user invokes the extension for the page scanner. The `downloads` permission is required for optional browser-download interception. The extension does not send browsing data to a third-party server; requests are made only to the local SwiftLoad API.
 
 ## Safari
 

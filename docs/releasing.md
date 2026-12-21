@@ -24,7 +24,7 @@ MARKETING_VERSION: "0.7.5"
 CURRENT_PROJECT_VERSION: "15"
 ```
 
-`CURRENT_PROJECT_VERSION` should increase monotonically. For the cross-platform client keep the `version` fields in `crates/app/Cargo.toml` and `crates/core/Cargo.toml` in sync, then refresh `Cargo.lock`.
+`CURRENT_PROJECT_VERSION` should increase monotonically. Also update `NetworkClientIdentity.defaultUserAgent` in `Sources/SwiftLoadCore/TorrentNetworkSupport.swift` so outbound app-identified requests do not advertise a stale release. For the cross-platform client keep the `version` fields in `crates/app/Cargo.toml` and `crates/core/Cargo.toml` in sync, then refresh `Cargo.lock`; the Rust default User-Agent is derived automatically from `CARGO_PKG_VERSION`.
 
 ## Release checklist
 

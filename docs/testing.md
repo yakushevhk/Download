@@ -89,7 +89,7 @@ For a release candidate, use the published DMG rather than the development build
 - download a small Archive.org video through `yt-dlp` and probe the resulting media file;
 - verify one or two newly routed video-site domains where network access permits, treating login/anti-bot/DRM failures as upstream constraints rather than app regressions;
 - add a custom video domain in settings and confirm the pasted page is categorized as video and routed to `yt-dlp`;
-- load the browser extension in a disposable profile, verify popup status/statistics, HTTP and magnet context-menu handoff, interception filters, bulk actions and scan-page-links/send-selected flow;
+- load the browser extension in a disposable profile, verify popup status/statistics, HTTP and magnet context-menu handoff, interception filters, bulk actions and scan-page-links/send-selected flow; when validating narrowed site permissions, also scan a fixture on another loopback address such as `127.0.0.2` so `activeTab` is not confused with the explicit localhost host permission;
 - cross-check `/downloads`, actions, `/stats`, `/diagnostics` and ranged playback from `/downloads/<uuid>/stream`;
 - visually spot-check the public README screenshots, CI badge and release assets.
 
