@@ -1,5 +1,6 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
+use chrono::Utc;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::label::Label;
@@ -788,6 +789,12 @@ impl SwiftLoadApp {
         })
         .detach();
 
+        let known_statuses = snapshot
+            .items
+            .iter()
+            .map(|item| (item.id, item.status))
+            .collect();
+
         Self {
             manager,
             _api: api,
@@ -820,7 +827,7 @@ impl SwiftLoadApp {
             focus_handle,
             speed_history: VecDeque::with_capacity(120),
             item_speed_history: HashMap::new(),
-            known_statuses: HashMap::new(),
+            known_statuses,
             last_clipboard_text: String::new(),
             site_copy_result: Arc::new(Mutex::new(None)),
             show_settings: false,
@@ -1769,13 +1776,19 @@ impl SwiftLoadApp {
     fn notify_status_transitions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         for item in &self.snapshot.items {
             let previous = self.known_statuses.insert(item.id, item.status);
-            let was_active = previous.is_some_and(|status| {
-                status.is_active()
-                    || matches!(
-                        status,
-                        DownloadStatus::Queued | DownloadStatus::WaitingRetry
-                    )
-            });
+            let new_fast_transition = previous.is_none()
+                && Utc::now()
+                    .signed_duration_since(item.created_at)
+                    .num_seconds()
+                    <= 10;
+            let was_active = new_fast_transition
+                || previous.is_some_and(|status| {
+                    status.is_active()
+                        || matches!(
+                            status,
+                            DownloadStatus::Queued | DownloadStatus::WaitingRetry
+                        )
+                });
             if !was_active {
                 continue;
             }
