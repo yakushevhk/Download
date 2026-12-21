@@ -14,7 +14,7 @@ use gpui_webview::WebView;
 use regex::Regex;
 use smol::Timer;
 use std::collections::{BTreeSet, HashMap, VecDeque};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -142,6 +142,59 @@ fn preview_image_path(path: &std::path::Path) -> std::path::PathBuf {
     cache_path
 }
 
+fn browser_preview_file(path: &Path) -> bool {
+    let extension = path
+        .extension()
+        .and_then(|value| value.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    matches!(
+        extension.as_str(),
+        "mp4"
+            | "m4v"
+            | "mov"
+            | "webm"
+            | "mkv"
+            | "avi"
+            | "mp3"
+            | "m4a"
+            | "aac"
+            | "wav"
+            | "ogg"
+            | "flac"
+            | "pdf"
+            | "html"
+            | "htm"
+    )
+}
+
+fn safe_torrent_relative_path(raw: &str) -> Option<PathBuf> {
+    let mut output = PathBuf::new();
+    for component in Path::new(raw).components() {
+        match component {
+            Component::Normal(part) => output.push(part),
+            Component::CurDir => {}
+            _ => return None,
+        }
+    }
+    (!output.as_os_str().is_empty()).then_some(output)
+}
+
+fn torrent_directory_preview(item: &DownloadItem, root: &Path) -> Option<PathBuf> {
+    let output_root = root.parent().unwrap_or(root);
+    item.torrent_files
+        .iter()
+        .filter(|file| file.selected)
+        .filter_map(|file| {
+            let relative = safe_torrent_relative_path(&file.path)?;
+            let candidate = output_root.join(relative);
+            (candidate.is_file() && browser_preview_file(&candidate))
+                .then_some((file.total, candidate))
+        })
+        .max_by_key(|(total, _)| *total)
+        .map(|(_, candidate)| candidate)
+}
+
 fn media_preview_target(item: &DownloadItem) -> Option<String> {
     if item.status.is_active()
         && let Some(stream_url) = item.stream_url.as_ref().filter(|url| !url.is_empty())
@@ -149,41 +202,20 @@ fn media_preview_target(item: &DownloadItem) -> Option<String> {
         return Some(stream_url.clone());
     }
 
-    if let Some(path) = item.final_path.as_ref().filter(|path| path.is_file()) {
-        let extension = path
-            .extension()
-            .and_then(|value| value.to_str())
-            .unwrap_or_default()
-            .to_ascii_lowercase();
-        let embedded_browser_preview = matches!(
-            extension.as_str(),
-            "mp4"
-                | "m4v"
-                | "mov"
-                | "webm"
-                | "mkv"
-                | "avi"
-                | "mp3"
-                | "m4a"
-                | "aac"
-                | "wav"
-                | "ogg"
-                | "flac"
-                | "pdf"
-                | "html"
-                | "htm"
-        );
-        if embedded_browser_preview {
-            return url::Url::from_file_path(path)
-                .ok()
-                .map(|url| url.to_string());
+    let path = item.final_path.as_ref().and_then(|path| {
+        if path.is_file() {
+            Some(path.clone())
+        } else if path.is_dir() {
+            torrent_directory_preview(item, path)
+        } else {
+            None
         }
-    }
-
-    item.stream_url
-        .as_ref()
-        .filter(|url| !url.is_empty())
-        .cloned()
+    })?;
+    browser_preview_file(&path).then(|| {
+        url::Url::from_file_path(&path)
+            .ok()
+            .map(|url| url.to_string())
+    })?
 }
 
 fn start_api(
@@ -3899,9 +3931,16 @@ fn action_button(
 mod tests {
     use super::{
         SettingsFormValues, apply_settings_form, extract_downloadable_urls,
-        format_megabytes_per_second, parse_megabytes_per_second, speed_graph_samples, valid_clock,
+        format_megabytes_per_second, media_preview_target, parse_megabytes_per_second,
+        safe_torrent_relative_path, speed_graph_samples, valid_clock,
     };
-    use swiftload_core::DownloadSettings;
+    use chrono::Utc;
+    use std::collections::BTreeMap;
+    use std::path::PathBuf;
+    use swiftload_core::{
+        DownloadEngine, DownloadItem, DownloadSettings, DownloadStatus, TorrentFileState,
+    };
+    use uuid::Uuid;
 
     fn valid_form() -> SettingsFormValues<'static> {
         SettingsFormValues {
@@ -4004,5 +4043,110 @@ mod tests {
         let mut form = valid_form();
         form.video_quality = "4k";
         assert!(apply_settings_form(&mut settings, form).is_err());
+    }
+
+    fn completed_item() -> DownloadItem {
+        let now = Utc::now();
+        DownloadItem {
+            id: Uuid::new_v4(),
+            url: "magnet:test".into(),
+            file_name: "test".into(),
+            destination: PathBuf::from("/tmp"),
+            engine: DownloadEngine::WebTorrent,
+            status: DownloadStatus::Completed,
+            total_size: Some(1),
+            downloaded: 1,
+            speed_bytes_per_second: 0.0,
+            eta_seconds: None,
+            segments: Vec::new(),
+            supports_ranges: false,
+            parts: 1,
+            priority: 0,
+            category: None,
+            headers: BTreeMap::new(),
+            error: None,
+            retry_count: 0,
+            max_retries: 0,
+            next_retry_at: None,
+            created_at: now,
+            updated_at: now,
+            completed_at: Some(now),
+            final_path: None,
+            sha256: None,
+            expected_sha256: None,
+            speed_limit_bytes_per_second: None,
+            torrent_files: Vec::new(),
+            piece_map: Vec::new(),
+            torrent_peers: 0,
+            stream_url: None,
+            external_log: String::new(),
+            sequence_group: None,
+        }
+    }
+
+    fn test_root(name: &str) -> PathBuf {
+        let root =
+            std::env::temp_dir().join(format!("swiftload-media-test-{}-{}", name, Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        root
+    }
+
+    #[test]
+    fn stale_completed_stream_is_not_previewed() {
+        let root = test_root("stale");
+        let file = root.join("sample.bin");
+        std::fs::write(&file, b"bin").unwrap();
+        let mut item = completed_item();
+        item.final_path = Some(file);
+        item.stream_url = Some("http://127.0.0.1:1/sample.bin".into());
+        assert_eq!(media_preview_target(&item), None);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn completed_torrent_directory_previews_largest_selected_media_file() {
+        let output_root = test_root("directory");
+        let root = output_root.join("Big Buck Bunny");
+        std::fs::create_dir_all(root.join("nested")).unwrap();
+        std::fs::write(root.join("small.mp4"), b"small").unwrap();
+        std::fs::write(root.join("nested/big.mp4"), b"big-video").unwrap();
+        std::fs::write(root.join("notes.txt"), b"notes").unwrap();
+        let mut item = completed_item();
+        item.final_path = Some(root.clone());
+        item.stream_url = Some("http://127.0.0.1:1/stale".into());
+        item.torrent_files = vec![
+            TorrentFileState {
+                index: 0,
+                path: "Big Buck Bunny/small.mp4".into(),
+                downloaded: 5,
+                total: 5,
+                selected: true,
+            },
+            TorrentFileState {
+                index: 1,
+                path: "Big Buck Bunny/nested/big.mp4".into(),
+                downloaded: 9,
+                total: 9,
+                selected: true,
+            },
+            TorrentFileState {
+                index: 2,
+                path: "Big Buck Bunny/notes.txt".into(),
+                downloaded: 5,
+                total: 5,
+                selected: true,
+            },
+        ];
+        let expected = url::Url::from_file_path(root.join("nested/big.mp4"))
+            .unwrap()
+            .to_string();
+        assert_eq!(media_preview_target(&item), Some(expected));
+        let _ = std::fs::remove_dir_all(output_root);
+    }
+
+    #[test]
+    fn torrent_preview_paths_cannot_escape_the_download_directory() {
+        assert!(safe_torrent_relative_path("../evil.mp4").is_none());
+        assert!(safe_torrent_relative_path("nested/video.mp4").is_some());
     }
 }
