@@ -175,6 +175,28 @@ public enum ExternalDownloadLauncher {
         "'" + value.replacingOccurrences(of: "'", with: "'\"'\"'") + "'"
     }
 
+    private static func nodeSupportsWebTorrent(_ binary: String) -> Bool {
+        let process = Process()
+        let output = Pipe()
+        process.executableURL = URL(fileURLWithPath: binary)
+        process.arguments = ["--version"]
+        process.standardOutput = output
+        process.standardError = FileHandle.nullDevice
+        do {
+            try process.run()
+            process.waitUntilExit()
+        } catch {
+            return false
+        }
+        guard process.terminationStatus == 0 else { return false }
+        let text = String(data: output.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+        let version = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard version.hasPrefix("v"),
+              let majorText = version.dropFirst().split(separator: ".").first,
+              let major = Int(majorText) else { return false }
+        return major >= 22
+    }
+
     public static func launch(kind: ExternalDownloadKind, url: URL, destination: URL, fileName: String? = nil, proxy: ProxySettings? = nil, videoFormat: VideoDownloadFormat = .best, torrentSeedMinutes: Int = 0, torrentSequentialDownload: Bool = false, videoWriteSubtitles: Bool = false, videoWriteThumbnail: Bool = false, torrentSelectedFileIndices: [Int]? = nil, preferredPlaybackFileIndex: Int? = nil, rateLimitBytesPerSecond: Int64? = nil, userAgent: String = NetworkClientIdentity.defaultUserAgent, customHeaders: [String: String] = [:], trackers: [String] = MagnetUtilities.defaultTrackers, torrentNetwork: TorrentNetworkSettings = TorrentNetworkSettings()) throws -> (process: Process, output: Pipe, input: Pipe?) {
         try URLHelpers.ensureDirectory(destination)
         let process = Process()
@@ -188,6 +210,7 @@ public enum ExternalDownloadLauncher {
         case .magnet:
             let torrentSource = url.isFileURL ? url.path : MagnetUtilities.magnetWithTrackers(url, trackers: trackers).absoluteString
             if let binary = ExternalToolLocator.locate("node"),
+               nodeSupportsWebTorrent(binary),
                let bridge = preparedWebTorrentBridge() {
                 usesWebTorrentBridge = true
                 process.executableURL = URL(fileURLWithPath: binary)
@@ -213,7 +236,7 @@ public enum ExternalDownloadLauncher {
                 ]
             } else {
                 guard let binary = ExternalToolLocator.locate("aria2c") else {
-                    throw ExternalToolError.missingTool(name: "node или aria2c", installHint: "brew install node aria2")
+                    throw ExternalToolError.missingTool(name: "Node.js 22+ или aria2c", installHint: "brew install node aria2")
                 }
                 process.executableURL = URL(fileURLWithPath: binary)
                 process.arguments = [

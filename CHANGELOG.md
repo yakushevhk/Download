@@ -38,6 +38,7 @@ All notable changes to SwiftLoad are documented here. The format is inspired by 
 ### Fixed
 
 - Release/test packaging is more portable: torrent fixtures are deterministic, native-module packaging avoids non-Mach-O signing attempts and the vendored archive can be reused safely across supported desktop platforms.
+- The native torrent launcher now rejects Node.js older than 22 before choosing the WebTorrent bridge, allowing the `aria2c` fallback or a clear dependency error instead of an opaque helper failure.
 
 ## [crossplatform-0.2.0] - 2026-12-14
 
