@@ -2,6 +2,19 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p dist
+
+copy_webtorrent_bridge() {
+  destination="$1"
+  [ -d ../Resources/WebTorrentBridge ] || return 0
+  cp -R ../Resources/WebTorrentBridge "$destination"
+  bridge="$destination/WebTorrentBridge"
+  archive="$bridge/webtorrent-node_modules.tar.gz"
+  if [ ! -d "$bridge/node_modules" ] && [ -f "$archive" ]; then
+    tar -xzf "$archive" -C "$bridge"
+  fi
+  rm -f "$archive"
+}
+
 case "$(uname -s)" in
   Darwin)
     binary="target/release/swiftload-crossplatform"
@@ -49,9 +62,7 @@ PLIST
       iconutil -c icns "$iconset" -o "$app/Contents/Resources/AppIcon.icns" 2>/dev/null || true
       rm -rf "$iconset"
     fi
-    if [ -d ../Resources/WebTorrentBridge ]; then
-      cp -R ../Resources/WebTorrentBridge "$app/Contents/Resources/"
-      rm -f "$app/Contents/Resources/WebTorrentBridge/webtorrent-node_modules.tar.gz"
+    if copy_webtorrent_bridge "$app/Contents/Resources"; then
       find "$app/Contents/Resources/WebTorrentBridge/node_modules" \( -name '*.node' -o -name '*.dylib' \) -type f -exec codesign --force --sign - {} \; 2>/dev/null || true
     fi
     cp ../LICENSE "$app/Contents/Resources/LICENSE" 2>/dev/null || true
@@ -68,8 +79,7 @@ PLIST
     rm -rf "$stage"
     mkdir -p "$stage/Resources"
     cp target/release/swiftload-crossplatform "$stage/"
-    [ ! -d ../Resources/WebTorrentBridge ] || cp -R ../Resources/WebTorrentBridge "$stage/Resources/"
-    [ ! -f "$stage/Resources/WebTorrentBridge/webtorrent-node_modules.tar.gz" ] || rm -f "$stage/Resources/WebTorrentBridge/webtorrent-node_modules.tar.gz"
+    copy_webtorrent_bridge "$stage/Resources"
     cp ../LICENSE "$stage/LICENSE" 2>/dev/null || true
     cp ../THIRD_PARTY_NOTICES.md "$stage/THIRD_PARTY_NOTICES.md" 2>/dev/null || true
     cp THIRD_PARTY_NOTICES.html "$stage/THIRD_PARTY_NOTICES.html" 2>/dev/null || true
@@ -83,8 +93,7 @@ PLIST
     rm -rf "$stage"
     mkdir -p "$stage/Resources"
     cp target/release/swiftload-crossplatform.exe "$stage/" 2>/dev/null || cp target/release/swiftload-crossplatform "$stage/"
-    [ ! -d ../Resources/WebTorrentBridge ] || cp -R ../Resources/WebTorrentBridge "$stage/Resources/"
-    [ ! -f "$stage/Resources/WebTorrentBridge/webtorrent-node_modules.tar.gz" ] || rm -f "$stage/Resources/WebTorrentBridge/webtorrent-node_modules.tar.gz"
+    copy_webtorrent_bridge "$stage/Resources"
     cp ../LICENSE "$stage/LICENSE" 2>/dev/null || true
     cp ../THIRD_PARTY_NOTICES.md "$stage/THIRD_PARTY_NOTICES.md" 2>/dev/null || true
     cp THIRD_PARTY_NOTICES.html "$stage/THIRD_PARTY_NOTICES.html" 2>/dev/null || true

@@ -32,7 +32,7 @@ brew install node aria2 yt-dlp ffmpeg
 
 Native HTTP/HTTPS segmented downloads do not require these tools.
 
-If `node` is missing, torrent downloads can still use the fallback engine, but true piece-prioritized cinema streaming is unavailable. The WebTorrent npm dependencies are already bundled inside the app, so no `npm install` is required.
+If Node.js 22 or newer is missing, torrent downloads can still use the fallback engine, but true piece-prioritized cinema streaming is unavailable. The WebTorrent npm dependencies are already bundled inside the app, so no `npm install` is required.
 
 ## First launch checklist
 

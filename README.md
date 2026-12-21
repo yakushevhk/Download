@@ -210,7 +210,7 @@ Native HTTP/HTTPS downloading works without external tools. For the complete fea
 brew install node aria2 yt-dlp ffmpeg
 ```
 
-- `node` — embedded WebTorrent bridge and cinema mode. The JavaScript dependencies are already bundled in the app; no `npm install` is needed.
+- `node` 22 or newer — embedded WebTorrent bridge and cinema mode. The JavaScript dependencies are already bundled in the app; no `npm install` is needed.
 - `aria2c` — fallback torrent engine.
 - `yt-dlp` — video-site downloads and direct playback resolution.
 - `ffmpeg` — merging video/audio and media conversion performed by `yt-dlp`.

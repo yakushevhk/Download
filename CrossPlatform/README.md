@@ -129,10 +129,11 @@ winget install yt-dlp aria2 ffmpeg
 # install Node.js and curl through their normal Windows installers
 
 # Debian/Ubuntu example
-sudo apt install yt-dlp aria2 curl nodejs ffmpeg
+sudo apt install yt-dlp aria2 curl ffmpeg
+# install Node.js 22+ through the official Node.js installer or NodeSource
 ```
 
-For WebTorrent streaming the app searches for `Resources/WebTorrentBridge/helper.mjs` in the source checkout or beside the packaged executable/app resources. `node` and the bridge dependencies must be present. The bridge is shared with the primary Swift application.
+For WebTorrent streaming the app searches for `Resources/WebTorrentBridge/helper.mjs` in the source checkout or beside the packaged executable/app resources. Node.js 22 or newer must be installed. Packaged builds include the bridge dependencies; no `npm install` is needed. The bridge is shared with the primary Swift application.
 
 ## Browser extension API
 

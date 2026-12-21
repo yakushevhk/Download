@@ -229,8 +229,37 @@ fn webtorrent_helper() -> Option<PathBuf> {
         .find(|path| path.is_file())
 }
 
+fn node_major_version(version: &str) -> Option<u32> {
+    version
+        .trim()
+        .strip_prefix('v')?
+        .split('.')
+        .next()?
+        .parse()
+        .ok()
+}
+
+fn node_supports_webtorrent(node: &Path) -> bool {
+    let Ok(output) = Command::new(node).arg("--version").output() else {
+        return false;
+    };
+    output.status.success()
+        && node_major_version(&String::from_utf8_lossy(&output.stdout))
+            .is_some_and(|major| major >= 22)
+}
+
+fn webtorrent_dependencies_installed(helper: &Path) -> bool {
+    helper
+        .parent()
+        .is_some_and(|dir| dir.join("node_modules/webtorrent/package.json").is_file())
+}
+
 pub fn can_use_webtorrent() -> bool {
-    webtorrent_helper().is_some() && tool_path("node").is_some()
+    let Some(helper) = webtorrent_helper() else {
+        return false;
+    };
+    webtorrent_dependencies_installed(&helper)
+        && tool_path("node").is_some_and(|node| node_supports_webtorrent(&node))
 }
 
 pub fn download_external<FUpdate>(
@@ -608,7 +637,7 @@ fn yt_dlp_format(quality: &str) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use super::{ExternalProgress, parse_external_line, yt_dlp_format};
+    use super::{ExternalProgress, node_major_version, parse_external_line, yt_dlp_format};
     use std::sync::{Arc, Mutex};
 
     #[test]
@@ -622,6 +651,13 @@ mod tests {
         assert_eq!(progress.downloaded, 63 * 1024 * 1024);
         assert_eq!(progress.total, Some(263 * 1024 * 1024));
         assert_eq!(progress.speed as u64, 57 * 1024 * 1024);
+    }
+
+    #[test]
+    fn node_versions_are_parsed() {
+        assert_eq!(node_major_version("v22.11.0\n"), Some(22));
+        assert_eq!(node_major_version("v12.22.9\n"), Some(12));
+        assert_eq!(node_major_version("22.11.0"), None);
     }
 
     #[test]
