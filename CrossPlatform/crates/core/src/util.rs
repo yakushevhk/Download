@@ -77,10 +77,15 @@ pub fn move_file_without_overwrite(from: &Path, desired: &Path) -> io::Result<Pa
             Err(err) if err.kind() == io::ErrorKind::AlreadyExists => continue,
             Err(_) => {
                 let mut input = File::open(from)?;
-                let mut output = OpenOptions::new()
+                let mut output = match OpenOptions::new()
                     .write(true)
                     .create_new(true)
-                    .open(&candidate)?;
+                    .open(&candidate)
+                {
+                    Ok(output) => output,
+                    Err(err) if err.kind() == io::ErrorKind::AlreadyExists => continue,
+                    Err(err) => return Err(err),
+                };
                 let copy_result = io::copy(&mut input, &mut output).and_then(|_| output.flush());
                 drop(output);
                 if let Err(copy_err) = copy_result {

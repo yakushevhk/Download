@@ -27,6 +27,7 @@ struct Inner {
     state: Mutex<PersistedState>,
     state_path: PathBuf,
     running: Mutex<HashMap<Uuid, Arc<AtomicBool>>>,
+    removed_destinations: Mutex<HashMap<Uuid, PathBuf>>,
     item_limiters: Mutex<HashMap<Uuid, Arc<RateLimiter>>>,
     external_controls: Mutex<HashMap<Uuid, Arc<std::sync::Mutex<Option<ChildStdin>>>>>,
     samples: Mutex<HashMap<Uuid, (Instant, u64)>>,
@@ -77,6 +78,7 @@ impl DownloadManager {
                 state: Mutex::new(state),
                 state_path,
                 running: Mutex::new(HashMap::new()),
+                removed_destinations: Mutex::new(HashMap::new()),
                 item_limiters: Mutex::new(HashMap::new()),
                 external_controls: Mutex::new(HashMap::new()),
                 samples: Mutex::new(HashMap::new()),
@@ -365,9 +367,13 @@ impl DownloadManager {
     }
 
     pub fn remove(&self, id: Uuid, delete_files: bool) -> bool {
-        if let Some(cancel) = self.inner.running.lock().get(&id) {
-            cancel.store(true, Ordering::SeqCst);
-        }
+        let was_running = {
+            let running = self.inner.running.lock();
+            if let Some(cancel) = running.get(&id) {
+                cancel.store(true, Ordering::SeqCst);
+            }
+            running.contains_key(&id)
+        };
         let removed = {
             let mut state = self.inner.state.lock();
             let index = state.items.iter().position(|item| item.id == id);
@@ -376,6 +382,12 @@ impl DownloadManager {
         if let Some(item) = removed {
             if delete_files && let Some(path) = item.final_path {
                 let _ = fs::remove_file(path);
+            }
+            if was_running {
+                self.inner
+                    .removed_destinations
+                    .lock()
+                    .insert(id, item.destination.clone());
             }
             let _ = fs::remove_dir_all(item.destination.join(format!(".swiftload-{id}")));
             self.persist(true);
@@ -921,6 +933,7 @@ fn finish_download(
         return;
     }
     inner.running.lock().remove(&id);
+    let removed_destination = inner.removed_destinations.lock().remove(&id);
     inner.samples.lock().remove(&id);
     inner.item_limiters.lock().remove(&id);
     inner.external_controls.lock().remove(&id);
@@ -1011,7 +1024,10 @@ fn finish_download(
         .items
         .iter()
         .find(|item| item.id == id && item.status == DownloadStatus::Canceled)
-        .map(|item| item.destination.join(format!(".swiftload-{id}")));
+        .map(|item| item.destination.join(format!(".swiftload-{id}")))
+        .or_else(|| {
+            removed_destination.map(|destination| destination.join(format!(".swiftload-{id}")))
+        });
     drop(state);
     if discard_completed_output && let Some(path) = completed_output_path {
         let _ = fs::remove_file(path);
