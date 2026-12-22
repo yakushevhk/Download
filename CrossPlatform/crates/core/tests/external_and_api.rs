@@ -201,6 +201,24 @@ fn local_api_rejects_oversized_json_and_reports_delete_failure_truthfully() {
 }
 
 #[test]
+fn queued_download_can_be_paused_before_it_starts() {
+    let temp = tempfile::tempdir().unwrap();
+    let manager = DownloadManager::new(temp.path().join("state"), false).unwrap();
+    let id = manager
+        .add_download(AddDownloadOptions::new("https://example.com/queued.bin"))
+        .unwrap();
+    assert_eq!(
+        manager.item(id).unwrap().status,
+        swiftload_core::DownloadStatus::Queued
+    );
+    assert!(manager.pause(id));
+    assert_eq!(
+        manager.item(id).unwrap().status,
+        swiftload_core::DownloadStatus::Paused
+    );
+}
+
+#[test]
 fn remove_without_deleting_output_still_removes_temporary_parts() {
     let temp = tempfile::tempdir().unwrap();
     let manager = DownloadManager::new(temp.path().join("state"), false).unwrap();

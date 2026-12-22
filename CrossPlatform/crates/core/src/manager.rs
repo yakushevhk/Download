@@ -289,10 +289,7 @@ impl DownloadManager {
         }
         let mut state = self.inner.state.lock();
         if let Some(item) = state.items.iter_mut().find(|item| item.id == id)
-            && matches!(
-                item.status,
-                DownloadStatus::Queued | DownloadStatus::Downloading | DownloadStatus::WaitingRetry
-            )
+            && item.status.can_pause()
         {
             item.status = DownloadStatus::Paused;
             item.speed_bytes_per_second = 0.0;

@@ -118,7 +118,7 @@ It copies the app, isolates/restores Application Support state, starts the deter
 
 ## CI
 
-GitHub Actions runs the native build/test/package suite on macOS and the Rust formatting, Clippy, test and native-package jobs on Ubuntu 22.04, macOS and Windows for pushes and pull requests. The cross-platform macOS package waits for the primary macOS suite so the two jobs do not compete for a limited macOS runner pool. CI is a correctness gate, not a replacement for manual desktop UI testing.
+GitHub Actions runs the native build/test/package suite on macOS and the Rust formatting, Clippy, test and native-package jobs on Ubuntu 22.04 and Windows for pushes and pull requests. The cross-platform macOS package is produced at the end of the primary macOS job, so runner-limited accounts do not need a second queued macOS job. CI is a correctness gate, not a replacement for manual desktop UI testing.
 
 ## Debugging integration failures
 

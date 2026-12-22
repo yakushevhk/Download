@@ -24,6 +24,10 @@ impl DownloadStatus {
         matches!(self, Self::Downloading | Self::Merging)
     }
 
+    pub fn can_pause(self) -> bool {
+        matches!(self, Self::Queued | Self::Downloading | Self::WaitingRetry)
+    }
+
     pub fn can_resume(self) -> bool {
         matches!(self, Self::Paused | Self::Failed | Self::WaitingRetry)
     }

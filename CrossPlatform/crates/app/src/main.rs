@@ -926,9 +926,7 @@ impl SwiftLoadApp {
                         .snapshot
                         .items
                         .iter()
-                        .filter(|item| {
-                            item.status.is_active() || item.status == DownloadStatus::WaitingRetry
-                        })
+                        .filter(|item| item.status.can_pause())
                         .map(|item| item.id)
                         .collect();
                     let count = ids.into_iter().filter(|id| self.manager.pause(*id)).count();
@@ -1465,7 +1463,7 @@ impl SwiftLoadApp {
             .items
             .iter()
             .filter(|item| ids.contains(&item.id))
-            .filter(|item| item.status.is_active() || item.status == DownloadStatus::WaitingRetry)
+            .filter(|item| item.status.can_pause())
             .map(|item| item.id)
             .collect();
         if !active_ids.is_empty() {
@@ -1958,9 +1956,7 @@ impl Render for SwiftLoadApp {
                     .snapshot
                     .items
                     .iter()
-                    .filter(|item| {
-                        item.status.is_active() || item.status == DownloadStatus::WaitingRetry
-                    })
+                    .filter(|item| item.status.can_pause())
                     .map(|item| item.id)
                     .collect();
                 let count = ids.into_iter().filter(|id| this.manager.pause(*id)).count();
