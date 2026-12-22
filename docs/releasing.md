@@ -68,8 +68,9 @@ CURRENT_PROJECT_VERSION: "15"
 11. Tag and push each client release after validating its artifacts. Use annotated tags consistently and push only the intended tags:
 
    ```sh
-   git tag -a crossplatform-v0.2.1 -m "SwiftLoad CrossPlatform 0.2.1" <release-commit>
-   git tag -a v0.7.5 -m "SwiftLoad 0.7.5" <release-commit>
+   RELEASE_COMMIT=<full-release-commit-sha>
+   git tag -a crossplatform-v0.2.1 -m "SwiftLoad CrossPlatform 0.2.1" "$RELEASE_COMMIT"
+   git tag -a v0.7.5 -m "SwiftLoad 0.7.5" "$RELEASE_COMMIT"
    git push origin refs/tags/crossplatform-v0.2.1 refs/tags/v0.7.5
    ```
 
