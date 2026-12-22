@@ -6,8 +6,9 @@ SwiftLoad keeps download state on disk and updates it while downloads progress. 
 
 - Native HTTP/HTTPS downloads write each byte-range segment to a temporary file.
 - **Pause** stops the active connections and preserves those segment files.
-- **Resume** sends a new `Range` request from the last byte stored on disk for every segment.
-- When all segments are complete, SwiftLoad validates their sizes, merges them into the final file and optionally verifies SHA-256.
+- **Resume** validates the persisted cursor and partial-file length for every segment, discards untrusted excess bytes, restarts missing segment files and sends a new `Range` request from the trusted offset.
+- Servers must return the exact requested `Content-Range`; mismatches and premature EOF for a known size are treated as errors rather than valid data.
+- When all segments are complete, SwiftLoad validates their sizes and total merged byte count, merges them into the final file and optionally verifies SHA-256 before publishing the output.
 
 ## App quit or crash
 

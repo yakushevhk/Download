@@ -28,7 +28,8 @@ public struct TorrentMetadata: Hashable, Sendable {
         guard let indices else { return totalSize }
         return indices.reduce(Int64(0)) { partial, index in
             guard files.indices.contains(index) else { return partial }
-            return partial + files[index].size
+            let (sum, overflow) = partial.addingReportingOverflow(max(0, files[index].size))
+            return overflow ? Int64.max : sum
         }
     }
 }
@@ -41,7 +42,7 @@ public enum TorrentMetadataParser {
     public static func parse(fileAt url: URL) throws -> TorrentMetadata {
         let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.int64Value ?? 0
         guard size <= 64 * 1024 * 1024 else { throw TorrentMetadataError.invalidTorrent }
-        try parse(data: Data(contentsOf: url))
+        return try parse(data: Data(contentsOf: url))
     }
 
     public static func parse(data: Data) throws -> TorrentMetadata {

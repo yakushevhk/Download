@@ -6,7 +6,7 @@
 ./scripts/test.sh
 ```
 
-Exact pass/skip counts vary with host capabilities and optional external engines, so the CI badge is the authoritative current status. In the 2026-12-22 release verification run, the macOS suite executed **84 tests with 0 failures and 5 environment-dependent skips**, and the Linux Rust workspace suite passed; the exact packaged cross-platform build also passed the broad manual regression described below.
+Exact pass/skip counts vary with host capabilities and optional external engines, so the CI badge is the authoritative current status. In the 2026-12-22 release verification run, the macOS suite executed **88 tests with 0 failures and 5 environment-dependent skips**, and the Linux Rust workspace suite passed; the exact packaged cross-platform build also passed the broad manual regression described below.
 
 ## What is covered
 
@@ -21,7 +21,7 @@ The XCTest suite starts controlled local services and covers:
 - import/export;
 - website copying;
 - FTP downloads through `curl`, including correct and incorrect external-engine SHA-256 validation;
-- flaky, no-range, unknown-length, redirect, duplicate, proxy and custom-header cases;
+- flaky, no-range, byte-exact unknown-length pause/resume, empty unknown-length, redirect, duplicate, proxy and custom-header cases;
 - automatic retry/resume after interrupted connections;
 - replacement of an expired HTTP link with partial-segment reuse when size/range support match and clean reset when they do not;
 - cancellation cleanup of temporary segment files and no retry loop for permanent HTTP errors;

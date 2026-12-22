@@ -40,6 +40,7 @@ Reports are especially welcome for:
 - The control API is intended to bind only to `127.0.0.1`.
 - The control API and media streaming server do not send permissive CORS headers. Protected control endpoints also require a custom client header, so unrelated websites cannot use simple browser requests as a confused deputy. The bundled extension sends that header and relies on its localhost host permission instead.
 - The browser extension communicates only with localhost.
+- curl and yt-dlp proxies/custom headers are supplied through stdin configuration rather than process arguments. Aria2 fallback options and URLs themselves can still be visible in local process listings, so users on shared machines should avoid embedding credentials in download URLs.
 - SwiftLoad has no telemetry or analytics SDK.
 - Prebuilt artifacts are ad-hoc signed and not notarized; verify release hashes and preferably build from source if you require a stricter supply chain.
 - `npm audit` can currently report the upstream `ip` advisory through `bittorrent-tracker`. SwiftLoad uses WebTorrent as a client and does not run the bundled tracker-server code path where that dependency is used; re-check this transitive advisory whenever refreshing the vendored WebTorrent archive.
