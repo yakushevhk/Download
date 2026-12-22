@@ -1004,6 +1004,11 @@ impl SwiftLoadApp {
         }
     }
 
+    fn write_clipboard(&mut self, text: String, cx: &mut Context<Self>) {
+        self.last_clipboard_text = text.clone();
+        cx.write_to_clipboard(ClipboardItem::new_string(text));
+    }
+
     fn monitor_clipboard(&mut self, cx: &mut Context<Self>) {
         if !self.snapshot.settings.monitor_clipboard {
             return;
@@ -1229,7 +1234,7 @@ impl SwiftLoadApp {
 
     fn copy_selected_url(&mut self, cx: &mut Context<Self>) {
         if let Some(url) = self.selected_item().map(|item| item.url.clone()) {
-            cx.write_to_clipboard(ClipboardItem::new_string(url));
+            self.write_clipboard(url, cx);
             self.status_message = "URL copied".into();
         } else {
             self.status_message = "Select a download first".into();
@@ -2435,9 +2440,7 @@ impl SwiftLoadApp {
                                 PopupMenuItem::new("Copy URL").on_click(window.listener_for(
                                     &menu_view,
                                     move |this, _, _, cx| {
-                                        cx.write_to_clipboard(ClipboardItem::new_string(
-                                            copy_url.clone(),
-                                        ));
+                                        this.write_clipboard(copy_url.clone(), cx);
                                         this.status_message = "URL copied".into();
                                         cx.notify();
                                     },
@@ -2451,9 +2454,10 @@ impl SwiftLoadApp {
                                         &menu_view,
                                         move |this, _, _, cx| {
                                             if let Some(path) = copy_path.as_ref() {
-                                                cx.write_to_clipboard(ClipboardItem::new_string(
+                                                this.write_clipboard(
                                                     path.to_string_lossy().to_string(),
-                                                ));
+                                                    cx,
+                                                );
                                                 this.status_message = "File path copied".into();
                                                 cx.notify();
                                             }
@@ -3129,7 +3133,7 @@ impl SwiftLoadApp {
                                     .outline()
                                     .label("URL")
                                     .on_click(cx.listener(move |this, _, _, cx| {
-                                        cx.write_to_clipboard(ClipboardItem::new_string(copy_url.clone()));
+                                        this.write_clipboard(copy_url.clone(), cx);
                                         this.status_message = "URL copied".into();
                                         cx.notify();
                                     })),
@@ -3148,9 +3152,7 @@ impl SwiftLoadApp {
                                         .outline()
                                         .label("Path")
                                         .on_click(cx.listener(move |this, _, _, cx| {
-                                            cx.write_to_clipboard(ClipboardItem::new_string(
-                                                path.to_string_lossy().to_string(),
-                                            ));
+                                            this.write_clipboard(path.to_string_lossy().to_string(), cx);
                                             this.status_message = "Path copied".into();
                                             cx.notify();
                                         })),
@@ -3162,7 +3164,7 @@ impl SwiftLoadApp {
                                         .outline()
                                         .label("SHA-256")
                                         .on_click(cx.listener(move |this, _, _, cx| {
-                                            cx.write_to_clipboard(ClipboardItem::new_string(hash.clone()));
+                                            this.write_clipboard(hash.clone(), cx);
                                             this.status_message = "SHA-256 copied".into();
                                             cx.notify();
                                         })),
@@ -3277,9 +3279,7 @@ impl SwiftLoadApp {
                                                 .outline()
                                                 .label("Copy")
                                                 .on_click(cx.listener(move |this, _, _, cx| {
-                                                    cx.write_to_clipboard(
-                                                        ClipboardItem::new_string(full_log.clone()),
-                                                    );
+                                                    this.write_clipboard(full_log.clone(), cx);
                                                     this.status_message = "Engine log copied".into();
                                                     cx.notify();
                                                 })),
@@ -3708,7 +3708,7 @@ fn extract_downloadable_urls(text: &str) -> Vec<String> {
             }
             let trimmed = slice.trim_matches(|character| {
                 char::is_whitespace(character)
-                    || matches!(character, '<' | '>' | '"' | '\'' | ',' | ';')
+                    || matches!(character, '<' | '>' | '"' | '\'' | ',' | ';' | '{' | '}')
             });
             (!trimmed.is_empty()).then(|| trimmed.to_string())
         })
@@ -3987,6 +3987,14 @@ mod tests {
         assert_eq!(
             extract_downloadable_urls("get http://a.test/file-[01-03].bin now"),
             vec!["http://a.test/file-[01-03].bin"]
+        );
+    }
+
+    #[test]
+    fn json_wrapped_url_excludes_object_punctuation() {
+        assert_eq!(
+            extract_downloadable_urls(r#"{"type":"stream","url":"http://a.test/preview.mp4"}"#),
+            vec!["http://a.test/preview.mp4"]
         );
     }
 

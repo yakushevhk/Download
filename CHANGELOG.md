@@ -4,6 +4,14 @@ All notable changes to SwiftLoad are documented here. The format is inspired by 
 
 ## [Unreleased]
 
+## [crossplatform-0.2.3] - 2026-12-22
+
+### Fixed
+
+- Completed curl/FTP downloads now remove their empty hidden per-download temporary directories after the finished body is moved into place.
+- Clipboard monitoring no longer re-ingests text copied by the app itself, so copying an engine log cannot create malformed downloads from embedded stream JSON; JSON object punctuation is also excluded from extracted URLs.
+- Remove + file now deletes completed multi-file torrent output directories instead of only attempting regular-file deletion, while protecting the category/destination root itself.
+
 ## [crossplatform-0.2.2] - 2026-12-22
 
 ### Fixed

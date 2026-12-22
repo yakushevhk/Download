@@ -617,6 +617,9 @@ where
                             }
                         }
                     }
+                    if let Some(part_dir) = temporary.parent() {
+                        let _ = fs::remove_dir(part_dir);
+                    }
                 }
                 item.status = DownloadStatus::Completed;
                 item.total_size = progress.total.or(item.total_size);

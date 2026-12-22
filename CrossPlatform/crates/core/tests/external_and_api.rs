@@ -216,6 +216,50 @@ fn remove_without_deleting_output_still_removes_temporary_parts() {
 }
 
 #[test]
+fn remove_with_file_deletes_torrent_output_directory_without_deleting_category_root() {
+    let temp = tempfile::tempdir().unwrap();
+    let state_dir = temp.path().join("state");
+    let seed = DownloadManager::new(&state_dir, false).unwrap();
+    let directory_id = seed
+        .add_download(AddDownloadOptions::new(
+            "magnet:?xt=urn:btih:abcdef&dn=MediaFixture",
+        ))
+        .unwrap();
+    let root_id = seed
+        .add_download(AddDownloadOptions::new(
+            "https://example.com/root-output.bin",
+        ))
+        .unwrap();
+    let directory_item = seed.item(directory_id).unwrap();
+    let output_dir = directory_item.destination.join("MediaFixture");
+    std::fs::create_dir_all(output_dir.join("nested")).unwrap();
+    std::fs::write(output_dir.join("nested/preview.mp4"), b"video").unwrap();
+
+    let state_path = state_dir.join("downloads.json");
+    let mut persisted: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&state_path).unwrap()).unwrap();
+    for item in persisted["items"].as_array_mut().unwrap() {
+        if item["id"] == directory_id.to_string() {
+            item["finalPath"] =
+                serde_json::Value::String(output_dir.to_string_lossy().into_owned());
+        } else if item["id"] == root_id.to_string() {
+            item["finalPath"] = serde_json::Value::String(
+                directory_item.destination.to_string_lossy().into_owned(),
+            );
+        }
+    }
+    std::fs::write(&state_path, serde_json::to_string(&persisted).unwrap()).unwrap();
+    drop(seed);
+
+    let manager = DownloadManager::new(&state_dir, false).unwrap();
+    assert!(manager.remove(directory_id, true));
+    assert!(!output_dir.exists());
+    assert!(directory_item.destination.exists());
+    assert!(manager.remove(root_id, true));
+    assert!(directory_item.destination.exists());
+}
+
+#[test]
 fn import_preserves_download_ids_for_resumable_parts() {
     let first_temp = tempfile::tempdir().unwrap();
     let first = DownloadManager::new(first_temp.path().join("state"), false).unwrap();

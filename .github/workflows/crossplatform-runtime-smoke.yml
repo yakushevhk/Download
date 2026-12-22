@@ -6,11 +6,11 @@ on:
       release_tag:
         description: Cross-platform release tag to smoke-test
         required: true
-        default: crossplatform-v0.2.2
+        default: crossplatform-v0.2.3
       expected_version:
         description: Version expected in the /ping response
         required: true
-        default: "0.2.2"
+        default: "0.2.3"
 
 jobs:
   linux-release:

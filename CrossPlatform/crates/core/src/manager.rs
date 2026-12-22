@@ -35,6 +35,20 @@ struct Inner {
     last_persist: Mutex<Instant>,
 }
 
+fn remove_output_path(path: &Path, protected_root: &Path) {
+    let is_symlink = path
+        .symlink_metadata()
+        .map(|metadata| metadata.file_type().is_symlink())
+        .unwrap_or(false);
+    if !is_symlink && path.is_dir() {
+        if path != protected_root {
+            let _ = fs::remove_dir_all(path);
+        }
+    } else {
+        let _ = fs::remove_file(path);
+    }
+}
+
 impl DownloadManager {
     pub fn new(state_dir: impl AsRef<Path>, start_runtime_services: bool) -> Result<Self, String> {
         let state_dir = state_dir.as_ref();
@@ -381,7 +395,7 @@ impl DownloadManager {
         };
         if let Some(item) = removed {
             if delete_files && let Some(path) = item.final_path {
-                let _ = fs::remove_file(path);
+                remove_output_path(&path, &item.destination);
             }
             if was_running {
                 self.inner
@@ -965,7 +979,7 @@ fn finish_download(
                         .filter(|expected| !expected.trim().is_empty())
                         .filter(|expected| !sha256.eq_ignore_ascii_case(expected.trim()));
                     if let Some(expected) = checksum_mismatch {
-                        let _ = fs::remove_file(&final_path);
+                        remove_output_path(&final_path, &item.destination);
                         item.final_path = None;
                         item.status = DownloadStatus::Failed;
                         item.error = Some(format!(
@@ -1020,6 +1034,12 @@ fn finish_download(
     if count_failure {
         state.stats.failed_count += 1;
     }
+    let output_protected_root = state
+        .items
+        .iter()
+        .find(|item| item.id == id)
+        .map(|item| item.destination.clone())
+        .or_else(|| removed_destination.clone());
     let canceled_part_dir = state
         .items
         .iter()
@@ -1030,7 +1050,11 @@ fn finish_download(
         });
     drop(state);
     if discard_completed_output && let Some(path) = completed_output_path {
-        let _ = fs::remove_file(path);
+        if let Some(root) = output_protected_root {
+            remove_output_path(&path, &root);
+        } else {
+            let _ = fs::remove_file(path);
+        }
     }
     if let Some(part_dir) = canceled_part_dir {
         let _ = fs::remove_dir_all(part_dir);
