@@ -51,7 +51,18 @@ public enum URLProber {
             let contentDisposition = http.value(forHTTPHeaderField: "Content-Disposition")
             let contentType = http.value(forHTTPHeaderField: "Content-Type")
             let length = positiveLength(http.value(forHTTPHeaderField: "Content-Length")) ?? (response.expectedContentLength > 0 ? response.expectedContentLength : nil)
-            let acceptsRanges = (http.value(forHTTPHeaderField: "Accept-Ranges") ?? "").lowercased().contains("bytes")
+            var acceptsRanges = (http.value(forHTTPHeaderField: "Accept-Ranges") ?? "").lowercased().contains("bytes")
+            if acceptsRanges {
+                var validationRequest = baseRequest(url: http.url ?? url, headers: headers, userAgent: userAgent)
+                validationRequest.httpMethod = "GET"
+                validationRequest.setValue("bytes=0-0", forHTTPHeaderField: "Range")
+                if let validationResponse = try? await HeaderOnlyProbe.response(for: validationRequest, proxy: proxy),
+                   let validationHTTP = validationResponse as? HTTPURLResponse {
+                    acceptsRanges = validationHTTP.statusCode == 206
+                } else {
+                    acceptsRanges = false
+                }
+            }
             return URLProbe(
                 finalURL: http.url ?? url,
                 totalBytes: length,

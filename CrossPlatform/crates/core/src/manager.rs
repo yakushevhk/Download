@@ -317,7 +317,9 @@ impl DownloadManager {
             item.speed_bytes_per_second = 0.0;
             item.eta_seconds = None;
             item.updated_at = chrono::Utc::now();
+            let part_dir = item.destination.join(format!(".swiftload-{id}"));
             drop(state);
+            let _ = fs::remove_dir_all(part_dir);
             self.persist(true);
             return true;
         }
@@ -372,12 +374,10 @@ impl DownloadManager {
             index.map(|index| state.items.remove(index))
         };
         if let Some(item) = removed {
-            if delete_files {
-                if let Some(path) = item.final_path {
-                    let _ = fs::remove_file(path);
-                }
-                let _ = fs::remove_dir_all(item.destination.join(format!(".swiftload-{id}")));
+            if delete_files && let Some(path) = item.final_path {
+                let _ = fs::remove_file(path);
             }
+            let _ = fs::remove_dir_all(item.destination.join(format!(".swiftload-{id}")));
             self.persist(true);
             true
         } else {
@@ -621,11 +621,19 @@ impl DownloadManager {
         let imported: PersistedState = serde_json::from_str(&raw).map_err(|err| err.to_string())?;
         let mut state = self.inner.state.lock();
         let mut added = 0;
+        let mut used_ids = state
+            .items
+            .iter()
+            .map(|item| item.id)
+            .collect::<std::collections::HashSet<_>>();
         for mut item in imported.items {
             if state.items.iter().any(|existing| existing.url == item.url) {
                 continue;
             }
-            item.id = Uuid::new_v4();
+            if !used_ids.insert(item.id) {
+                item.id = Uuid::new_v4();
+                used_ids.insert(item.id);
+            }
             if matches!(
                 item.status,
                 DownloadStatus::Downloading | DownloadStatus::Merging
@@ -848,9 +856,15 @@ impl DownloadManager {
             .filter(|id| *id != Uuid::nil())
             .collect();
         for id in ids {
+            let cancel_requested = self
+                .inner
+                .running
+                .lock()
+                .get(&id)
+                .is_some_and(|cancel| cancel.load(Ordering::SeqCst));
             let mut state = self.inner.state.lock();
             if let Some(item) = state.items.iter_mut().find(|item| item.id == id) {
-                if !item.segments.is_empty() {
+                if !item.segments.is_empty() && !cancel_requested {
                     let mut downloaded = 0_u64;
                     let part_dir = item.destination.join(format!(".swiftload-{id}"));
                     for segment in &mut item.segments {
@@ -913,36 +927,51 @@ fn finish_download(
     let mut state = inner.state.lock();
     let mut completed_bytes = None;
     let mut count_failure = false;
+    let completed_output_path = match &outcome {
+        DownloadOutcome::Completed { final_path, .. } => Some(final_path.clone()),
+        _ => None,
+    };
+    let mut discard_completed_output = false;
     let auto_retry = state.settings.auto_retry;
+    let item_exists = state.items.iter().any(|item| item.id == id);
+    if !item_exists {
+        discard_completed_output = completed_output_path.is_some();
+    }
     if let Some(item) = state.items.iter_mut().find(|item| item.id == id) {
         item.speed_bytes_per_second = 0.0;
         item.eta_seconds = None;
         item.updated_at = chrono::Utc::now();
         match outcome {
             DownloadOutcome::Completed { final_path, sha256 } => {
-                let checksum_mismatch = item
-                    .expected_sha256
-                    .clone()
-                    .filter(|expected| !expected.trim().is_empty())
-                    .filter(|expected| !sha256.eq_ignore_ascii_case(expected.trim()));
-                if let Some(expected) = checksum_mismatch {
-                    item.status = DownloadStatus::Failed;
-                    item.error = Some(format!(
-                        "SHA-256 mismatch: expected {}, got {}",
-                        expected.trim(),
-                        sha256
-                    ));
-                    count_failure = true;
+                if item.status == DownloadStatus::Canceled {
+                    discard_completed_output = true;
                 } else {
-                    item.status = DownloadStatus::Completed;
-                    item.final_path = Some(final_path);
-                    item.sha256 = Some(sha256);
-                    item.error = None;
-                    item.completed_at = Some(chrono::Utc::now());
-                    if let Some(total) = item.total_size {
-                        item.downloaded = total;
+                    let checksum_mismatch = item
+                        .expected_sha256
+                        .clone()
+                        .filter(|expected| !expected.trim().is_empty())
+                        .filter(|expected| !sha256.eq_ignore_ascii_case(expected.trim()));
+                    if let Some(expected) = checksum_mismatch {
+                        let _ = fs::remove_file(&final_path);
+                        item.final_path = None;
+                        item.status = DownloadStatus::Failed;
+                        item.error = Some(format!(
+                            "SHA-256 mismatch: expected {}, got {}",
+                            expected.trim(),
+                            sha256
+                        ));
+                        count_failure = true;
+                    } else {
+                        item.status = DownloadStatus::Completed;
+                        item.final_path = Some(final_path);
+                        item.sha256 = Some(sha256);
+                        item.error = None;
+                        item.completed_at = Some(chrono::Utc::now());
+                        if let Some(total) = item.total_size {
+                            item.downloaded = total;
+                        }
+                        completed_bytes = Some(item.downloaded);
                     }
-                    completed_bytes = Some(item.downloaded);
                 }
             }
             DownloadOutcome::Paused => {
@@ -978,7 +1007,18 @@ fn finish_download(
     if count_failure {
         state.stats.failed_count += 1;
     }
+    let canceled_part_dir = state
+        .items
+        .iter()
+        .find(|item| item.id == id && item.status == DownloadStatus::Canceled)
+        .map(|item| item.destination.join(format!(".swiftload-{id}")));
     drop(state);
+    if discard_completed_output && let Some(path) = completed_output_path {
+        let _ = fs::remove_file(path);
+    }
+    if let Some(part_dir) = canceled_part_dir {
+        let _ = fs::remove_dir_all(part_dir);
+    }
     persist_inner(inner, true);
 }
 

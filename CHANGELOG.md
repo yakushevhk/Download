@@ -4,11 +4,39 @@ All notable changes to SwiftLoad are documented here. The format is inspired by 
 
 ## [Unreleased]
 
+## [crossplatform-0.2.2] - 2026-12-22
+
+### Fixed
+
+- Native HTTP downloads now validate `Content-Range` boundaries exactly, reject truncated EOF responses for known sizes, preserve resumable probe data, trim untrusted stale partial bytes, restart missing segment files instead of writing sparse holes and verify every segment length before merging.
+- Cancellation, removal and checksum-failure races now clean temporary segment directories and racing output files reliably; removing a download without deleting its final output still removes its hidden partial data.
+- External-process output is consumed independently of process termination without losing final lines, handles carriage-return progress formats, is capped in memory and cannot block completion forever when a grandchild inherits output pipes.
+- FTP/curl downloads use per-download temporary files, report file-size progress, resume safely, avoid output collisions and pass URLs, proxies and custom headers through stdin configuration instead of process command-line arguments.
+- `yt-dlp` proxies and custom headers are passed through stdin configuration; Aria/curl progress parsing handles carriage-return-updated status lines.
+- Importing state preserves download IDs when possible so interrupted segmented downloads can reattach to their `.swiftload-<id>` part directories; colliding IDs are still regenerated safely.
+- The local API caps JSON request bodies, reports failed deletes truthfully and keeps network diagnostics responsive.
+- Website copying enforces its depth limit and caps individual resource reads; exported/state files are created user-private on Unix from the start.
+- Windows open/reveal actions no longer route paths through `cmd /C start`; proxy settings are validated as supported HTTP/HTTPS/SOCKS URLs and reqwest SOCKS support is enabled.
+- Browser extension 0.3.5 parses scan extensions with the same separators and leading-dot normalization as download interception.
+
 ### Changed
 
 - Maintainer documentation now records exact post-release artifact validation, annotated-tag usage and explicit GitHub Latest-release handling; the cross-platform runtime smoke workflow covers both the Ubuntu 22.04 compatibility baseline and the current Ubuntu runner.
 - Security documentation now records the currently open upstream transitive dependency advisories and the safe upgrade criteria for the WebView/GTK stack.
 - The two macOS CI jobs now run serially so runner-limited accounts do not leave the primary native build queued behind the cross-platform package until GitHub cancels it.
+
+## [0.7.6] - 2026-12-22
+
+### Fixed
+
+- Native segmented HTTP downloads now validate `Content-Range` boundaries exactly, reject truncated EOF responses for known sizes, trim untrusted stale partial bytes, restart missing segment files safely and verify merged output before publishing it.
+- Pause/resume for unknown-length HTTP downloads is byte-exact, including empty unknown-length responses; persisted segment completion metadata remains backward-compatible with older state files.
+- External downloader output is consumed through EOF before termination handling, preserving final progress/path lines; carriage-return progress output is parsed correctly and stdin pipes are closed so EOF is reliable.
+- FTP/curl downloads use per-download temporary files, report progress from output size, validate checksums before publishing output, clean partial files after cancellation/failure and pass URLs, proxies and custom headers through stdin configuration instead of process command-line arguments.
+- Video downloads and direct playback resolution pass proxies and custom headers to `yt-dlp` through stdin configuration rather than process arguments.
+- Category subfolder names are sanitized consistently, torrent metadata parsing rejects oversized/recursive/negative-length inputs safely, and remote-control paths are parsed without query strings before routing.
+- Probe range validation now verifies an advertised range response instead of trusting `Accept-Ranges` alone; stale merge temporary files are no longer removed indiscriminately while another merge may be active.
+- Browser extension 0.3.5 parses scan extensions with the same separators and leading-dot normalization as download interception.
 
 ## [crossplatform-0.2.1] - 2026-12-22
 

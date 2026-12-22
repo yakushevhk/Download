@@ -165,10 +165,33 @@ public enum ExternalDownloadLauncher {
         }
     }
 
-    static func ytDlpHeaderConfiguration(_ headers: [String: String]) -> String? {
-        let lines = commandLineHeaders(headers)
+    static func ytDlpHeaderConfiguration(_ headers: [String: String], proxy: ProxySettings? = nil) -> String? {
+        var lines: [String] = []
+        if let proxyURL = ProxySupport.commandLineURL(proxy) {
+            lines.append("--proxy \(shellQuoted(proxyURL))")
+        }
+        lines.append(contentsOf: commandLineHeaders(headers).map { "--add-headers \(shellQuoted($0))" })
         guard !lines.isEmpty else { return nil }
-        return lines.map { "--add-headers \(shellQuoted($0))" }.joined(separator: "\n") + "\n"
+        return lines.joined(separator: "\n") + "\n"
+    }
+
+    static func curlConfiguration(_ headers: [String: String], url: URL, proxy: ProxySettings?) -> String? {
+        let escape: (String) -> String = { value in
+            value.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+        }
+        var lines = ["url = \"\(escape(url.absoluteString))\""]
+        if let proxyURL = ProxySupport.commandLineURL(proxy) {
+            lines.append("proxy = \"\(escape(proxyURL))\"")
+        }
+        for (name, value) in HTTPHeaderSupport.sanitizedHeaders(headers).sorted(by: { $0.key < $1.key }) {
+            lines.append("header = \"\(escape(name)): \(escape(value))\"")
+        }
+        guard !lines.isEmpty else { return nil }
+        return lines.joined(separator: "\n") + "\n"
+    }
+
+    static func ftpTemporaryFileURL(for downloadID: UUID, destination: URL) -> URL {
+        destination.appendingPathComponent(".SwiftLoadFTP-\(downloadID.uuidString).part")
     }
 
     private static func shellQuoted(_ value: String) -> String {
@@ -197,14 +220,14 @@ public enum ExternalDownloadLauncher {
         return major >= 22
     }
 
-    public static func launch(kind: ExternalDownloadKind, url: URL, destination: URL, fileName: String? = nil, proxy: ProxySettings? = nil, videoFormat: VideoDownloadFormat = .best, torrentSeedMinutes: Int = 0, torrentSequentialDownload: Bool = false, videoWriteSubtitles: Bool = false, videoWriteThumbnail: Bool = false, torrentSelectedFileIndices: [Int]? = nil, preferredPlaybackFileIndex: Int? = nil, rateLimitBytesPerSecond: Int64? = nil, userAgent: String = NetworkClientIdentity.defaultUserAgent, customHeaders: [String: String] = [:], trackers: [String] = MagnetUtilities.defaultTrackers, torrentNetwork: TorrentNetworkSettings = TorrentNetworkSettings()) throws -> (process: Process, output: Pipe, input: Pipe?) {
+    public static func launch(kind: ExternalDownloadKind, url: URL, destination: URL, fileName: String? = nil, downloadID: UUID = UUID(), proxy: ProxySettings? = nil, videoFormat: VideoDownloadFormat = .best, torrentSeedMinutes: Int = 0, torrentSequentialDownload: Bool = false, videoWriteSubtitles: Bool = false, videoWriteThumbnail: Bool = false, torrentSelectedFileIndices: [Int]? = nil, preferredPlaybackFileIndex: Int? = nil, rateLimitBytesPerSecond: Int64? = nil, userAgent: String = NetworkClientIdentity.defaultUserAgent, customHeaders: [String: String] = [:], trackers: [String] = MagnetUtilities.defaultTrackers, torrentNetwork: TorrentNetworkSettings = TorrentNetworkSettings()) throws -> (process: Process, output: Pipe, input: Pipe?) {
         try URLHelpers.ensureDirectory(destination)
         let process = Process()
         let pipe = Pipe()
 
         var usesWebTorrentBridge = false
         var controlInput: Pipe?
-        var ytDlpStdinConfiguration: (pipe: Pipe, text: String)?
+        var stdinConfiguration: (pipe: Pipe, text: String)?
         let effectiveUserAgent = NetworkClientIdentity.effectiveUserAgent(userAgent)
         switch kind {
         case .magnet:
@@ -300,10 +323,10 @@ public enum ExternalDownloadLauncher {
             if let rateLimitBytesPerSecond, rateLimitBytesPerSecond > 0 {
                 arguments.append(contentsOf: ["--limit-rate", "\(rateLimitBytesPerSecond)"])
             }
-            if let configuration = ytDlpHeaderConfiguration(customHeaders) {
+            if let configuration = ytDlpHeaderConfiguration(customHeaders, proxy: proxy) {
                 let input = Pipe()
                 process.standardInput = input
-                ytDlpStdinConfiguration = (input, configuration)
+                stdinConfiguration = (input, configuration)
                 arguments.insert(contentsOf: ["--config-locations", "-"], at: 0)
             }
             arguments.append(url.absoluteString)
@@ -313,39 +336,42 @@ public enum ExternalDownloadLauncher {
                 throw ExternalToolError.missingTool(name: "curl", installHint: "curl входит в macOS")
             }
             process.executableURL = URL(fileURLWithPath: binary)
-            let outputName = URLHelpers.sanitizedFileName(fileName ?? URLHelpers.fileName(from: url))
             var arguments = [
                 "--fail",
                 "--silent",
                 "--show-error",
                 "--user-agent", effectiveUserAgent,
                 "--continue-at", "-",
-                "--output", destination.appendingPathComponent(outputName).path
+                "--output", ftpTemporaryFileURL(for: downloadID, destination: destination).path
             ]
             if let rateLimitBytesPerSecond, rateLimitBytesPerSecond > 0 {
                 arguments.append(contentsOf: ["--limit-rate", "\(rateLimitBytesPerSecond)"])
             }
-            arguments.append(url.absoluteString)
+            if let configuration = Self.curlConfiguration(customHeaders, url: url, proxy: proxy) {
+                let input = Pipe()
+                process.standardInput = input
+                stdinConfiguration = (input, configuration)
+                arguments.insert(contentsOf: ["--config", "-"], at: 0)
+            }
+            if stdinConfiguration == nil {
+                arguments.append(url.absoluteString)
+            }
             process.arguments = arguments
         }
 
-        if let proxyURL = ProxySupport.commandLineURL(proxy), !(kind == .magnet && usesWebTorrentBridge) {
-            let arguments: [String]
-            switch kind {
-            case .magnet: arguments = ["--all-proxy", proxyURL]
-            case .video, .ftp: arguments = ["--proxy", proxyURL]
-            }
-            process.arguments?.insert(contentsOf: arguments, at: 0)
+        if kind == .magnet, !usesWebTorrentBridge, let proxyURL = ProxySupport.commandLineURL(proxy) {
+            process.arguments?.insert(contentsOf: ["--all-proxy", proxyURL], at: 0)
         }
 
         process.standardOutput = pipe
         process.standardError = pipe
         do {
             try process.run()
+            try? pipe.fileHandleForWriting.close()
         } catch {
             throw ExternalToolError.launchFailed(error.localizedDescription)
         }
-        if let configuration = ytDlpStdinConfiguration {
+        if let configuration = stdinConfiguration {
             try? configuration.pipe.fileHandleForWriting.write(contentsOf: Data(configuration.text.utf8))
             try? configuration.pipe.fileHandleForWriting.close()
         }
@@ -379,16 +405,13 @@ public enum VideoStreamResolver {
                 "-g"
             ]
             var stdinConfiguration: (pipe: Pipe, text: String)?
-            if let configuration = ExternalDownloadLauncher.ytDlpHeaderConfiguration(customHeaders) {
+            if let configuration = ExternalDownloadLauncher.ytDlpHeaderConfiguration(customHeaders, proxy: proxy) {
                 let input = Pipe()
                 process.standardInput = input
                 stdinConfiguration = (input, configuration)
                 arguments.insert(contentsOf: ["--config-locations", "-"], at: 0)
             }
             arguments.append(url.absoluteString)
-            if let proxyURL = ProxySupport.commandLineURL(proxy) {
-                arguments.insert(contentsOf: ["--proxy", proxyURL], at: 0)
-            }
             process.arguments = arguments
             process.standardOutput = output
             process.standardError = output

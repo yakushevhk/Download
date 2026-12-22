@@ -107,13 +107,21 @@ public final class SegmentDownloader: NSObject, URLSessionDataDelegate, @uncheck
             FileManager.default.createFile(atPath: fileURL.path, contents: nil)
         }
 
-        let actualSize = Int64((try FileManager.default.attributesOfItem(atPath: fileURL.path)[.size] as? NSNumber)?.int64Value ?? 0)
+        var actualSize = Int64((try FileManager.default.attributesOfItem(atPath: fileURL.path)[.size] as? NSNumber)?.int64Value ?? 0)
+        let expectedBytes = segment.expectedBytes
+        let trustedSize = min(max(0, segment.downloaded), expectedBytes ?? Int64.max)
+        if actualSize > trustedSize {
+            let trimmingHandle = try FileHandle(forWritingTo: fileURL)
+            try trimmingHandle.truncate(atOffset: UInt64(max(0, trustedSize)))
+            try trimmingHandle.close()
+            actualSize = trustedSize
+        }
         lock.lock()
         segment.downloaded = max(0, actualSize)
         lock.unlock()
 
         let handle = try FileHandle(forWritingTo: fileURL)
-        try handle.seekToEnd()
+        try handle.seek(toOffset: UInt64(max(0, segment.downloaded)))
         lock.lock()
         output = handle
         lock.unlock()
@@ -135,10 +143,38 @@ public final class SegmentDownloader: NSObject, URLSessionDataDelegate, @uncheck
     }
 
     private func makeRangeHeader() -> String? {
-        guard segment.end >= segment.start else { return nil }
         let resumeOffset = segment.start + segment.downloaded
-        guard resumeOffset <= segment.end else { return nil }
-        return "bytes=\(resumeOffset)-\(segment.end)"
+        if segment.end >= segment.start {
+            guard resumeOffset <= segment.end else { return nil }
+            return "bytes=\(resumeOffset)-\(segment.end)"
+        }
+        guard segment.downloaded > 0 else { return nil }
+        return "bytes=\(resumeOffset)-"
+    }
+
+    private func hasValidContentRange(_ http: HTTPURLResponse) -> Bool {
+        let resumeOffset = segment.start + segment.downloaded
+        guard let value = http.value(forHTTPHeaderField: "Content-Range"),
+              let (start, end) = Self.parseContentRange(value) else {
+            return false
+        }
+        guard start == resumeOffset else { return false }
+        if segment.end >= segment.start {
+            return end == segment.end
+        }
+        return true
+    }
+
+    static func parseContentRange(_ value: String) -> (start: Int64, end: Int64)? {
+        guard value.hasPrefix("bytes ") else { return nil }
+        let rangePart = value.dropFirst("bytes ".count).split(separator: "/").first ?? ""
+        let bounds = rangePart.split(separator: "-")
+        guard bounds.count == 2,
+              let start = Int64(bounds[0]),
+              let end = Int64(bounds[1]),
+              start >= 0,
+              end >= start else { return nil }
+        return (start, end)
     }
 
     public func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse, completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
@@ -152,14 +188,16 @@ public final class SegmentDownloader: NSObject, URLSessionDataDelegate, @uncheck
         let valid: Bool
         if hadRange {
             if segment.downloaded > 0 {
-                valid = http.statusCode == 206
-                if !valid && http.statusCode == 200 {
+                valid = http.statusCode == 206 && hasValidContentRange(http)
+                if http.statusCode == 200 {
                     completionHandler(.cancel)
                     finish(with: .failure(DownloadManagerError.serverDoesNotSupportResume))
                     return
                 }
+            } else if http.statusCode == 206 {
+                valid = hasValidContentRange(http)
             } else {
-                valid = http.statusCode == 206 || ((200...299).contains(http.statusCode) && segment.start == 0)
+                valid = (200...299).contains(http.statusCode) && segment.start == 0
             }
         } else {
             valid = (200...299).contains(http.statusCode)
@@ -281,7 +319,8 @@ public final class SegmentDownloader: NSObject, URLSessionDataDelegate, @uncheck
             return
         }
         didFinish = true
-        if case .success(let finishedSegment) = result {
+        if case .success(var finishedSegment) = result {
+            finishedSegment.completed = true
             segment = finishedSegment
         }
         let finalResult: Result<SegmentProgress, Error>

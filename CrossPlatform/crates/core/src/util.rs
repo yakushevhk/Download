@@ -1,5 +1,5 @@
 use sha2::{Digest, Sha256};
-use std::fs::{self, File};
+use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
@@ -29,13 +29,23 @@ pub fn unique_destination(path: PathBuf) -> PathBuf {
 }
 
 pub fn write_private_file(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
-    fs::write(path, contents)?;
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt as _;
-        fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
+        use std::os::unix::fs::OpenOptionsExt as _;
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(path)?;
+        file.write_all(contents.as_ref())?;
+        file.flush()?;
+        Ok(())
     }
-    Ok(())
+    #[cfg(not(unix))]
+    {
+        fs::write(path, contents)
+    }
 }
 
 pub fn move_file_without_overwrite(from: &Path, desired: &Path) -> io::Result<PathBuf> {
@@ -65,7 +75,21 @@ pub fn move_file_without_overwrite(from: &Path, desired: &Path) -> io::Result<Pa
                 return Ok(candidate);
             }
             Err(err) if err.kind() == io::ErrorKind::AlreadyExists => continue,
-            Err(err) => return Err(err),
+            Err(_) => {
+                let mut input = File::open(from)?;
+                let mut output = OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(&candidate)?;
+                let copy_result = io::copy(&mut input, &mut output).and_then(|_| output.flush());
+                drop(output);
+                if let Err(copy_err) = copy_result {
+                    let _ = fs::remove_file(&candidate);
+                    return Err(copy_err);
+                }
+                fs::remove_file(from)?;
+                return Ok(candidate);
+            }
         }
     }
     Err(io::Error::new(

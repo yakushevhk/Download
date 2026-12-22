@@ -16,7 +16,7 @@ These measurements are reproducible engineering data, not marketing promises. Th
 
 ## Artifact size
 
-The sizes below are the measured 0.7.4 reference artifacts used for the original benchmark. SwiftLoad 0.7.5 contains a larger multi-platform WebTorrent runtime archive, so use the current release page for exact current artifact sizes; the performance comparison itself remains tied to 0.7.3 versus 0.7.4.
+The sizes below are the measured 0.7.4 reference artifacts used for the original benchmark. SwiftLoad 0.7.6 contains a larger multi-platform WebTorrent runtime archive, so use the current release page for exact current artifact sizes; the performance comparison itself remains tied to 0.7.3 versus 0.7.4.
 
 | Artifact | Size |
 | --- | ---: |

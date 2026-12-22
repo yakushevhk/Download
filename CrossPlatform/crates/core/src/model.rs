@@ -25,10 +25,7 @@ impl DownloadStatus {
     }
 
     pub fn can_resume(self) -> bool {
-        matches!(
-            self,
-            Self::Paused | Self::Failed | Self::Canceled | Self::WaitingRetry
-        )
+        matches!(self, Self::Paused | Self::Failed | Self::WaitingRetry)
     }
 }
 
@@ -49,6 +46,7 @@ pub struct SegmentState {
     pub start: u64,
     pub end: u64,
     pub downloaded: u64,
+    #[serde(default)]
     pub completed: bool,
 }
 

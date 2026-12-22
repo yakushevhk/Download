@@ -2,6 +2,7 @@ use regex::Regex;
 use reqwest::blocking::Client;
 use std::collections::{HashSet, VecDeque};
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug)]
@@ -78,7 +79,7 @@ pub fn copy_website(
             .and_then(|value| value.to_str().ok())
             .unwrap_or_default()
             .to_ascii_lowercase();
-        let bytes = match response.bytes() {
+        let bytes = match read_response_capped(response, 64 * 1024 * 1024) {
             Ok(bytes) => bytes,
             Err(err) => {
                 result.errors.push(format!("{url}: {err}"));
@@ -125,7 +126,7 @@ pub fn copy_website(
             let looks_like_page = extension.is_empty()
                 || matches!(extension.as_str(), "html" | "htm" | "php" | "asp" | "aspx");
             let should_enqueue = if same_host && looks_like_page {
-                depth <= options.max_depth
+                depth < options.max_depth
             } else {
                 same_host || options.include_external_assets
             };
@@ -138,6 +139,24 @@ pub fn copy_website(
         }
     }
     Ok(result)
+}
+
+fn read_response_capped(
+    response: reqwest::blocking::Response,
+    limit: u64,
+) -> Result<Vec<u8>, String> {
+    let mut bytes = Vec::new();
+    response
+        .take(limit.saturating_add(1))
+        .read_to_end(&mut bytes)
+        .map_err(|err| format!("Cannot read response: {err}"))?;
+    if bytes.len() as u64 > limit {
+        return Err(format!(
+            "Response exceeds {} MiB limit",
+            limit / 1024 / 1024
+        ));
+    }
+    Ok(bytes)
 }
 
 pub fn extract_links(html: &str) -> Vec<String> {

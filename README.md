@@ -15,7 +15,7 @@
 </p>
 
 <p>
-<a href="https://github.com/yakushevhk/Download/releases/tag/v0.7.5">Download DMG</a> ·
+<a href="https://github.com/yakushevhk/Download/releases/tag/v0.7.6">Download DMG</a> ·
 <a href="docs/installation.md">Installation</a> ·
 <a href="docs/shortcuts.md">Keyboard shortcuts</a> ·
 <a href="docs/browser-extension.md">Browser extension</a> ·
@@ -31,7 +31,7 @@ SwiftLoad is an open-source download manager for macOS in the spirit of Free Dow
 
 The primary macOS interface and bundled browser extension currently use Russian UI strings; this documentation is in English, and the cross-platform client uses concise English labels.
 
-> Русское резюме: нативный менеджер загрузок для macOS с многопоточным скачиванием, торрентами, просмотром видео из торрента во время докачки, загрузкой роликов с 100+ популярных видео/социальных сайтов через yt-dlp, браузерным расширением, лимитами скорости, планировщиком, шорткатами и локальным API. Готовый DMG лежит в [релизе SwiftLoad 0.7.5](https://github.com/yakushevhk/Download/releases/tag/v0.7.5).
+> Русское резюме: нативный менеджер загрузок для macOS с многопоточным скачиванием, торрентами, просмотром видео из торрента во время докачки, загрузкой роликов с 100+ популярных видео/социальных сайтов через yt-dlp, браузерным расширением, лимитами скорости, планировщиком, шорткатами и локальным API. Готовый DMG лежит в [релизе SwiftLoad 0.7.6](https://github.com/yakushevhk/Download/releases/tag/v0.7.6).
 
 ## Why SwiftLoad
 
@@ -187,7 +187,7 @@ See [the full API reference](docs/api.md) for endpoints and examples.
 
 ## Cross-platform GPUI client
 
-An additional Rust/GPUI implementation for macOS, Windows and Linux lives in [`CrossPlatform/`](CrossPlatform/README.md). The native Swift/SwiftUI app documented here remains the primary macOS client; the GPUI client is the alternative monochrome cross-platform branch in the same repository. Its macOS package is universal (`arm64 + x86_64`). Download the current cross-platform packages from the [`crossplatform-v0.2.1` release](https://github.com/yakushevhk/Download/releases/tag/crossplatform-v0.2.1).
+An additional Rust/GPUI implementation for macOS, Windows and Linux lives in [`CrossPlatform/`](CrossPlatform/README.md). The native Swift/SwiftUI app documented here remains the primary macOS client; the GPUI client is the alternative monochrome cross-platform branch in the same repository. Its macOS package is universal (`arm64 + x86_64`). Download the current cross-platform packages from the [`crossplatform-v0.2.2` release](https://github.com/yakushevhk/Download/releases/tag/crossplatform-v0.2.2).
 
 | Cross-platform transfer list | Dark detail and segment map |
 | --- | --- |
@@ -195,10 +195,10 @@ An additional Rust/GPUI implementation for macOS, Windows and Linux lives in [`C
 
 ## Download
 
-Current release: **SwiftLoad 0.7.5**
+Current release: **SwiftLoad 0.7.6**
 
-1. Open the [SwiftLoad 0.7.5 release](https://github.com/yakushevhk/Download/releases/tag/v0.7.5).
-2. Download `SwiftLoad-0.7.5.dmg` (recommended) or `SwiftLoad-macOS.zip`.
+1. Open the [SwiftLoad 0.7.6 release](https://github.com/yakushevhk/Download/releases/tag/v0.7.6).
+2. Download `SwiftLoad-0.7.6.dmg` (recommended) or `SwiftLoad-macOS.zip`.
 3. Drag `SwiftLoad.app` into `Applications`.
 4. On first launch, right-click the app and choose **Open**.
 
@@ -237,7 +237,7 @@ Build release artifacts:
 
 ```sh
 ./scripts/package.sh
-# dist/SwiftLoad-0.7.5.dmg
+# dist/SwiftLoad-0.7.6.dmg
 # dist/SwiftLoad-macOS.zip
 ```
 

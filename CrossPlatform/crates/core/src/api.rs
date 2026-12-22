@@ -1,6 +1,7 @@
 use crate::manager::DownloadManager;
 use crate::model::{AddDownloadOptions, DownloadItem, DownloadStatus};
 use serde_json::json;
+use std::io::Read as _;
 use std::thread;
 use tiny_http::{Header, Method, Response, Server};
 use uuid::Uuid;
@@ -37,12 +38,25 @@ impl ApiServer {
                     header.field.equiv("x-swiftload-client")
                         && header.value.as_str() == "swiftload-macos"
                 });
+                const MAX_JSON_BODY_BYTES: u64 = 256 * 1024;
                 let mut body = String::new();
+                let mut body_too_large = false;
                 if matches!(method, Method::Post | Method::Put | Method::Patch) {
-                    let _ = request.as_reader().read_to_string(&mut body);
+                    let mut limited = request
+                        .as_reader()
+                        .take(MAX_JSON_BODY_BYTES.saturating_add(1));
+                    if limited.read_to_string(&mut body).is_err() {
+                        body.clear();
+                    }
+                    body_too_large = body.len() as u64 > MAX_JSON_BODY_BYTES;
                 }
                 let public_ping = method == Method::Get && url.split('?').next() == Some("/ping");
-                let (status, payload) = if method == Method::Options {
+                let (status, payload) = if body_too_large {
+                    (
+                        413,
+                        json!({"error":"request body is too large"}).to_string(),
+                    )
+                } else if method == Method::Options {
                     (204, String::new())
                 } else if !authorized && !public_ping {
                     (
@@ -235,12 +249,12 @@ fn route(manager: &DownloadManager, method: Method, url: &str, body: &str) -> (u
             let peers: u32 = snapshot.items.iter().map(|item| item.torrent_peers).sum();
             let probe = std::time::Instant::now();
             let probe_result = reqwest::blocking::Client::builder()
-                .timeout(std::time::Duration::from_secs(5))
+                .timeout(std::time::Duration::from_millis(1500))
                 .build()
                 .ok()
                 .and_then(|client| {
                     client
-                        .get("https://speed.cloudflare.com/__down?bytes=1000000")
+                        .get("https://speed.cloudflare.com/__down?bytes=100000")
                         .send()
                         .ok()
                 })
@@ -285,10 +299,8 @@ fn route(manager: &DownloadManager, method: Method, url: &str, body: &str) -> (u
                 };
             }
             if parts.len() == 2 && method == Method::Delete {
-                return (
-                    if manager.remove(id, false) { 200 } else { 404 },
-                    json!({"ok":true}).to_string(),
-                );
+                let ok = manager.remove(id, false);
+                return (if ok { 200 } else { 404 }, json!({"ok":ok}).to_string());
             }
             if parts.len() == 3 && parts[2] == "stream" && method == Method::Get {
                 return match manager.item(id).and_then(|item| item.stream_url) {

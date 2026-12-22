@@ -51,10 +51,13 @@ public final class DownloadManager: ObservableObject {
     private var externalFinalPaths: [UUID: URL] = [:]
     private var externalStreamingURLs: [UUID: URL] = [:]
     private var externalControlInputs: [UUID: Pipe] = [:]
+    private var externalOutputEOF: Set<UUID> = []
+    private var externalTerminationEvents: [UUID: (token: UUID, exitCode: Int32)] = [:]
     private var ownedUnselectedTorrentArtifacts: [UUID: Set<String>] = [:]
     private var runTokens: [UUID: UUID] = [:]
     private var startingDownloads: Set<UUID> = []
     private var speedSamples: [UUID: [(date: Date, bytes: Int64)]] = [:]
+    private var ftpProgressSamples: [UUID: (date: Date, bytes: Int64)] = [:]
     private var rateWindows: [UUID: (startedAt: Date, startingBytes: Int64)] = [:]
     private var retryCounts: [UUID: Int] = [:]
     private var retryTasks: [UUID: Task<Void, Never>] = [:]
@@ -233,10 +236,39 @@ public final class DownloadManager: ObservableObject {
     private func timerTick() {
         enforceScheduleIfNeeded()
         resetStaleSpeeds()
+        refreshFTPProgress()
         checkClipboard()
         processQueue()
         updateSleepPrevention()
         recordSpeedSample()
+    }
+
+
+    private func refreshFTPProgress() {
+        let now = Date()
+        var activeIDs = Set<UUID>()
+        for index in downloads.indices {
+            let item = downloads[index]
+            guard item.status == .downloading,
+                  externalKind(for: item) == .ftp,
+                  externalProcesses[item.id] != nil else { continue }
+            activeIDs.insert(item.id)
+            let temporary = ExternalDownloadLauncher.ftpTemporaryFileURL(for: item.id, destination: item.destinationDirectory)
+            guard let sizeNumber = try? FileManager.default.attributesOfItem(atPath: temporary.path)[.size] as? NSNumber else { continue }
+            let length = max(0, sizeNumber.int64Value)
+            let previous = ftpProgressSamples[item.id] ?? (date: now, bytes: length)
+            let elapsed = max(0.001, now.timeIntervalSince(previous.date))
+            if length != previous.bytes {
+                downloads[index].speedBytesPerSecond = Double(max(0, length - previous.bytes)) / elapsed
+            } else if elapsed > 2 {
+                downloads[index].speedBytesPerSecond = 0
+            }
+            downloads[index].downloadedBytes = length
+            ftpProgressSamples[item.id] = (date: now, bytes: length)
+        }
+        for id in Array(ftpProgressSamples.keys) where !activeIDs.contains(id) {
+            ftpProgressSamples.removeValue(forKey: id)
+        }
     }
 
     public var totalSpeedBytesPerSecond: Double {
@@ -596,7 +628,7 @@ public final class DownloadManager: ObservableObject {
 
     public func destinationDirectory(for category: String) -> URL {
         if settings.useCategorySubfolders {
-            return settings.downloadDirectory.appendingPathComponent(category, isDirectory: true)
+            return settings.downloadDirectory.appendingPathComponent(URLHelpers.sanitizedFileName(category), isDirectory: true)
         }
         return settings.downloadDirectory
     }
@@ -764,6 +796,7 @@ public final class DownloadManager: ObservableObject {
         stopExternalProcess(id: id)
         downloads[index] = syncSegmentSizesFromDisk(downloads[index])
         deleteTemporaryFiles(for: downloads[index])
+        deleteExternalTemporaryFiles(for: downloads[index])
         ownedUnselectedTorrentArtifacts.removeValue(forKey: id)
         downloads[index].status = .canceled
         downloads[index].speedBytesPerSecond = 0
@@ -786,6 +819,7 @@ public final class DownloadManager: ObservableObject {
             downloaders.forEach { $0.pause() }
             stopExternalProcess(id: id)
             deleteTemporaryFiles(for: downloads[index])
+            deleteExternalTemporaryFiles(for: downloads[index])
             ownedUnselectedTorrentArtifacts.removeValue(forKey: id)
             if deleteFile, let finalPath = downloads[index].finalPath {
                 try? FileManager.default.removeItem(at: finalPath)
@@ -807,10 +841,13 @@ public final class DownloadManager: ObservableObject {
         downloaders.forEach { $0.pause() }
         stopExternalProcess(id: id)
         deleteTemporaryFiles(for: downloads[index])
+        deleteExternalTemporaryFiles(for: downloads[index])
         downloads[index].segments = downloads[index].segments.map {
             SegmentProgress(index: $0.index, start: $0.start, end: $0.end, downloaded: 0, fileName: $0.fileName)
         }
         downloads[index].downloadedBytes = 0
+        downloads[index].finalPath = nil
+        downloads[index].completedAt = nil
         downloads[index].status = .waiting
         downloads[index].errorMessage = nil
         downloads[index].speedBytesPerSecond = 0
@@ -960,6 +997,8 @@ public final class DownloadManager: ObservableObject {
         runTokens[id] = token
         externalOutputBuffers[id] = ""
         externalOutputLogs[id] = ""
+        externalOutputEOF.remove(id)
+        externalTerminationEvents.removeValue(forKey: id)
         externalFinalPaths.removeValue(forKey: id)
         prepareUnselectedTorrentArtifactOwnership(for: item, kind: kind)
 
@@ -976,19 +1015,34 @@ public final class DownloadManager: ObservableObject {
                 customTrackers: settings.torrentNetwork.customTrackers,
                 includeUpdatedList: settings.torrentNetwork.autoUpdateTrackers
             )
-            let (process, pipe, controlInput) = try ExternalDownloadLauncher.launch(kind: kind, url: item.url, destination: item.destinationDirectory, fileName: item.fileName, proxy: settings.proxy, videoFormat: settings.videoFormat, torrentSeedMinutes: settings.torrentSeedMinutes, torrentSequentialDownload: settings.torrentSequentialDownload, videoWriteSubtitles: settings.videoWriteSubtitles, videoWriteThumbnail: settings.videoWriteThumbnail, torrentSelectedFileIndices: item.torrentSelectedFileIndices, preferredPlaybackFileIndex: item.preferredPlaybackFileIndex, rateLimitBytesPerSecond: externalRateLimit, userAgent: settings.httpUserAgent, customHeaders: item.customHeaders, trackers: effectiveTrackers, torrentNetwork: settings.torrentNetwork)
+            let (process, pipe, controlInput) = try ExternalDownloadLauncher.launch(kind: kind, url: item.url, destination: item.destinationDirectory, fileName: item.fileName, downloadID: item.id, proxy: settings.proxy, videoFormat: settings.videoFormat, torrentSeedMinutes: settings.torrentSeedMinutes, torrentSequentialDownload: settings.torrentSequentialDownload, videoWriteSubtitles: settings.videoWriteSubtitles, videoWriteThumbnail: settings.videoWriteThumbnail, torrentSelectedFileIndices: item.torrentSelectedFileIndices, preferredPlaybackFileIndex: item.preferredPlaybackFileIndex, rateLimitBytesPerSecond: externalRateLimit, userAgent: settings.httpUserAgent, customHeaders: item.customHeaders, trackers: effectiveTrackers, torrentNetwork: settings.torrentNetwork)
             externalProcesses[id] = process
             externalControlInputs[id] = controlInput
-            pipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
-                let data = handle.availableData
-                guard !data.isEmpty, let text = String(data: data, encoding: .utf8) else { return }
-                Task { @MainActor in
-                    self?.consumeExternalOutput(text, downloadID: id, token: token)
+            let outputHandle = pipe.fileHandleForReading
+            DispatchQueue.global(qos: .utility).async { [weak self] in
+                while true {
+                    let data = outputHandle.availableData
+                    if data.isEmpty { break }
+                    guard let text = String(data: data, encoding: .utf8) else { continue }
+                    DispatchQueue.main.async {
+                        MainActor.assumeIsolated {
+                            self?.consumeExternalOutput(text, downloadID: id, token: token)
+                        }
+                    }
+                }
+                try? outputHandle.close()
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated {
+                        self?.markExternalOutputEOF(downloadID: id, token: token)
+                    }
                 }
             }
             process.terminationHandler = { [weak self] process in
-                Task { @MainActor in
-                    self?.handleExternalTermination(downloadID: id, token: token, exitCode: process.terminationStatus)
+                let exitCode = process.terminationStatus
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated {
+                        self?.markExternalTermination(downloadID: id, token: token, exitCode: exitCode)
+                    }
                 }
             }
         } catch {
@@ -1005,7 +1059,7 @@ public final class DownloadManager: ObservableObject {
     private func consumeExternalOutput(_ text: String, downloadID: UUID, token: UUID) {
         guard runTokens[downloadID] == token,
               let index = downloads.firstIndex(where: { $0.id == downloadID }) else { return }
-        var log = (externalOutputLogs[downloadID] ?? "") + text
+        var log = (externalOutputLogs[downloadID] ?? "") + text.replacingOccurrences(of: "\r", with: "\n")
         if log.count > 8192 {
             log = String(log.suffix(8192))
         }
@@ -1013,7 +1067,7 @@ public final class DownloadManager: ObservableObject {
 
         var buffer = (externalOutputBuffers[downloadID] ?? "") + text
         var lines: [String] = []
-        while let range = buffer.range(of: "\n") {
+        while let range = buffer.rangeOfCharacter(from: CharacterSet(charactersIn: "\r\n")) {
             lines.append(String(buffer[..<range.lowerBound]))
             buffer = String(buffer[range.upperBound...])
         }
@@ -1110,7 +1164,10 @@ public final class DownloadManager: ObservableObject {
 
     private func validateExternalChecksumIfNeeded(downloadID: UUID, index: Int) -> Bool {
         guard let expectedSHA = downloads[index].checksumSHA256?.lowercased(), !expectedSHA.isEmpty else { return false }
-        let candidate = externalFinalPaths[downloadID] ?? downloads[index].destinationDirectory.appendingPathComponent(downloads[index].fileName)
+        var candidate = externalFinalPaths[downloadID] ?? downloads[index].destinationDirectory.appendingPathComponent(downloads[index].fileName)
+        if externalKind(for: downloads[index]) == .ftp {
+            candidate = ExternalDownloadLauncher.ftpTemporaryFileURL(for: downloads[index].id, destination: downloads[index].destinationDirectory)
+        }
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: candidate.path, isDirectory: &isDirectory), !isDirectory.boolValue else { return false }
 
@@ -1143,6 +1200,7 @@ public final class DownloadManager: ObservableObject {
 
     private func failExternalChecksumValidation(downloadID: UUID, message: String) {
         guard let index = downloads.firstIndex(where: { $0.id == downloadID }) else { return }
+        deleteExternalTemporaryFiles(for: downloads[index])
         downloads[index].status = .failed
         downloads[index].errorMessage = message
         downloads[index].speedBytesPerSecond = 0
@@ -1161,7 +1219,31 @@ public final class DownloadManager: ObservableObject {
         processQueue()
     }
 
+    private func finalizeFTPOutput(downloadID: UUID, index: Int) -> Bool {
+        let item = downloads[index]
+        let temporary = ExternalDownloadLauncher.ftpTemporaryFileURL(for: item.id, destination: item.destinationDirectory)
+        guard FileManager.default.fileExists(atPath: temporary.path) else { return true }
+        let finalURL = URLHelpers.uniqueFileURL(for: item.destinationDirectory, fileName: item.fileName)
+        do {
+            try FileManager.default.moveItem(at: temporary, to: finalURL)
+            downloads[index].finalPath = finalURL
+            externalFinalPaths[downloadID] = finalURL
+            return true
+        } catch {
+            downloads[index].status = .failed
+            downloads[index].errorMessage = error.localizedDescription
+            downloads[index].updatedAt = Date()
+            recordTerminalStatistics(for: downloads[index])
+            saveNow()
+            updateSleepPrevention()
+            processQueue()
+            return false
+        }
+    }
+
     private func finishExternalDownload(downloadID: UUID) {
+        guard let index = downloads.firstIndex(where: { $0.id == downloadID }) else { return }
+        if externalKind(for: downloads[index]) == .ftp, !finalizeFTPOutput(downloadID: downloadID, index: index) { return }
         guard let index = downloads.firstIndex(where: { $0.id == downloadID }) else { return }
         downloads[index].status = .completed
         downloads[index].completedAt = Date()
@@ -1206,6 +1288,31 @@ public final class DownloadManager: ObservableObject {
         updateSleepPrevention()
     }
 
+    private func markExternalOutputEOF(downloadID: UUID, token: UUID) {
+        guard runTokens[downloadID] == token else { return }
+        if let trailing = externalOutputBuffers[downloadID], !trailing.isEmpty {
+            externalOutputBuffers[downloadID] = ""
+            consumeExternalOutput(trailing + "\n", downloadID: downloadID, token: token)
+        }
+        externalOutputEOF.insert(downloadID)
+        finalizeExternalTerminationIfReady(downloadID: downloadID, token: token)
+    }
+
+    private func markExternalTermination(downloadID: UUID, token: UUID, exitCode: Int32) {
+        guard runTokens[downloadID] == token else { return }
+        externalTerminationEvents[downloadID] = (token: token, exitCode: exitCode)
+        finalizeExternalTerminationIfReady(downloadID: downloadID, token: token)
+    }
+
+    private func finalizeExternalTerminationIfReady(downloadID: UUID, token: UUID) {
+        guard externalOutputEOF.contains(downloadID),
+              let event = externalTerminationEvents[downloadID],
+              event.token == token else { return }
+        externalOutputEOF.remove(downloadID)
+        externalTerminationEvents.removeValue(forKey: downloadID)
+        handleExternalTermination(downloadID: downloadID, token: token, exitCode: event.exitCode)
+    }
+
     private func handleExternalTermination(downloadID: UUID, token: UUID, exitCode: Int32) {
         guard runTokens[downloadID] == token,
               let index = downloads.firstIndex(where: { $0.id == downloadID }) else { return }
@@ -1245,6 +1352,8 @@ public final class DownloadManager: ObservableObject {
 
     private func stopExternalProcess(id: UUID) {
         externalProcesses.removeValue(forKey: id)?.terminate()
+        externalOutputEOF.remove(id)
+        externalTerminationEvents.removeValue(forKey: id)
         externalOutputBuffers.removeValue(forKey: id)
         externalOutputLogs.removeValue(forKey: id)
         externalFinalPaths.removeValue(forKey: id)
@@ -1311,11 +1420,28 @@ public final class DownloadManager: ObservableObject {
         updated.segments = item.segments.map { segment in
             var copy = segment
             let url = SegmentDownloader.segmentFileURL(for: segment)
-            if let number = try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber {
-                copy.downloaded = max(0, number.int64Value)
-            } else {
+            guard let number = try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber else {
                 copy.downloaded = 0
+                copy.completed = false
+                return copy
             }
+            var diskSize = max(0, number.int64Value)
+            let persistedDownloaded = max(0, copy.downloaded)
+            if copy.completed {
+                let expectedBytes = copy.expectedBytes
+                let validLength = diskSize == persistedDownloaded && (expectedBytes == nil || persistedDownloaded == expectedBytes)
+                copy.downloaded = validLength ? diskSize : 0
+                copy.completed = validLength
+                return copy
+            }
+            let trustedSize = min(persistedDownloaded, copy.expectedBytes ?? Int64.max)
+            if diskSize > trustedSize,
+               let handle = try? FileHandle(forWritingTo: url) {
+                try? handle.truncate(atOffset: UInt64(max(0, trustedSize)))
+                try? handle.close()
+                diskSize = trustedSize
+            }
+            copy.downloaded = min(diskSize, trustedSize)
             return copy
         }.sorted { $0.index < $1.index }
         if !updated.segments.isEmpty {
@@ -1328,6 +1454,10 @@ public final class DownloadManager: ObservableObject {
         for segment in item.segments {
             try? FileManager.default.removeItem(at: SegmentDownloader.segmentFileURL(for: segment))
         }
+    }
+
+    private func deleteExternalTemporaryFiles(for item: DownloadItem) {
+        try? FileManager.default.removeItem(at: ExternalDownloadLauncher.ftpTemporaryFileURL(for: item.id, destination: item.destinationDirectory))
     }
 
     // MARK: - Progress and completion
@@ -1484,7 +1614,10 @@ public final class DownloadManager: ObservableObject {
             }.value
 
             guard runTokens[id] == token,
-                  let completedIndex = downloads.firstIndex(where: { $0.id == id }) else { return }
+                  let completedIndex = downloads.firstIndex(where: { $0.id == id }) else {
+                try? FileManager.default.removeItem(at: finalURL)
+                return
+            }
             downloads[completedIndex].status = .completed
             downloads[completedIndex].finalPath = finalURL
             downloads[completedIndex].completedAt = Date()
@@ -1524,18 +1657,18 @@ public final class DownloadManager: ObservableObject {
     nonisolated private static func mergeSegments(for item: DownloadItem) throws -> URL {
         let fileManager = FileManager.default
         try URLHelpers.ensureDirectory(item.destinationDirectory)
-        let finalURL = URLHelpers.uniqueFileURL(for: item.destinationDirectory, fileName: item.fileName)
-        guard fileManager.createFile(atPath: finalURL.path, contents: nil) else {
+        let temporaryURL = item.destinationDirectory.appendingPathComponent(".SwiftLoadMerge-\(UUID().uuidString).part")
+        guard fileManager.createFile(atPath: temporaryURL.path, contents: nil) else {
             throw DownloadManagerError.mergeFailed
         }
-        var shouldKeepFinalFile = false
+        var shouldKeepTemporaryFile = false
         defer {
-            if !shouldKeepFinalFile {
-                try? fileManager.removeItem(at: finalURL)
+            if !shouldKeepTemporaryFile {
+                try? fileManager.removeItem(at: temporaryURL)
             }
         }
 
-        let output = try FileHandle(forWritingTo: finalURL)
+        let output = try FileHandle(forWritingTo: temporaryURL)
         var written: Int64 = 0
         do {
             for segment in item.segments.sorted(by: { $0.index < $1.index }) {
@@ -1557,11 +1690,24 @@ public final class DownloadManager: ObservableObject {
             throw DownloadManagerError.mergeFailed
         }
         if let expectedSHA = item.checksumSHA256?.lowercased(), !expectedSHA.isEmpty {
-            let actual = try URLHelpers.sha256(fileAt: finalURL).lowercased()
+            let actual = try URLHelpers.sha256(fileAt: temporaryURL).lowercased()
             guard actual == expectedSHA else { throw DownloadManagerError.checksumMismatch }
         }
 
-        shouldKeepFinalFile = true
+        var finalURL: URL?
+        for _ in 0..<20 {
+            let candidate = URLHelpers.uniqueFileURL(for: item.destinationDirectory, fileName: item.fileName)
+            do {
+                try fileManager.moveItem(at: temporaryURL, to: candidate)
+                finalURL = candidate
+                break
+            } catch {
+                continue
+            }
+        }
+        guard let finalURL else { throw DownloadManagerError.mergeFailed }
+
+        shouldKeepTemporaryFile = true
         for segment in item.segments {
             try? fileManager.removeItem(at: SegmentDownloader.segmentFileURL(for: segment))
         }

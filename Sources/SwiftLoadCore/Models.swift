@@ -117,13 +117,34 @@ public struct SegmentProgress: Codable, Hashable, Sendable {
     public var end: Int64
     public var downloaded: Int64
     public var fileName: String
+    public var completed: Bool
 
-    public init(index: Int, start: Int64, end: Int64, downloaded: Int64 = 0, fileName: String) {
+    public init(index: Int, start: Int64, end: Int64, downloaded: Int64 = 0, fileName: String, completed: Bool = false) {
         self.index = index
         self.start = start
         self.end = end
         self.downloaded = downloaded
         self.fileName = fileName
+        self.completed = completed
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case index
+        case start
+        case end
+        case downloaded
+        case fileName
+        case completed
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        index = try container.decode(Int.self, forKey: .index)
+        start = try container.decode(Int64.self, forKey: .start)
+        end = try container.decode(Int64.self, forKey: .end)
+        downloaded = try container.decode(Int64.self, forKey: .downloaded)
+        fileName = try container.decode(String.self, forKey: .fileName)
+        completed = try container.decodeIfPresent(Bool.self, forKey: .completed) ?? false
     }
 
     public var expectedBytes: Int64? {
@@ -132,7 +153,8 @@ public struct SegmentProgress: Codable, Hashable, Sendable {
     }
 
     public var isComplete: Bool {
-        guard let expectedBytes else { return downloaded > 0 }
+        if completed { return true }
+        guard let expectedBytes else { return false }
         return downloaded >= expectedBytes
     }
 

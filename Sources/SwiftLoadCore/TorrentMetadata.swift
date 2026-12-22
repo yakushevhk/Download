@@ -18,7 +18,10 @@ public struct TorrentMetadata: Hashable, Sendable {
     public init(name: String, files: [TorrentFileInfo]) {
         self.name = name
         self.files = files
-        self.totalSize = files.reduce(0) { $0 + $1.size }
+        self.totalSize = files.reduce(Int64(0)) { partial, file in
+            let (sum, overflow) = partial.addingReportingOverflow(max(0, file.size))
+            return overflow ? Int64.max : sum
+        }
     }
 
     public func size(forFileIndices indices: [Int]?) -> Int64 {
@@ -36,6 +39,8 @@ public enum TorrentMetadataError: Error {
 
 public enum TorrentMetadataParser {
     public static func parse(fileAt url: URL) throws -> TorrentMetadata {
+        let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.int64Value ?? 0
+        guard size <= 64 * 1024 * 1024 else { throw TorrentMetadataError.invalidTorrent }
         try parse(data: Data(contentsOf: url))
     }
 
@@ -51,13 +56,13 @@ public enum TorrentMetadataParser {
         if let list = info["files"]?.arrayValue {
             for file in list {
                 guard let dictionary = file.dictionaryValue,
-                      let length = dictionary["length"]?.integerValue else { continue }
+                      let length = dictionary["length"]?.integerValue, length >= 0 else { continue }
                 let components = dictionary["path"]?.arrayValue?.compactMap(\.stringValue) ?? []
                 let rawPath = components.joined(separator: "/")
                 let path = components.isEmpty ? name : sanitizedPath(rawPath, fallback: "_")
                 files.append(TorrentFileInfo(path: path, size: length))
             }
-        } else if let length = info["length"]?.integerValue {
+        } else if let length = info["length"]?.integerValue, length >= 0 {
             files.append(TorrentFileInfo(path: name, size: length))
         }
 
@@ -124,8 +129,8 @@ private struct BencodeParser {
         self.index = data.startIndex
     }
 
-    mutating func parseValue() throws -> BencodeValue {
-        guard index < data.endIndex else { throw TorrentMetadataError.invalidTorrent }
+    mutating func parseValue(depth: Int = 0) throws -> BencodeValue {
+        guard depth <= 64, index < data.endIndex else { throw TorrentMetadataError.invalidTorrent }
         switch data[index] {
         case UInt8(ascii: "i"):
             return .integer(try parseInteger())
@@ -133,7 +138,7 @@ private struct BencodeParser {
             index = data.index(after: index)
             var values: [BencodeValue] = []
             while try consumeEnd() == false {
-                values.append(try parseValue())
+                values.append(try parseValue(depth: depth + 1))
             }
             return .list(values)
         case UInt8(ascii: "d"):
@@ -144,7 +149,7 @@ private struct BencodeParser {
                 guard let key = String(data: keyData, encoding: .utf8) else {
                     throw TorrentMetadataError.invalidTorrent
                 }
-                dictionary[key] = try parseValue()
+                dictionary[key] = try parseValue(depth: depth + 1)
             }
             return .dictionary(dictionary)
         case UInt8(ascii: "0")...UInt8(ascii: "9"):

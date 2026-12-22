@@ -192,8 +192,8 @@ function collectPageMediaAndLinks() {
 }
 
 function filteredScanCandidates(entries) {
-  const configured = extensionsNode.value.split(",").map((value) => value.trim().toLowerCase()).filter(Boolean);
-  const fallback = DEFAULT_SETTINGS.interceptExtensions.split(",").map((value) => value.trim().toLowerCase()).filter(Boolean);
+  const configured = extensionsNode.value.split(/[ ,;\n]+/).map((value) => value.trim().replace(/^\./, "").toLowerCase()).filter(Boolean);
+  const fallback = DEFAULT_SETTINGS.interceptExtensions.split(/[ ,;\n]+/).map((value) => value.trim().replace(/^\./, "").toLowerCase()).filter(Boolean);
   const allowedExtensions = new Set(configured.length ? configured : fallback);
   const mediaExtensions = new Set(["mp3", "flac", "m4a", "aac", "wav", "ogg", "opus", "mp4", "m4v", "mkv", "avi", "mov", "webm"]);
   const seen = new Set();

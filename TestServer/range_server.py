@@ -32,6 +32,8 @@ FILES = {
     "/small.mp4": content(SMALL_SIZE),
     "/norange.bin": content(SMALL_SIZE),
     "/unknown.bin": content(SMALL_SIZE),
+    "/slowunknown.bin": content(SMALL_SIZE),
+    "/emptyunknown.bin": b"",
     "/flaky.bin": content(SMALL_SIZE),
     "/uagent.bin": content(SMALL_SIZE),
 }
@@ -235,16 +237,28 @@ class Handler(BaseHTTPRequestHandler):
         data = FILES[path]
         total = len(data)
         range_header = self.headers.get("Range")
-        supports_ranges = path not in ("/norange.bin", "/unknown.bin")
+        supports_ranges = path not in ("/norange.bin", "/unknown.bin", "/slowunknown.bin", "/emptyunknown.bin")
 
-        if path == "/unknown.bin":
-            self.send_response(200)
+        if path in ("/unknown.bin", "/slowunknown.bin", "/emptyunknown.bin"):
+            start = 0
+            ranged = False
+            if range_header and path != "/emptyunknown.bin":
+                match = re.fullmatch(r"bytes=(\d+)-(\d*)", range_header.strip())
+                if match:
+                    start = min(int(match.group(1)), total)
+                    ranged = start < total
+            self.send_response(206 if ranged else 200)
+            if ranged:
+                self.send_header("Content-Range", f"bytes {start}-{total - 1}/*")
             self.send_header("Content-Type", "application/octet-stream")
             self.end_headers()
-            if not head_only:
-                for offset in range(0, total, 64 * 1024):
-                    self.wfile.write(data[offset:offset + 64 * 1024])
+            if not head_only and start < total:
+                write_size = 16 * 1024 if path == "/slowunknown.bin" else 64 * 1024
+                for offset in range(start, total, write_size):
+                    self.wfile.write(data[offset:offset + write_size])
                     self.wfile.flush()
+                    if path == "/slowunknown.bin":
+                        time.sleep(0.02)
             self.close_connection = True
             return
 

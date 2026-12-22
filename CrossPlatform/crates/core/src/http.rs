@@ -6,7 +6,7 @@ use reqwest::header::{
     ACCEPT_RANGES, CONTENT_LENGTH, CONTENT_RANGE, HeaderMap, HeaderName, HeaderValue, RANGE,
 };
 use std::fs::{self, File, OpenOptions};
-use std::io::{Read, Write};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -233,6 +233,20 @@ fn parse_content_range_total(value: &str) -> Option<u64> {
     value.rsplit('/').next()?.parse().ok()
 }
 
+fn parse_content_range_bounds(value: &str) -> Option<(u64, u64)> {
+    let range = value.strip_prefix("bytes ")?.split('/').next()?;
+    let (start, end) = range.split_once('-')?;
+    Some((start.parse().ok()?, end.parse().ok()?))
+}
+
+fn valid_content_range(headers: &HeaderMap, expected_start: u64, expected_end: u64) -> bool {
+    headers
+        .get(CONTENT_RANGE)
+        .and_then(|value| value.to_str().ok())
+        .and_then(parse_content_range_bounds)
+        .is_some_and(|(start, end)| start == expected_start && end == expected_end)
+}
+
 const MIN_SEGMENTED_DOWNLOAD_SIZE: u64 = 1024 * 1024;
 
 struct SegmentJob {
@@ -261,6 +275,7 @@ where
     if item.total_size.is_none() || item.segments.is_empty() || item.supports_ranges {
         match probe(&client, &item.url, &item.headers) {
             Ok(result) => {
+                let previous_total = item.total_size;
                 item.total_size = result.total_size;
                 item.supports_ranges = result.supports_ranges;
                 if item.file_name == "download"
@@ -271,8 +286,19 @@ where
                 if let (Some(total), true) = (item.total_size, item.supports_ranges)
                     && total >= MIN_SEGMENTED_DOWNLOAD_SIZE
                 {
-                    item.segments = segments_for_size(total, item.parts);
+                    if item.segments.is_empty() {
+                        item.segments = segments_for_size(total, item.parts);
+                    } else if previous_total != Some(total) {
+                        item.segments.clear();
+                        item.downloaded = 0;
+                        let _ = fs::remove_dir_all(part_directory(&item));
+                        item.segments = segments_for_size(total, item.parts);
+                    }
                 } else {
+                    if !item.segments.is_empty() {
+                        item.downloaded = 0;
+                        let _ = fs::remove_dir_all(part_directory(&item));
+                    }
                     item.supports_ranges = false;
                     item.segments.clear();
                 }
@@ -333,9 +359,28 @@ fn restore_segment_progress(item: &mut DownloadItem) {
     for segment in &mut item.segments {
         let path = part_dir.join(format!("segment-{:03}.part", segment.index));
         if let Ok(metadata) = fs::metadata(&path) {
-            let len = metadata.len().min(segment.len());
+            let actual_len = metadata.len();
+            let trusted_len = segment.downloaded.min(segment.len());
+            let len = if actual_len > trusted_len {
+                let truncated = OpenOptions::new()
+                    .write(true)
+                    .open(&path)
+                    .and_then(|file| file.set_len(trusted_len))
+                    .is_ok();
+                if truncated {
+                    trusted_len
+                } else {
+                    let _ = fs::remove_file(&path);
+                    0
+                }
+            } else {
+                actual_len
+            };
             segment.downloaded = len;
             segment.completed = len == segment.len();
+        } else {
+            segment.downloaded = 0;
+            segment.completed = false;
         }
     }
     item.downloaded = item.segments.iter().map(|segment| segment.downloaded).sum();
@@ -490,12 +535,22 @@ fn download_segment(
     if response.status() != reqwest::StatusCode::PARTIAL_CONTENT {
         return Err(format!("__range_unsupported__:{}", response.status()));
     }
+    if !valid_content_range(response.headers(), range_start, segment.end) {
+        return Err(format!(
+            "Invalid Content-Range for bytes={range_start}-{}",
+            segment.end
+        ));
+    }
 
     let mut output = OpenOptions::new()
         .create(true)
-        .append(true)
+        .write(true)
+        .truncate(false)
         .open(&job.path)
         .map_err(|err| format!("Cannot open segment: {err}"))?;
+    output
+        .seek(SeekFrom::Start(segment.downloaded))
+        .map_err(|err| format!("Cannot position segment output: {err}"))?;
     let mut buffer = vec![0_u8; 64 * 1024];
     let mut last_flush = Instant::now();
 
@@ -506,6 +561,7 @@ fn download_segment(
         }
         if segment.remaining() == 0 {
             segment.completed = true;
+            let _ = output.set_len(segment.len());
             flush_segment_progress(&progress_updates, &segment);
             return Ok(true);
         }
@@ -525,6 +581,10 @@ fn download_segment(
                 return Err(format!("Read failed: {err}"));
             }
         };
+        if cancel.load(Ordering::Relaxed) || external_cancel.load(Ordering::Relaxed) {
+            flush_segment_progress(&progress_updates, &segment);
+            return Ok(false);
+        }
         acquire_rate_limited(&limiter, &item_limiter, count);
         output
             .write_all(&buffer[..count])
@@ -566,9 +626,29 @@ where
         let mut output =
             File::create(&temporary).map_err(|err| format!("Cannot create output: {err}"))?;
         let segments = item.segments.clone();
+        let mut written = 0_u64;
         for segment in &segments {
-            copy_file_contents(&segment_path(&item, segment.index), &mut output)
+            let path = segment_path(&item, segment.index);
+            let actual_len = fs::metadata(&path)
+                .map_err(|err| format!("Merge failed: missing segment {}: {err}", segment.index))?
+                .len();
+            if actual_len != segment.len() {
+                return Err(format!(
+                    "Merge failed: segment {} has {} of {} bytes",
+                    segment.index,
+                    actual_len,
+                    segment.len()
+                ));
+            }
+            written += copy_file_contents(&path, &mut output)
                 .map_err(|err| format!("Merge failed: {err}"))?;
+        }
+        if Some(written) != item.total_size {
+            return Err(format!(
+                "Merge failed: wrote {} of {} bytes",
+                written,
+                item.total_size.unwrap_or(0)
+            ));
         }
         output.flush().map_err(|err| err.to_string())?;
         let target = move_file_without_overwrite(&temporary, &desired)
@@ -620,10 +700,30 @@ where
                 request = request.header(name, value);
             }
         }
-        let existing = fs::metadata(&temporary)
+        let mut existing = fs::metadata(&temporary)
             .ok()
             .map(|metadata| metadata.len())
             .unwrap_or(0);
+        let trusted_existing = item
+            .total_size
+            .map_or(item.downloaded, |total| item.downloaded.min(total));
+        if existing > trusted_existing {
+            let truncated = OpenOptions::new()
+                .write(true)
+                .open(&temporary)
+                .and_then(|file| file.set_len(trusted_existing))
+                .is_ok();
+            if truncated {
+                existing = trusted_existing;
+            } else {
+                let _ = fs::remove_file(&temporary);
+                existing = 0;
+            }
+        }
+        if item.total_size.is_some_and(|total| existing > total) {
+            let _ = fs::remove_file(&temporary);
+            existing = 0;
+        }
         if existing > 0 {
             request = request.header(RANGE, format!("bytes={existing}-"));
         }
@@ -632,16 +732,33 @@ where
             return Err(format!("HTTP {}", response.status()));
         }
         let resumed = existing > 0 && response.status() == reqwest::StatusCode::PARTIAL_CONTENT;
+        if resumed {
+            let valid_resume_range = response
+                .headers()
+                .get(CONTENT_RANGE)
+                .and_then(|value| value.to_str().ok())
+                .and_then(parse_content_range_bounds)
+                .is_some_and(|(start, _)| start == existing);
+            if !valid_resume_range {
+                return Err(format!(
+                    "Invalid Content-Range while resuming at byte {existing}"
+                ));
+            }
+        }
         if item.total_size.is_none() {
             item.total_size = response
                 .content_length()
                 .map(|length| if resumed { length + existing } else { length });
         }
         let mut output = if resumed {
-            OpenOptions::new()
-                .append(true)
+            let mut output = OpenOptions::new()
+                .write(true)
                 .open(&temporary)
-                .map_err(|err| format!("Cannot resume output: {err}"))?
+                .map_err(|err| format!("Cannot resume output: {err}"))?;
+            output
+                .seek(SeekFrom::Start(existing))
+                .map_err(|err| format!("Cannot position output: {err}"))?;
+            output
         } else {
             File::create(&temporary).map_err(|err| format!("Cannot create output: {err}"))?
         };
@@ -668,6 +785,13 @@ where
             update(&item, None);
         }
         output.flush().map_err(|err| err.to_string())?;
+        if let Some(total) = item.total_size
+            && downloaded != total
+        {
+            return Err(format!(
+                "Connection closed after {downloaded} of {total} bytes"
+            ));
+        }
         let target = move_file_without_overwrite(&temporary, &desired)
             .map_err(|err| format!("Cannot move output into place: {err}"))?;
         let hash = sha256_file(&target).map_err(|err| format!("Hash failed: {err}"))?;

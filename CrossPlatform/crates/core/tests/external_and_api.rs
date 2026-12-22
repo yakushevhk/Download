@@ -175,3 +175,58 @@ fn export_and_import_state_deduplicates_urls() {
     assert_eq!(target.import_state(&export).unwrap(), 0);
     assert_eq!(target.snapshot().items.len(), 1);
 }
+
+#[test]
+fn local_api_rejects_oversized_json_and_reports_delete_failure_truthfully() {
+    let temp = tempfile::tempdir().unwrap();
+    let manager = DownloadManager::new(temp.path().join("state"), false).unwrap();
+    let api = ApiServer::start(manager.clone(), 0).unwrap();
+    let port = api.port();
+
+    let oversized = format!(
+        r#"{{"url":"https://example.com/{}"}}"#,
+        "x".repeat(300 * 1024)
+    );
+    let response = request(port, "POST", "/downloads", &oversized);
+    assert_eq!(response.status(), 413);
+
+    let missing = request(
+        port,
+        "DELETE",
+        "/downloads/00000000-0000-0000-0000-000000000000",
+        "",
+    );
+    assert_eq!(missing.status(), 404);
+    assert!(missing.text().unwrap().contains(r#""ok":false"#));
+}
+
+#[test]
+fn remove_without_deleting_output_still_removes_temporary_parts() {
+    let temp = tempfile::tempdir().unwrap();
+    let manager = DownloadManager::new(temp.path().join("state"), false).unwrap();
+    let id = manager
+        .add_download(AddDownloadOptions::new("https://example.com/partial.bin"))
+        .unwrap();
+    let item = manager.item(id).unwrap();
+    let part_dir = item.destination.join(format!(".swiftload-{id}"));
+    std::fs::create_dir_all(&part_dir).unwrap();
+    std::fs::write(part_dir.join("segment-000.part"), b"partial").unwrap();
+    assert!(manager.remove(id, false));
+    assert!(!part_dir.exists());
+}
+
+#[test]
+fn import_preserves_download_ids_for_resumable_parts() {
+    let first_temp = tempfile::tempdir().unwrap();
+    let first = DownloadManager::new(first_temp.path().join("state"), false).unwrap();
+    let id = first
+        .add_download(AddDownloadOptions::new("https://example.com/import.bin"))
+        .unwrap();
+    let export_path = first_temp.path().join("export.json");
+    first.export_state(&export_path).unwrap();
+
+    let second_temp = tempfile::tempdir().unwrap();
+    let second = DownloadManager::new(second_temp.path().join("state"), false).unwrap();
+    assert_eq!(second.import_state(&export_path).unwrap(), 1);
+    assert!(second.item(id).is_some());
+}

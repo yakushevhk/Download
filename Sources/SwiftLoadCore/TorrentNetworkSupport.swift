@@ -1,7 +1,7 @@
 import Foundation
 
 public enum NetworkClientIdentity {
-    public static let defaultUserAgent = "SwiftLoad/0.7.5"
+    public static let defaultUserAgent = "SwiftLoad/0.7.6"
 
     public static func effectiveUserAgent(_ configured: String?) -> String {
         let trimmed = configured?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""

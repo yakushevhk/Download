@@ -26,6 +26,12 @@ final class DownloadManagerIntegrationTests: XCTestCase {
         XCTAssertEqual(probe.contentType, "application/octet-stream")
     }
 
+    func testProbeVerifiesAdvertisedRangeSupport() async throws {
+        let probe = try await URLProber.probe(url: url("/liedrange.bin"))
+        XCTAssertFalse(probe.supportsRanges)
+        XCTAssertEqual(probe.totalBytes, 512 * 1024)
+    }
+
     func testBuiltInAndCustomVideoDomainsAreCategorizedAsVideo() async throws {
         let manager = try makeManager()
         manager.settings.additionalVideoDomains = ["videos.example.org"]
@@ -169,6 +175,50 @@ final class DownloadManagerIntegrationTests: XCTestCase {
         XCTAssertEqual(item.totalBytes, item.downloadedBytes)
         XCTAssertEqual(item.downloadedBytes, 512 * 1024)
         XCTAssertEqual(try URLHelpers.sha256(fileAt: XCTUnwrap(item.finalPath)), "666cd6cac48f82f1e13d89115ebd5b916a3611b4849cc1a1420b16dc9fb11c6b")
+    }
+
+    func testUnknownLengthPauseResumeIsByteExact() async throws {
+        let manager = try makeManager()
+        let id = try await manager.addDownload(urlString: url("/slowunknown.bin").absoluteString, parts: 1, startImmediately: true)
+        try await waitUntil(timeout: 5) {
+            (manager.item(id: id)?.downloadedBytes ?? 0) >= 32 * 1024
+        }
+        manager.pauseDownload(id: id)
+        try await waitUntil(timeout: 5) {
+            manager.item(id: id)?.status == .paused
+        }
+        let pausedBytes = try XCTUnwrap(manager.item(id: id)?.downloadedBytes)
+        XCTAssertGreaterThan(pausedBytes, 0)
+        XCTAssertLessThan(pausedBytes, 512 * 1024)
+
+        manager.resumeDownload(id: id)
+        try await waitUntil(timeout: 10) {
+            manager.item(id: id)?.status == .completed || manager.item(id: id)?.status == .failed
+        }
+        let item = try XCTUnwrap(manager.item(id: id))
+        XCTAssertEqual(item.status, .completed, item.errorMessage ?? "")
+        XCTAssertEqual(item.downloadedBytes, 512 * 1024)
+        XCTAssertEqual(try URLHelpers.sha256(fileAt: XCTUnwrap(item.finalPath)), "666cd6cac48f82f1e13d89115ebd5b916a3611b4849cc1a1420b16dc9fb11c6b")
+    }
+
+    func testEmptyUnknownLengthDownloadCompletesAsEmptyFile() async throws {
+        let manager = try makeManager()
+        let id = try await manager.addDownload(urlString: url("/emptyunknown.bin").absoluteString, parts: 1, startImmediately: true)
+        try await waitUntil(timeout: 10) {
+            manager.item(id: id)?.status == .completed || manager.item(id: id)?.status == .failed
+        }
+        let item = try XCTUnwrap(manager.item(id: id))
+        XCTAssertEqual(item.status, .completed, item.errorMessage ?? "")
+        XCTAssertEqual(item.downloadedBytes, 0)
+        XCTAssertEqual(fileSize(try XCTUnwrap(item.finalPath)), 0)
+    }
+
+    func testCategorySubfolderCannotEscapeDownloadDirectory() throws {
+        let manager = try makeManager()
+        manager.settings.useCategorySubfolders = true
+        let root = manager.settings.downloadDirectory.standardizedFileURL
+        let destination = manager.destinationDirectory(for: "../Escape").standardizedFileURL
+        XCTAssertTrue(destination.path.hasPrefix(root.path + "/"), "category path must stay inside the download root")
     }
 
     func testRedirectDownloadUsesFinalURLAndContentDispositionName() async throws {

@@ -14,13 +14,13 @@ The repository contains two separately versioned desktop clients:
 
 | Client | Version source | Tag format | Current line |
 | --- | --- | --- | --- |
-| Native Swift macOS app | `project.yml` | `v0.7.5` | 0.7.x |
-| Rust/GPUI cross-platform app | `CrossPlatform/crates/*/Cargo.toml` | `crossplatform-v0.2.1` | 0.2.x |
+| Native Swift macOS app | `project.yml` | `v0.7.6` | 0.7.x |
+| Rust/GPUI cross-platform app | `CrossPlatform/crates/*/Cargo.toml` | `crossplatform-v0.2.2` | 0.2.x |
 
 For the native app update both values in `project.yml`:
 
 ```yaml
-MARKETING_VERSION: "0.7.5"
+MARKETING_VERSION: "0.7.6"
 CURRENT_PROJECT_VERSION: "15"
 ```
 
@@ -55,10 +55,10 @@ CURRENT_PROJECT_VERSION: "15"
 6. Validate native artifacts on macOS:
 
    ```sh
-   hdiutil verify dist/SwiftLoad-0.7.5.dmg
+   hdiutil verify dist/SwiftLoad-0.7.6.dmg
    unzip -t dist/SwiftLoad-macOS.zip
    codesign --verify --deep --strict dist/SwiftLoad.app
-   (cd dist && shasum -a256 -c SwiftLoad-0.7.5-SHA256SUMS.txt)
+   (cd dist && shasum -a256 -c SwiftLoad-0.7.6-SHA256SUMS.txt)
    ```
 
 7. Mount the DMG and visually inspect icon, background, `Applications` link and window layout.
@@ -69,22 +69,22 @@ CURRENT_PROJECT_VERSION: "15"
 
    ```sh
    RELEASE_COMMIT=<full-release-commit-sha>
-   git tag -a crossplatform-v0.2.1 -m "SwiftLoad CrossPlatform 0.2.1" "$RELEASE_COMMIT"
-   git tag -a v0.7.5 -m "SwiftLoad 0.7.5" "$RELEASE_COMMIT"
-   git push origin refs/tags/crossplatform-v0.2.1 refs/tags/v0.7.5
+   git tag -a crossplatform-v0.2.2 -m "SwiftLoad CrossPlatform 0.2.2" "$RELEASE_COMMIT"
+   git tag -a v0.7.6 -m "SwiftLoad 0.7.6" "$RELEASE_COMMIT"
+   git push origin refs/tags/crossplatform-v0.2.2 refs/tags/v0.7.6
    ```
 
 12. Create the cross-platform GitHub Release first. When using the GitHub CLI, pass `--verify-tag --latest=false` so the secondary client cannot accidentally become the repository Latest release. Include:
     - `SwiftLoad-CrossPlatform-linux.tar.gz`;
     - `SwiftLoad-CrossPlatform-macOS.zip`;
     - `SwiftLoad-CrossPlatform-windows.zip`;
-    - `SwiftLoad-CrossPlatform-0.2.1-SHA256SUMS.txt`;
+    - `SwiftLoad-CrossPlatform-0.2.2-SHA256SUMS.txt`;
     - platform/runtime caveats and Node.js 22+ notes.
 
 13. Create the native macOS GitHub Release second. When using the GitHub CLI, pass `--verify-tag --latest=true` so the repository Latest release is explicitly the primary macOS product. Include:
-    - `SwiftLoad-0.7.5.dmg`;
+    - `SwiftLoad-0.7.6.dmg`;
     - `SwiftLoad-macOS.zip`;
-    - `SwiftLoad-0.7.5-SHA256SUMS.txt`;
+    - `SwiftLoad-0.7.6-SHA256SUMS.txt`;
     - SHA-256 hashes in the release notes;
     - Gatekeeper/signing caveat and external dependency notes.
 
@@ -95,7 +95,7 @@ CURRENT_PROJECT_VERSION: "15"
 Native macOS artifacts:
 
 ```sh
-(cd dist && shasum -a 256 SwiftLoad-0.7.5.dmg SwiftLoad-macOS.zip > SwiftLoad-0.7.5-SHA256SUMS.txt)
+(cd dist && shasum -a 256 SwiftLoad-0.7.6.dmg SwiftLoad-macOS.zip > SwiftLoad-0.7.6-SHA256SUMS.txt)
 ```
 
 Cross-platform artifacts:
@@ -105,7 +105,7 @@ shasum -a 256 \
   SwiftLoad-CrossPlatform-linux.tar.gz \
   SwiftLoad-CrossPlatform-macOS.zip \
   SwiftLoad-CrossPlatform-windows.zip \
-  > SwiftLoad-CrossPlatform-0.2.1-SHA256SUMS.txt
+  > SwiftLoad-CrossPlatform-0.2.2-SHA256SUMS.txt
 ```
 
 ## Signing caveat

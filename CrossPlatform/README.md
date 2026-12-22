@@ -102,7 +102,7 @@ cargo build --release -p swiftload-crossplatform
 
 ## Packages
 
-Current CI-built downloads are published on the [`crossplatform-v0.2.1` release page](https://github.com/yakushevhk/Download/releases/tag/crossplatform-v0.2.1). To build locally:
+Current CI-built downloads are published on the [`crossplatform-v0.2.2` release page](https://github.com/yakushevhk/Download/releases/tag/crossplatform-v0.2.2). To build locally:
 
 ```bash
 ./scripts/package.sh
@@ -114,7 +114,7 @@ Current CI-built downloads are published on the [`crossplatform-v0.2.1` release 
 
 ### Install/run the portable packages
 
-Before installing, download `SwiftLoad-CrossPlatform-0.2.1-SHA256SUMS.txt` from the same release and compare its matching line with the artifact hash produced by `sha256sum` on Linux, `shasum -a 256` on macOS or `Get-FileHash` on Windows.
+Before installing, download `SwiftLoad-CrossPlatform-0.2.2-SHA256SUMS.txt` from the same release and compare its matching line with the artifact hash produced by `sha256sum` on Linux, `shasum -a 256` on macOS or `Get-FileHash` on Windows.
 
 - macOS: unzip the archive, move `SwiftLoad-CrossPlatform.app` somewhere writable such as `Applications`, then right-click **Open** on first launch. Builds are ad-hoc signed and not notarized.
 - Linux: extract the tarball and run `./SwiftLoad-CrossPlatform-linux/swiftload-crossplatform`. The executable uses system GTK/WebKitGTK libraries; on Debian/Ubuntu install WebKitGTK 4.1, GTK 3, XKB/ALSA runtime libraries and GStreamer playback plugins (exact package names vary by release). Without the relevant codecs, downloads still work but embedded video preview can be blank.

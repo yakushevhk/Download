@@ -75,7 +75,7 @@ fn open_url(url: &str) {
     }
     #[cfg(target_os = "windows")]
     {
-        let _ = Command::new("cmd").args(["/C", "start", "", url]).spawn();
+        let _ = Command::new("explorer").arg(url).spawn();
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
@@ -1716,9 +1716,7 @@ fn open_path(path: &Path, reveal: bool) -> Result<(), String> {
                 .arg(format!("/select,{}", path.display()))
                 .spawn()
         } else {
-            Command::new("cmd")
-                .args(["/C", "start", "", &path.display().to_string()])
-                .spawn()
+            Command::new("explorer").arg(path).spawn()
         };
         return result
             .map(|_| ())
@@ -3805,9 +3803,18 @@ fn apply_settings_form(
     if user_agent.is_empty() {
         return Err("User-Agent cannot be empty".into());
     }
+    if user_agent.chars().any(char::is_control) {
+        return Err("User-Agent cannot contain control characters".into());
+    }
     let proxy = values.proxy.trim();
-    if !proxy.is_empty() && !proxy.contains("://") {
-        return Err("Proxy must include a scheme, for example http://host:port".into());
+    if !proxy.is_empty() {
+        let valid_proxy = url::Url::parse(proxy).ok().is_some_and(|url| {
+            matches!(url.scheme(), "http" | "https" | "socks5" | "socks5h")
+                && url.host_str().is_some()
+        });
+        if !valid_proxy {
+            return Err("Proxy must be a valid http, https, socks5 or socks5h URL".into());
+        }
     }
     let video_quality = match values.video_quality.trim().to_ascii_lowercase().as_str() {
         "best" | "mp4" | "1080p" | "720p" | "audio" => {
@@ -4043,6 +4050,21 @@ mod tests {
         let mut form = valid_form();
         form.video_quality = "4k";
         assert!(apply_settings_form(&mut settings, form).is_err());
+
+        let mut settings = DownloadSettings::default();
+        let mut form = valid_form();
+        form.user_agent = "bad\nagent";
+        assert!(apply_settings_form(&mut settings, form).is_err());
+
+        let mut settings = DownloadSettings::default();
+        let mut form = valid_form();
+        form.proxy = "not-a-proxy";
+        assert!(apply_settings_form(&mut settings, form).is_err());
+        let valid_proxy_form = SettingsFormValues {
+            proxy: "socks5://127.0.0.1:1080",
+            ..valid_form()
+        };
+        assert!(apply_settings_form(&mut settings, valid_proxy_form).is_ok());
     }
 
     fn completed_item() -> DownloadItem {

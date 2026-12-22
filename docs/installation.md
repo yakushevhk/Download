@@ -9,8 +9,8 @@ This page covers the primary native macOS app. For Windows, Linux or the alterna
 
 ## Install from DMG
 
-1. Open the [SwiftLoad 0.7.5 release](https://github.com/yakushevhk/Download/releases/tag/v0.7.5).
-2. Download `SwiftLoad-0.7.5.dmg`.
+1. Open the [SwiftLoad 0.7.6 release](https://github.com/yakushevhk/Download/releases/tag/v0.7.6).
+2. Download `SwiftLoad-0.7.6.dmg`.
 3. Open the image and drag `SwiftLoad.app` to `Applications`.
 4. Eject the image.
 5. On first launch, right-click `SwiftLoad.app` and choose **Open**.
@@ -21,13 +21,13 @@ The release is ad-hoc signed and not notarized. macOS may show a Gatekeeper warn
 
 ### Verify the download
 
-Download `SwiftLoad-0.7.5-SHA256SUMS.txt` from the same release and place it beside the DMG. To verify only the DMG, run:
+Download `SwiftLoad-0.7.6-SHA256SUMS.txt` from the same release and place it beside the DMG. To verify only the DMG, run:
 
 ```sh
-grep -F 'SwiftLoad-0.7.5.dmg' SwiftLoad-0.7.5-SHA256SUMS.txt | shasum -a 256 -c -
+grep -F 'SwiftLoad-0.7.6.dmg' SwiftLoad-0.7.6-SHA256SUMS.txt | shasum -a 256 -c -
 ```
 
-If you also downloaded `SwiftLoad-macOS.zip`, place all three files in one directory and run `shasum -a 256 -c SwiftLoad-0.7.5-SHA256SUMS.txt`. Only install artifacts whose hashes match.
+If you also downloaded `SwiftLoad-macOS.zip`, place all three files in one directory and run `shasum -a 256 -c SwiftLoad-0.7.6-SHA256SUMS.txt`. Only install artifacts whose hashes match.
 
 ## Optional dependencies
 

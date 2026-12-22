@@ -3,10 +3,11 @@ use crate::model::{DownloadItem, DownloadSettings, DownloadStatus};
 use regex::Regex;
 use serde_json::Value;
 use std::fs;
-use std::io::{BufRead, BufReader};
+use std::io::{BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
@@ -249,9 +250,27 @@ fn node_supports_webtorrent(node: &Path) -> bool {
 }
 
 fn webtorrent_dependencies_installed(helper: &Path) -> bool {
-    helper
-        .parent()
-        .is_some_and(|dir| dir.join("node_modules/webtorrent/package.json").is_file())
+    let Some(dir) = helper.parent() else {
+        return false;
+    };
+    let module = dir.join("node_modules/webtorrent/package.json");
+    if module.is_file() {
+        return true;
+    }
+    let archive = dir.join("webtorrent-node_modules.tar.gz");
+    if !archive.is_file() {
+        return false;
+    }
+    let Ok(status) = Command::new("tar")
+        .arg("-xzf")
+        .arg(&archive)
+        .arg("-C")
+        .arg(dir)
+        .status()
+    else {
+        return false;
+    };
+    status.success() && module.is_file()
 }
 
 pub fn can_use_webtorrent() -> bool {
@@ -280,6 +299,7 @@ where
     let video_subtitles = settings.video_subtitles;
     let video_thumbnail = settings.video_thumbnail;
     let user_agent = settings.user_agent.as_str();
+    let mut stdin_configuration = None;
     let mut command = match item.engine {
         crate::model::DownloadEngine::YtDlp => {
             let Some(binary) = tool_path("yt-dlp").or_else(|| tool_path("yt-dlp.exe")) else {
@@ -311,11 +331,9 @@ where
             if let Some(limit) = item.speed_limit_bytes_per_second.filter(|limit| *limit > 0) {
                 command.arg("--limit-rate").arg(limit.to_string());
             }
-            for (name, value) in external_headers(&item) {
-                command.arg("--add-headers").arg(format!("{name}: {value}"));
-            }
-            if let Some(proxy) = proxy.filter(|value| !value.trim().is_empty()) {
-                command.arg("--proxy").arg(proxy);
+            if let Some(configuration) = yt_dlp_configuration(&item, proxy) {
+                stdin_configuration = Some(configuration);
+                command.arg("--config-locations").arg("-");
             }
             command.arg(&item.url);
             command
@@ -326,10 +344,19 @@ where
                     "curl is not installed or not available in PATH.".into(),
                 );
             };
-            let output = item.destination.join(&item.file_name);
+            let output = curl_temporary_path(&item);
+            if let Some(parent) = output.parent()
+                && fs::create_dir_all(parent).is_err()
+            {
+                return DownloadOutcome::Failed(
+                    "Cannot create temporary download directory".into(),
+                );
+            }
             let mut command = Command::new(binary);
             command
                 .arg("--fail")
+                .arg("--silent")
+                .arg("--show-error")
                 .arg("--location")
                 .arg("--continue-at")
                 .arg("-")
@@ -340,13 +367,12 @@ where
             if let Some(limit) = item.speed_limit_bytes_per_second.filter(|limit| *limit > 0) {
                 command.arg("--limit-rate").arg(limit.to_string());
             }
-            for (name, value) in external_headers(&item) {
-                command.arg("--header").arg(format!("{name}: {value}"));
+            if let Some(configuration) = curl_configuration(&item, proxy) {
+                stdin_configuration = Some(configuration);
+                command.arg("--config").arg("-");
+            } else {
+                command.arg(&item.url);
             }
-            if let Some(proxy) = proxy.filter(|value| !value.trim().is_empty()) {
-                command.arg("--proxy").arg(proxy);
-            }
-            command.arg(&item.url);
             command
         }
         crate::model::DownloadEngine::WebTorrent if can_use_webtorrent() => {
@@ -427,8 +453,19 @@ where
             return DownloadOutcome::Failed(format!("Cannot launch external downloader: {err}"));
         }
     };
-    if let Some(control) = control {
-        *control.lock().unwrap() = child.stdin.take();
+    match (stdin_configuration, child.stdin.take()) {
+        (Some(configuration), Some(mut stdin)) => {
+            let _ = stdin.write_all(configuration.as_bytes());
+            drop(stdin);
+            if let Some(control) = control {
+                *control.lock().unwrap() = None;
+            }
+        }
+        (_, stdin) => {
+            if let Some(control) = control {
+                *control.lock().unwrap() = stdin;
+            }
+        }
     }
     let output = Arc::new(Mutex::new(String::new()));
     let parsed = Arc::new(Mutex::new(ExternalProgress::default()));
@@ -440,29 +477,69 @@ where
         .stderr
         .take()
         .map(|stream| Box::new(stream) as Box<dyn std::io::Read + Send>);
+    let mut output_readers = Vec::new();
+    let (output_reader_done_tx, output_reader_done_rx) = channel();
     for stream in [stdout, stderr].into_iter().flatten() {
         let output = output.clone();
         let parsed = parsed.clone();
-        thread::spawn(move || {
-            for line in BufReader::new(stream).lines().map_while(Result::ok) {
-                parse_external_line(&line, &parsed);
-                let mut output = output.lock().unwrap();
-                if output.len() < 64 * 1024 {
-                    output.push_str(&line);
-                    output.push('\n');
+        let done = output_reader_done_tx.clone();
+        output_readers.push(thread::spawn(move || {
+            let mut pending = Vec::new();
+            for byte in BufReader::new(stream).bytes().map_while(Result::ok) {
+                if byte == b'\n' || byte == b'\r' {
+                    if !pending.is_empty() {
+                        let line = String::from_utf8_lossy(&pending).into_owned();
+                        parse_external_line(&line, &parsed);
+                        append_external_output(&mut output.lock().unwrap(), &line);
+                        pending.clear();
+                    }
+                } else {
+                    pending.push(byte);
                 }
             }
-        });
+            if !pending.is_empty() {
+                let line = String::from_utf8_lossy(&pending).into_owned();
+                parse_external_line(&line, &parsed);
+                append_external_output(&mut output.lock().unwrap(), &line);
+            }
+            let _ = done.send(());
+        }));
     }
+    drop(output_reader_done_tx);
 
     let mut last_update = Instant::now() - Duration::from_secs(1);
+    let mut curl_last_len = if item.engine == crate::model::DownloadEngine::Curl {
+        fs::metadata(curl_temporary_path(&item))
+            .map(|metadata| metadata.len())
+            .unwrap_or(0)
+    } else {
+        0
+    };
+    let mut curl_last_at = Instant::now();
     loop {
         if cancel.load(Ordering::Relaxed) {
             let _ = child.kill();
             let _ = child.wait();
+            wait_for_output_readers(&mut output_readers, &output_reader_done_rx);
             return DownloadOutcome::Paused;
         }
         if last_update.elapsed() >= Duration::from_millis(500) {
+            if item.engine == crate::model::DownloadEngine::Curl {
+                let len = fs::metadata(curl_temporary_path(&item))
+                    .map(|metadata| metadata.len())
+                    .unwrap_or(curl_last_len);
+                let elapsed = curl_last_at.elapsed().as_secs_f64().max(0.001);
+                let speed = if len > curl_last_len {
+                    (len - curl_last_len) as f64 / elapsed
+                } else {
+                    0.0
+                };
+                curl_last_len = len;
+                curl_last_at = Instant::now();
+                let mut guard = parsed.lock().unwrap();
+                guard.downloaded = len;
+                guard.speed = speed;
+            }
             let progress = parsed.lock().unwrap().clone();
             let output_snapshot = output.lock().unwrap().clone();
             item.external_log = output_snapshot
@@ -499,6 +576,7 @@ where
         }
         match child.try_wait() {
             Ok(Some(status)) => {
+                wait_for_output_readers(&mut output_readers, &output_reader_done_rx);
                 let progress = parsed.lock().unwrap().clone();
                 let output_text = output.lock().unwrap().clone();
                 item.external_log = output_text
@@ -525,6 +603,20 @@ where
                     } else {
                         summarize_external_failure(&tail)
                     });
+                }
+                if item.engine == crate::model::DownloadEngine::Curl {
+                    let temporary = curl_temporary_path(&item);
+                    if temporary.is_file() {
+                        let desired = item.destination.join(&item.file_name);
+                        match crate::util::move_file_without_overwrite(&temporary, &desired) {
+                            Ok(path) => item.final_path = Some(path),
+                            Err(err) => {
+                                return DownloadOutcome::Failed(format!(
+                                    "Cannot move completed download into place: {err}"
+                                ));
+                            }
+                        }
+                    }
                 }
                 item.status = DownloadStatus::Completed;
                 item.total_size = progress.total.or(item.total_size);
@@ -590,6 +682,71 @@ where
             }
         }
     }
+}
+
+fn wait_for_output_readers(readers: &mut Vec<thread::JoinHandle<()>>, done: &Receiver<()>) {
+    let deadline = Instant::now() + Duration::from_millis(750);
+    for _ in 0..readers.len() {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            break;
+        }
+        if done.recv_timeout(remaining).is_err() {
+            break;
+        }
+    }
+    readers.clear();
+}
+
+fn curl_temporary_path(item: &DownloadItem) -> PathBuf {
+    item.destination
+        .join(format!(".swiftload-{}", item.id))
+        .join("body.part")
+}
+
+fn append_external_output(output: &mut String, line: &str) {
+    output.push_str(line);
+    output.push('\n');
+    const MAX_BYTES: usize = 64 * 1024;
+    const KEEP_BYTES: usize = 48 * 1024;
+    if output.len() > MAX_BYTES {
+        let mut start = output.len() - KEEP_BYTES;
+        while !output.is_char_boundary(start) {
+            start += 1;
+        }
+        output.drain(..start);
+    }
+}
+
+fn shell_quoted(value: &str) -> String {
+    format!("'{}'", value.replace('\'', "'\"'\"'"))
+}
+
+fn yt_dlp_configuration(item: &DownloadItem, proxy: Option<&str>) -> Option<String> {
+    let mut lines = Vec::new();
+    if let Some(proxy) = proxy.filter(|value| !value.trim().is_empty()) {
+        lines.push(format!("--proxy {}", shell_quoted(proxy)));
+    }
+    lines.extend(external_headers(item).map(|(name, value)| {
+        format!(
+            "--add-headers {}",
+            shell_quoted(&format!("{name}: {value}"))
+        )
+    }));
+    (!lines.is_empty()).then(|| lines.join("\n") + "\n")
+}
+
+fn curl_configuration(item: &DownloadItem, proxy: Option<&str>) -> Option<String> {
+    let escape = |value: &str| value.replace('\\', "\\\\").replace('"', "\\\"");
+    let mut lines = vec![format!("url = \"{}\"", escape(&item.url))];
+    if let Some(proxy) = proxy.filter(|value| !value.trim().is_empty()) {
+        lines.push(format!("proxy = \"{}\"", escape(proxy)));
+    }
+    lines.extend(
+        external_headers(item)
+            .map(|(name, value)| format!("header = \"{}: {}\"", escape(name), escape(value))),
+    );
+    (!lines.is_empty()).then(|| lines.join("\n") + "\n")
 }
 
 fn external_headers(item: &DownloadItem) -> impl Iterator<Item = (&str, &str)> {

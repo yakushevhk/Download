@@ -162,9 +162,11 @@ public final class RemoteControlServer: @unchecked Sendable {
         let bodyStart = headerRange.upperBound
         guard contentLength <= data.count - bodyStart else { return nil }
         let bodyEnd = bodyStart + contentLength
+        let target = String(parts[1])
+        let path = target.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? target
         return HTTPRequest(
             method: String(parts[0]).uppercased(),
-            path: String(parts[1]),
+            path: path,
             headers: headers,
             body: data.subdata(in: bodyStart..<bodyEnd)
         )

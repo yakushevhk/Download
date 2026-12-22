@@ -23,7 +23,7 @@ curl http://127.0.0.1:46123/ping
 The cross-platform client uses the same health endpoint but returns implementation metadata instead, for example:
 
 ```json
-{"ok":true,"version":"0.2.1","app":"swiftload-crossplatform"}
+{"ok":true,"version":"0.2.2","app":"swiftload-crossplatform"}
 ```
 
 Clients should treat every successful response with `"ok":true` as healthy and ignore unknown fields.
