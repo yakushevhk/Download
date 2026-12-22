@@ -197,7 +197,7 @@ final class DownloadManagerIntegrationTests: XCTestCase {
         XCTAssertGreaterThan(pausedBytes, 0)
         XCTAssertLessThan(pausedBytes, 512 * 1024)
 
-        manager.resumeDownload(id: id)
+        await manager.startDownload(id: id)
         try await waitUntil(timeout: 10) {
             manager.item(id: id)?.status == .completed || manager.item(id: id)?.status == .failed
         }
