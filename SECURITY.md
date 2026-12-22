@@ -43,3 +43,4 @@ Reports are especially welcome for:
 - SwiftLoad has no telemetry or analytics SDK.
 - Prebuilt artifacts are ad-hoc signed and not notarized; verify release hashes and preferably build from source if you require a stricter supply chain.
 - `npm audit` can currently report the upstream `ip` advisory through `bittorrent-tracker`. SwiftLoad uses WebTorrent as a client and does not run the bundled tracker-server code path where that dependency is used; re-check this transitive advisory whenever refreshing the vendored WebTorrent archive.
+- Dependency scanning can also report the upstream `glib` `VariantStrIter` unsoundness through the Linux GTK 0.18 stack currently required by `gpui-webview`/`wry`. No direct `VariantStrIter` use exists in SwiftLoad code; upgrade the whole WebView/GTK dependency line together when `gpui-webview` supports the fixed GTK/glib series rather than patching one crate out of alignment.
