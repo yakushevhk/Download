@@ -64,23 +64,23 @@ CURRENT_PROJECT_VERSION: "15"
 7. Mount the DMG and visually inspect icon, background, `Applications` link and window layout.
 8. Launch each packaged app once and perform a smoke test; include `/ping` for the cross-platform packages.
 9. Commit the release changes with a clean working tree and push `main`.
-10. Wait for CI to finish successfully and download the CI-built release artifacts.
-11. Tag and push each client release after validating its artifacts:
+10. Wait for CI to finish successfully and download the CI-built release artifacts into a clean directory. Publish those exact artifacts rather than locally rebuilt files. Before tagging, verify the native checksum file, zip/tar readability, bundle versions and the packaged WebTorrent prebuild layout; do not publish artifacts that differ from the validated CI output.
+11. Tag and push each client release after validating its artifacts. Use annotated tags consistently and push only the intended tags:
 
    ```sh
-   git tag crossplatform-v0.2.1
-   git tag v0.7.5
-   git push origin main --tags
+   git tag -a crossplatform-v0.2.1 -m "SwiftLoad CrossPlatform 0.2.1" <release-commit>
+   git tag -a v0.7.5 -m "SwiftLoad 0.7.5" <release-commit>
+   git push origin refs/tags/crossplatform-v0.2.1 refs/tags/v0.7.5
    ```
 
-12. Create the cross-platform GitHub Release first with:
+12. Create the cross-platform GitHub Release first. When using the GitHub CLI, pass `--verify-tag --latest=false` so the secondary client cannot accidentally become the repository Latest release. Include:
     - `SwiftLoad-CrossPlatform-linux.tar.gz`;
     - `SwiftLoad-CrossPlatform-macOS.zip`;
     - `SwiftLoad-CrossPlatform-windows.zip`;
     - `SwiftLoad-CrossPlatform-0.2.1-SHA256SUMS.txt`;
     - platform/runtime caveats and Node.js 22+ notes.
 
-13. Create the native macOS GitHub Release second, so the repository's automatic “Latest” release is the primary macOS product, with:
+13. Create the native macOS GitHub Release second. When using the GitHub CLI, pass `--verify-tag --latest=true` so the repository Latest release is explicitly the primary macOS product. Include:
     - `SwiftLoad-0.7.5.dmg`;
     - `SwiftLoad-macOS.zip`;
     - `SwiftLoad-0.7.5-SHA256SUMS.txt`;

@@ -14,7 +14,7 @@ Security fixes are applied to the latest release line.
 
 Please do **not** open a public GitHub issue for a vulnerability.
 
-Use [GitHub private vulnerability reporting](https://github.com/yakushevhk/Download/security/advisories/new) for this repository when available, or contact the maintainer through the GitHub account [`yakushevhk`](https://github.com/yakushevhk) and include:
+Use [GitHub private vulnerability reporting](https://github.com/yakushevhk/Download/security/advisories/new) for this repository, or contact the maintainer through the GitHub account [`yakushevhk`](https://github.com/yakushevhk) and include:
 
 - affected client/version and operating system version;
 - reproduction steps or proof of concept;

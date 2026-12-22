@@ -32,4 +32,4 @@ cargo test --workspace
 ./scripts/package.sh
 ```
 
-CI runs formatting, Clippy and Rust tests on Ubuntu, then builds native packages on macOS, Ubuntu and Windows runners.
+CI runs formatting, Clippy and Rust tests on Ubuntu 22.04, then builds native packages on macOS, Ubuntu 22.04 and Windows runners. The manual runtime-smoke workflow checks published Linux artifacts on both the Ubuntu 22.04 compatibility baseline and the current Ubuntu runner.

@@ -118,7 +118,7 @@ It copies the app, isolates/restores Application Support state, starts the deter
 
 ## CI
 
-GitHub Actions runs the build and test suite on macOS for pushes and pull requests. CI is a correctness gate, not a replacement for manual macOS UI testing.
+GitHub Actions runs the native build/test/package suite on macOS and the Rust formatting, Clippy, test and native-package matrix on Ubuntu 22.04, macOS and Windows for pushes and pull requests. CI is a correctness gate, not a replacement for manual desktop UI testing.
 
 ## Debugging integration failures
 

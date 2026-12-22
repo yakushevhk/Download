@@ -53,8 +53,8 @@ Document browser extension filters
 
 Use the bug-report issue template and include:
 
-- macOS version and CPU architecture;
-- SwiftLoad version/build;
+- operating system/version and CPU architecture (macOS, Windows or Linux, plus desktop shell where relevant);
+- SwiftLoad or SwiftLoad CrossPlatform version/build;
 - exact URL type (HTTP, FTP, magnet, `.torrent`, video page) if safe to share;
 - reproduction steps;
 - expected and actual behavior;

@@ -4,6 +4,10 @@ All notable changes to SwiftLoad are documented here. The format is inspired by 
 
 ## [Unreleased]
 
+### Changed
+
+- Maintainer documentation now records exact post-release artifact validation, annotated-tag usage and explicit GitHub Latest-release handling; the cross-platform runtime smoke workflow covers both the Ubuntu 22.04 compatibility baseline and the current Ubuntu runner.
+
 ## [crossplatform-0.2.1] - 2026-12-22
 
 ### Fixed

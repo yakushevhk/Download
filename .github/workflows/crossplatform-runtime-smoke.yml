@@ -14,9 +14,13 @@ on:
 
 jobs:
   linux-release:
-    name: Linux release runtime smoke
-    runs-on: ubuntu-latest
+    name: Linux release runtime smoke (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-latest]
     steps:
       - name: Install runtime dependencies
         run: |
