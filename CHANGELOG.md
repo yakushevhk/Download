@@ -8,6 +8,7 @@ All notable changes to SwiftLoad are documented here. The format is inspired by 
 
 - Maintainer documentation now records exact post-release artifact validation, annotated-tag usage and explicit GitHub Latest-release handling; the cross-platform runtime smoke workflow covers both the Ubuntu 22.04 compatibility baseline and the current Ubuntu runner.
 - Security documentation now records the currently open upstream transitive dependency advisories and the safe upgrade criteria for the WebView/GTK stack.
+- The two macOS CI jobs now run serially so runner-limited accounts do not leave the primary native build queued behind the cross-platform package until GitHub cancels it.
 
 ## [crossplatform-0.2.1] - 2026-12-22
 

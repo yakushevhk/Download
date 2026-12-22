@@ -55,7 +55,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, ubuntu-22.04, windows-latest]
+        os: [ubuntu-22.04, windows-latest]
     defaults:
       run:
         shell: bash
@@ -71,10 +71,6 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y gcc g++ clang libfontconfig-dev libwayland-dev libxkbcommon-x11-dev libx11-xcb-dev libssl-dev libzstd-dev libasound2-dev libvulkan1 libwebkit2gtk-4.1-dev
-
-      - name: Install macOS universal targets
-        if: ${{ matrix.os == 'macos-latest' }}
-        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
 
       - name: Cache Cargo
         uses: actions/cache@v4
@@ -113,4 +109,44 @@ jobs:
             CrossPlatform/dist/SwiftLoad-CrossPlatform-macOS.zip
             CrossPlatform/dist/SwiftLoad-CrossPlatform-linux.tar.gz
             CrossPlatform/dist/SwiftLoad-CrossPlatform-windows.zip
+          retention-days: 14
+
+  crossplatform-macos-package:
+    name: Cross-platform package (macos-latest)
+    needs: build-test-package
+    runs-on: macos-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install macOS universal targets
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+
+      - name: Cache Cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            CrossPlatform/target
+          key: crossplatform-package-macOS-${{ hashFiles('CrossPlatform/Cargo.lock', 'CrossPlatform/Cargo.toml') }}
+          restore-keys: crossplatform-package-macOS-
+
+      - name: Package native artifact
+        run: ./scripts/package.sh
+        working-directory: CrossPlatform
+
+      - name: Upload cross-platform artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: swiftload-crossplatform-macOS
+          path: |
+            CrossPlatform/dist/SwiftLoad-CrossPlatform-macOS.zip
           retention-days: 14
