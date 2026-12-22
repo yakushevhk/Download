@@ -60,7 +60,8 @@ cp /tmp/swiftload-volume.icns "$VOLUME/.VolumeIcon.icns"
 SetFile -a C "$VOLUME" 2>/dev/null || true
 sync
 
-if ! osascript <<'APPLESCRIPT' >/dev/null 2>&1; then
+LAYOUT_SCRIPT="$(mktemp /tmp/swiftload-dmg-layout.XXXXXX.applescript)"
+cat > "$LAYOUT_SCRIPT" <<'APPLESCRIPT'
 tell application "Finder"
   tell disk "SwiftLoad"
     open
@@ -80,8 +81,25 @@ tell application "Finder"
   end tell
 end tell
 APPLESCRIPT
+osascript "$LAYOUT_SCRIPT" >/dev/null 2>&1 &
+LAYOUT_PID=$!
+LAYOUT_RUNNING=1
+for attempt in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+  LAYOUT_STAT="$(ps -o stat= -p "$LAYOUT_PID" 2>/dev/null | tr -d '[:space:]')"
+  if [ -z "$LAYOUT_STAT" ] || [[ "$LAYOUT_STAT" == Z* ]]; then
+    LAYOUT_RUNNING=0
+    break
+  fi
+  sleep 1
+done
+if [ "$LAYOUT_RUNNING" = "1" ]; then
+  kill "$LAYOUT_PID" 2>/dev/null || true
+  wait "$LAYOUT_PID" 2>/dev/null || true
+  echo "warning: Finder timed out while saving DMG window layout" >&2
+elif ! wait "$LAYOUT_PID"; then
   echo "warning: Finder did not save DMG window layout" >&2
 fi
+rm -f "$LAYOUT_SCRIPT"
 sync
 
 DETACHED=0

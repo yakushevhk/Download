@@ -13,6 +13,7 @@ All notable changes to SwiftLoad are documented here. The format is inspired by 
 - Remove + file now deletes completed multi-file torrent output directories instead of only attempting regular-file deletion, while protecting the category/destination root itself.
 - Pause All and selected pause actions now include queued downloads, preventing waiting items from being promoted immediately after active transfers pause.
 - The cross-platform macOS CI package now builds inside the primary macOS job instead of waiting for a second runner allocation that could be queue-cancelled on runner-limited accounts.
+- Native DMG packaging now bounds Finder layout automation so headless macOS runners cannot hang indefinitely; CI installs a pinned XcodeGen binary and uses the current standard Intel macOS image while arm64 runner capacity is constrained.
 
 ## [crossplatform-0.2.2] - 2026-12-22
 
