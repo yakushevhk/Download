@@ -6,7 +6,7 @@
 ./scripts/test.sh
 ```
 
-Exact pass/skip counts vary with host capabilities and optional external engines, so the CI badge is the authoritative current status. In the 2026-12-22 release verification run, the macOS suite executed **88 tests with 0 failures and 5 environment-dependent skips**, and the Linux Rust workspace suite passed; the exact packaged cross-platform build also passed the broad manual regression described below.
+The native suite currently contains **89 XCTest cases**. Exact pass/skip counts vary with host capabilities and optional external engines, so the CI badge is the authoritative current status. In the 2026-12-22 release verification run, the macOS suite passed with **0 failures**, the Linux Rust workspace suite passed, and the exact packaged cross-platform build also passed the broad manual regression described below.
 
 ## What is covered
 
