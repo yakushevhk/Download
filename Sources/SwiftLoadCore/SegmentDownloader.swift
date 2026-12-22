@@ -167,7 +167,7 @@ public final class SegmentDownloader: NSObject, URLSessionDataDelegate, @uncheck
 
     static func parseContentRange(_ value: String) -> (start: Int64, end: Int64)? {
         guard value.hasPrefix("bytes ") else { return nil }
-        let rangePart = value.dropFirst("bytes ".count).split(separator: "/").first ?? ""
+        guard let rangePart = value.dropFirst("bytes ".count).split(separator: "/").first else { return nil }
         let bounds = rangePart.split(separator: "-")
         guard bounds.count == 2,
               let start = Int64(bounds[0]),
