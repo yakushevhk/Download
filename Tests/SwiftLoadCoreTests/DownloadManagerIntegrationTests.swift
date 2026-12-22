@@ -32,6 +32,12 @@ final class DownloadManagerIntegrationTests: XCTestCase {
         XCTAssertEqual(probe.totalBytes, 512 * 1024)
     }
 
+    func testProbeFallbackAlsoVerifiesAdvertisedRangeSupport() async throws {
+        let probe = try await URLProber.probe(url: url("/headrefusedliedrange.bin"))
+        XCTAssertFalse(probe.supportsRanges)
+        XCTAssertEqual(probe.totalBytes, 512 * 1024)
+    }
+
     func testBuiltInAndCustomVideoDomainsAreCategorizedAsVideo() async throws {
         let manager = try makeManager()
         manager.settings.additionalVideoDomains = ["videos.example.org"]

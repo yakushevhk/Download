@@ -88,10 +88,9 @@ public enum URLProber {
         let contentDisposition = http.value(forHTTPHeaderField: "Content-Disposition")
         let contentType = http.value(forHTTPHeaderField: "Content-Type")
         var total = positiveLength(http.value(forHTTPHeaderField: "Content-Length"))
-        var ranges = (http.value(forHTTPHeaderField: "Accept-Ranges") ?? "").lowercased().contains("bytes")
+        let ranges = http.statusCode == 206
 
-        if http.statusCode == 206, let contentRange = http.value(forHTTPHeaderField: "Content-Range") {
-            ranges = true
+        if ranges, let contentRange = http.value(forHTTPHeaderField: "Content-Range") {
             if let parsedTotal = parseContentRangeTotal(contentRange) {
                 total = parsedTotal
             }

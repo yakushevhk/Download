@@ -90,6 +90,20 @@ class Handler(BaseHTTPRequestHandler):
             if not head_only:
                 self.wfile.write(data)
             return
+        if path == "/headrefusedliedrange.bin":
+            data = FILES["/small.bin"]
+            if head_only:
+                self.send_response(405)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            self.send_response(200)
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Content-Type", "application/octet-stream")
+            self.end_headers()
+            self.wfile.write(data)
+            return
         if path == "/proxyonly.bin":
             if self.headers.get("X-Proxy-Checked") != "yes":
                 self.send_response(403)
