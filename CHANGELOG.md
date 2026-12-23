@@ -12,6 +12,7 @@ All notable changes to SwiftLoad are documented here. The format is inspired by 
 ### Fixed
 
 - Windows completion notifications now initialize the process-wide application identity required by the Windows toast platform integration.
+- Keyboard shortcut hints in the cross-platform status bar now show platform-native `Ctrl` or `⌘` modifiers instead of the ambiguous combined `Ctrl/⌘` label.
 - `.htm` downloads now use the same safe source/text preview as `.html` downloads instead of falling through to the generic Open fallback.
 - Native DMG packaging now retries bounded transient `hdiutil` failures, clears partial outputs, prints failing-stage diagnostics, uses BSD/macOS-compatible temporary-file templates, and no longer exits through `pipefail` when the already-exited Finder process disappears during state polling.
 

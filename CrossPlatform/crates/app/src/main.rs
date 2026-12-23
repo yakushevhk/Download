@@ -350,6 +350,14 @@ fn configure_app_identity(cx: &mut App) {
     cx.set_app_identity(APP_IDENTITY_IDENTIFIER, APP_DISPLAY_NAME);
 }
 
+fn shortcut_hint_text() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "⌘+V paste · ⌘+F search · Space pause/resume · ⌘+, settings"
+    } else {
+        "Ctrl+V paste · Ctrl+F search · Space pause/resume · Ctrl+, settings"
+    }
+}
+
 fn main() {
     env_logger::init();
     #[cfg(target_os = "windows")]
@@ -3724,7 +3732,7 @@ impl SwiftLoadApp {
                         .child(transfer_summary),
                 )
             })
-            .child("Ctrl/⌘+V paste · Ctrl/⌘+F search · Space pause/resume · Ctrl/⌘+, settings")
+            .child(shortcut_hint_text())
     }
 }
 
@@ -4052,8 +4060,8 @@ mod tests {
         APP_DISPLAY_NAME, APP_IDENTITY_IDENTIFIER, SettingsFormValues, SwiftLoadAssets,
         apply_settings_form, browser_preview_file, configure_app_identity,
         extract_downloadable_urls, format_megabytes_per_second, media_preview_target,
-        parse_megabytes_per_second, safe_torrent_relative_path, speed_graph_samples,
-        text_preview_file, valid_clock,
+        parse_megabytes_per_second, safe_torrent_relative_path, shortcut_hint_text,
+        speed_graph_samples, text_preview_file, valid_clock,
     };
     use chrono::Utc;
     use gpui_kit::AssetSource;
@@ -4092,6 +4100,19 @@ mod tests {
             cx.app_identity(),
             Some((APP_IDENTITY_IDENTIFIER.into(), APP_DISPLAY_NAME.into()))
         );
+    }
+
+    #[test]
+    fn shortcut_hints_match_the_host_platform() {
+        let hint = shortcut_hint_text();
+        assert!(!hint.contains("Ctrl/⌘"));
+        if cfg!(target_os = "macos") {
+            assert!(hint.contains('⌘'));
+            assert!(!hint.contains("Ctrl"));
+        } else {
+            assert!(hint.contains("Ctrl"));
+            assert!(!hint.contains('⌘'));
+        }
     }
 
     #[test]
