@@ -1780,10 +1780,10 @@ fn open_path(path: &Path, reveal: bool) -> Result<(), String> {
             command.arg("-R");
         }
         command.arg(path);
-        return command
+        command
             .spawn()
             .map(|_| ())
-            .map_err(|err| format!("Cannot open path: {err}"));
+            .map_err(|err| format!("Cannot open path: {err}"))
     }
     #[cfg(target_os = "windows")]
     {
@@ -1794,9 +1794,9 @@ fn open_path(path: &Path, reveal: bool) -> Result<(), String> {
         } else {
             Command::new("explorer").arg(path).spawn()
         };
-        return result
+        result
             .map(|_| ())
-            .map_err(|err| format!("Cannot open path: {err}"));
+            .map_err(|err| format!("Cannot open path: {err}"))
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
