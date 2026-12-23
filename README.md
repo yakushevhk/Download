@@ -181,7 +181,7 @@ See the complete annotated gallery in [docs/feature-gallery.md](docs/feature-gal
 - Optional interception of browser downloads with filters by extension, minimum size and MIME type.
 - Popup statistics, pause-all/start-all controls and configurable local API port.
 - Page scanner finds file/media links, presents checkboxes and sends selected links to SwiftLoad in batches.
-- Localhost-only HTTP API for remote control and integrations.
+- Localhost-only HTTP API for remote control and integrations; the cross-platform client also ships the universal `swiftloadctl` terminal controller.
 
 See [the full API reference](docs/api.md) for endpoints and examples.
 

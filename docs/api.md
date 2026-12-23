@@ -144,6 +144,22 @@ curl -H 'X-SwiftLoad-Client: swiftload-macos' http://127.0.0.1:46123/diagnostics
 
 Runs or returns network diagnostics used by the in-app/browser speed-test views. Exact fields may evolve; treat the payload as diagnostic data rather than a stable schema.
 
+## swiftloadctl
+
+The cross-platform package includes `swiftloadctl`, a small command-line client for this API. It is intended for scripting and terminal-first control of an already running app:
+
+```sh
+swiftloadctl ping
+swiftloadctl add https://example.com/file.zip
+swiftloadctl list --json
+swiftloadctl pause 3d7d6a8c
+swiftloadctl speed 3d7d6a8c 1048576
+swiftloadctl pause-all
+swiftloadctl stats
+```
+
+The CLI accepts full UUIDs or unique prefixes, uses port `46123` by default, and honors `--port` or `SWIFTLOAD_PORT`. It does not replace the desktop app: the app must already be running because the CLI is a thin universal controller rather than a second download backend.
+
 ## Error format
 
 Errors use JSON with an `error` string:

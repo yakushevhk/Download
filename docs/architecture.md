@@ -7,7 +7,7 @@ This repository contains two desktop implementations that share the WebTorrent b
 - the primary native macOS client in `Sources/` (SwiftUI + `SwiftLoadCore`), described below;
 - the alternative Rust/GPUI client in `CrossPlatform/`, split into `swiftload-core` (portable engine/API) and `swiftload-crossplatform` (desktop shell); its reference-based interface contract is documented in [the GPUI design direction](crossplatform-design.md).
 
-The Swift implementation is the feature reference. The Rust implementation reuses the same `Resources/WebTorrentBridge` helper but has its own persistence, queue and UI code.
+The Swift implementation is the feature reference. The Rust implementation reuses the same `Resources/WebTorrentBridge` helper but has its own persistence, queue and UI code. Its packaged `swiftloadctl` executable is deliberately thin: it translates terminal commands into loopback API calls against the already running desktop client rather than embedding a second download backend.
 
 ## High-level shape
 

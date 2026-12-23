@@ -14,6 +14,10 @@ All notable changes to SwiftLoad are documented here. The format is inspired by 
 - `.htm` downloads now use the same safe source/text preview as `.html` downloads instead of falling through to the generic Open fallback.
 - Native DMG packaging now retries bounded transient `hdiutil` failures, clears partial outputs, prints failing-stage diagnostics, uses BSD/macOS-compatible temporary-file templates, and no longer exits through `pipefail` when the already-exited Finder process disappears during state polling.
 
+### Added
+
+- Added `swiftloadctl`, a universal cross-platform command-line controller packaged with the Rust/GPUI client. It can ping the running app, add/list downloads, show stats, pause/resume/retry/cancel/remove items by full or unique-prefix ID, run mass pause/resume and clear completed entries, change speed and priority, print stream URLs and replace expired HTTP links, with `--json` and configurable localhost port support for scripting.
+
 ### Changed
 
 - Upgraded the cross-platform GPUI Kit and WebView stack to 1.1.0, matching the current upstream GPUI Kit reference documentation.

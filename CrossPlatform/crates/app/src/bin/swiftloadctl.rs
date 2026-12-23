@@ -1,0 +1,674 @@
+use reqwest::blocking::RequestBuilder;
+use serde_json::{Value, json};
+use std::time::Duration;
+use swiftload_core::{DownloadItem, DownloadStatus, format_bytes, format_speed};
+use uuid::Uuid;
+
+const DEFAULT_PORT: u16 = 46123;
+const CLIENT_HEADER: &str = "swiftload-macos";
+
+#[derive(Debug, Clone, PartialEq)]
+enum Command {
+    Help,
+    Version,
+    Ping,
+    Add(Vec<String>),
+    List,
+    Stats,
+    Stream(String),
+    Link(String, String),
+    Action(String, String),
+    PauseAll,
+    ResumeAll,
+    ClearCompleted,
+    Speed(String, u64),
+    Priority(String, i32),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct Cli {
+    port: u16,
+    json: bool,
+    command: Command,
+}
+
+fn usage() -> &'static str {
+    "SwiftLoad command-line controller\n\nUSAGE:\n    swiftloadctl [--port PORT] [--json] <COMMAND> [ARGS]\n\nCOMMANDS:\n    ping                         Check the running app\n    add <URL> [URL...]           Add one or more downloads\n    list                         List downloads\n    stats                        Show aggregate transfer statistics\n    pause|resume|retry|cancel <ID>\n                                 Control a download\n    pause-all|resume-all           Control every matching download\n    clear-completed                Remove completed entries\n    remove <ID>                  Remove a download without deleting its file\n    speed <ID> <BYTES_PER_SEC>   Set a per-download limit; 0 clears it\n    priority <ID> <PRIORITY>     Set queue priority\n    stream <ID>                  Print the torrent stream URL when available\n    link <ID> <URL>              Replace an expired HTTP link\n    version                      Print the CLI version\n    help                         Show this help\n\nIDs may be full UUIDs or unique prefixes. The port defaults to SWIFTLOAD_PORT or 46123."
+}
+
+fn parse_args(args: &[String]) -> Result<Cli, String> {
+    let mut port = std::env::var("SWIFTLOAD_PORT")
+        .ok()
+        .and_then(|value| value.parse::<u16>().ok())
+        .unwrap_or(DEFAULT_PORT);
+    let mut json_output = false;
+    let mut positional = Vec::new();
+    let mut index = 0;
+    while index < args.len() {
+        let arg = &args[index];
+        if arg == "--json" {
+            json_output = true;
+        } else if arg == "--port" {
+            index += 1;
+            let value = args
+                .get(index)
+                .ok_or_else(|| "--port requires a value".to_string())?;
+            port = value
+                .parse()
+                .map_err(|_| format!("invalid port `{value}`"))?;
+        } else if let Some(value) = arg.strip_prefix("--port=") {
+            port = value
+                .parse()
+                .map_err(|_| format!("invalid port `{value}`"))?;
+        } else if arg == "--help" || arg == "-h" {
+            positional.insert(0, "help".into());
+        } else if arg == "--version" || arg == "-V" {
+            positional.insert(0, "version".into());
+        } else {
+            positional.push(arg.clone());
+        }
+        index += 1;
+    }
+
+    let Some(command) = positional.first().cloned() else {
+        return Err(format!("missing command\n\n{}", usage()));
+    };
+    let rest = positional.iter().skip(1).cloned().collect::<Vec<_>>();
+    let command = match command.as_str() {
+        "help" => Command::Help,
+        "version" => Command::Version,
+        "ping" => Command::Ping,
+        "add" if !rest.is_empty() => Command::Add(rest),
+        "list" => Command::List,
+        "stats" => Command::Stats,
+        "stream" if rest.len() == 1 => Command::Stream(rest[0].clone()),
+        "link" if rest.len() == 2 => Command::Link(rest[0].clone(), rest[1].clone()),
+        "speed" if rest.len() == 2 => {
+            let limit = rest[1]
+                .parse::<u64>()
+                .map_err(|_| format!("invalid speed limit `{}`", rest[1]))?;
+            Command::Speed(rest[0].clone(), limit)
+        }
+        "priority" if rest.len() == 2 => {
+            let priority = rest[1]
+                .parse::<i32>()
+                .map_err(|_| format!("invalid priority `{}`", rest[1]))?;
+            Command::Priority(rest[0].clone(), priority)
+        }
+        "pause" | "resume" | "retry" | "cancel" | "remove" if rest.len() == 1 => {
+            Command::Action(command, rest[0].clone())
+        }
+        "pause-all" if rest.is_empty() => Command::PauseAll,
+        "resume-all" if rest.is_empty() => Command::ResumeAll,
+        "clear-completed" if rest.is_empty() => Command::ClearCompleted,
+        _ => {
+            return Err(format!(
+                "invalid or incomplete command `{command}`\n\n{}",
+                usage()
+            ));
+        }
+    };
+    Ok(Cli {
+        port,
+        json: json_output,
+        command,
+    })
+}
+
+fn client() -> Result<reqwest::blocking::Client, String> {
+    reqwest::blocking::Client::builder()
+        .timeout(Duration::from_secs(8))
+        .build()
+        .map_err(|err| format!("cannot create HTTP client: {err}"))
+}
+
+fn url(port: u16, path: &str) -> String {
+    format!("http://127.0.0.1:{port}{path}")
+}
+
+fn post_json(request: RequestBuilder, value: &Value) -> RequestBuilder {
+    request
+        .header("Content-Type", "application/json")
+        .body(value.to_string())
+}
+
+fn send(request: RequestBuilder, port: u16) -> Result<Value, String> {
+    let response = request
+        .header("X-SwiftLoad-Client", CLIENT_HEADER)
+        .send()
+        .map_err(|err| {
+            if err.is_connect() {
+                format!("cannot reach SwiftLoad on 127.0.0.1:{port}; start the app or pass --port")
+            } else {
+                format!("SwiftLoad API request failed: {err}")
+            }
+        })?;
+    let status = response.status();
+    let text = response
+        .text()
+        .unwrap_or_else(|_| "{\"error\":\"cannot read response\"}".into());
+    let value = serde_json::from_str::<Value>(&text).unwrap_or_else(|_| json!({"error":text}));
+    if status.is_success() {
+        Ok(value)
+    } else {
+        Err(value
+            .get("error")
+            .and_then(Value::as_str)
+            .unwrap_or(match status.as_u16() {
+                404 => "not found",
+                409 => "download is not in a valid state for that action",
+                _ => "request failed",
+            })
+            .to_string())
+    }
+}
+
+fn get_items(client: &reqwest::blocking::Client, port: u16) -> Result<Vec<DownloadItem>, String> {
+    let value = send(client.get(url(port, "/downloads")), port)?;
+    serde_json::from_value(value).map_err(|err| format!("invalid downloads response: {err}"))
+}
+
+fn resolve_id(items: &[DownloadItem], input: &str) -> Result<Uuid, String> {
+    if let Ok(id) = Uuid::parse_str(input) {
+        if items.iter().any(|item| item.id == id) {
+            return Ok(id);
+        }
+        return Err(format!("download `{input}` was not found"));
+    }
+    let needle = input.to_ascii_lowercase();
+    if needle.len() < 2 {
+        return Err("download ID prefixes must contain at least two characters".into());
+    }
+    let matches = items
+        .iter()
+        .filter(|item| item.id.to_string().starts_with(&needle))
+        .collect::<Vec<_>>();
+    match matches.len() {
+        0 => Err(format!("download `{input}` was not found")),
+        1 => Ok(matches[0].id),
+        _ => Err(format!(
+            "download ID prefix `{input}` is ambiguous: {}",
+            matches
+                .iter()
+                .map(|item| item.id.to_string()[..8].to_string())
+                .collect::<Vec<_>>()
+                .join(", ")
+        )),
+    }
+}
+
+fn short_id(id: Uuid) -> String {
+    id.to_string()[..8].to_string()
+}
+
+fn truncate(input: &str, width: usize) -> String {
+    let count = input.chars().count();
+    if count <= width {
+        return input.into();
+    }
+    let mut output = input
+        .chars()
+        .take(width.saturating_sub(1))
+        .collect::<String>();
+    output.push('…');
+    output
+}
+
+fn status_name(status: DownloadStatus) -> &'static str {
+    match status {
+        DownloadStatus::Queued => "queued",
+        DownloadStatus::Downloading => "downloading",
+        DownloadStatus::Merging => "merging",
+        DownloadStatus::Paused => "paused",
+        DownloadStatus::WaitingRetry => "retry-waiting",
+        DownloadStatus::Completed => "completed",
+        DownloadStatus::Failed => "failed",
+        DownloadStatus::Canceled => "canceled",
+    }
+}
+
+fn list_output(items: &[DownloadItem]) -> String {
+    if items.is_empty() {
+        return "No downloads".into();
+    }
+    let mut output = format!(
+        "{:<8} {:<13} {:>6} {:>11}  NAME\n",
+        "ID", "STATUS", "PROGRESS", "SPEED"
+    );
+    for item in items {
+        let progress = format!("{:.0}%", item.progress() * 100.0);
+        output.push_str(&format!(
+            "{:<8} {:<13} {:>6} {:>11}  {}\n",
+            short_id(item.id),
+            status_name(item.status),
+            progress,
+            format_speed(item.speed_bytes_per_second),
+            truncate(item.display_name(), 72)
+        ));
+    }
+    output.trim_end().into()
+}
+
+fn stats_output(value: &Value) -> String {
+    let get_u64 = |name| value.get(name).and_then(Value::as_u64).unwrap_or(0);
+    let speed = value
+        .get("currentSpeedBytesPerSecond")
+        .and_then(Value::as_f64)
+        .unwrap_or(0.0);
+    format!(
+        "Active: {}\nCompleted: {}\nFailed: {}\nConnections: {}\nTorrent peers: {}\nSpeed: {}\nDownloaded: {}",
+        get_u64("activeDownloads"),
+        get_u64("completedDownloads"),
+        get_u64("failedDownloads"),
+        get_u64("activeConnections"),
+        get_u64("torrentPeers"),
+        format_speed(speed),
+        format_bytes(get_u64("totalBytesDownloaded"))
+    )
+}
+
+fn execute(cli: &Cli) -> Result<String, String> {
+    match &cli.command {
+        Command::Help => Ok(usage().into()),
+        Command::Version => Ok(format!("swiftloadctl {}", env!("CARGO_PKG_VERSION"))),
+        command => {
+            let client = client()?;
+            match command {
+                Command::Ping => {
+                    let value = send(client.get(url(cli.port, "/ping")), cli.port)?;
+                    if cli.json {
+                        Ok(serde_json::to_string_pretty(&value).unwrap())
+                    } else {
+                        Ok(format!(
+                            "SwiftLoad {} is running on 127.0.0.1:{}",
+                            value
+                                .get("version")
+                                .and_then(Value::as_str)
+                                .unwrap_or("unknown"),
+                            cli.port
+                        ))
+                    }
+                }
+                Command::Add(urls) => {
+                    let mut ids = Vec::new();
+                    let mut errors = Vec::new();
+                    for download_url in urls {
+                        match send(
+                            post_json(
+                                client.post(url(cli.port, "/downloads")),
+                                &json!({"url": download_url}),
+                            ),
+                            cli.port,
+                        ) {
+                            Ok(value) => {
+                                let Some(id) = value.get("id").and_then(Value::as_str) else {
+                                    errors.push((
+                                        download_url,
+                                        "SwiftLoad did not return a download ID".into(),
+                                    ));
+                                    continue;
+                                };
+                                ids.push(id.to_string());
+                            }
+                            Err(error) => errors.push((download_url, error)),
+                        }
+                    }
+                    if cli.json {
+                        let payload = json!({
+                            "ids": ids,
+                            "errors": errors.iter().map(|(url, error)| json!({"url":url,"error":error})).collect::<Vec<_>>()
+                        });
+                        if errors.is_empty() {
+                            Ok(payload.to_string())
+                        } else {
+                            Err(payload.to_string())
+                        }
+                    } else {
+                        let mut output = if ids.len() == 1 {
+                            format!("added {}", ids[0])
+                        } else if !ids.is_empty() {
+                            format!("added {} downloads\n{}", ids.len(), ids.join("\n"))
+                        } else {
+                            String::new()
+                        };
+                        if errors.is_empty() {
+                            Ok(output)
+                        } else {
+                            if !output.is_empty() {
+                                output.push('\n');
+                            }
+                            output.push_str(
+                                &errors
+                                    .iter()
+                                    .map(|(url, error)| format!("{url}: {error}"))
+                                    .collect::<Vec<_>>()
+                                    .join("\n"),
+                            );
+                            Err(output)
+                        }
+                    }
+                }
+                Command::List => {
+                    let items = get_items(&client, cli.port)?;
+                    if cli.json {
+                        serde_json::to_string_pretty(&items)
+                            .map_err(|err| format!("cannot encode downloads: {err}"))
+                    } else {
+                        Ok(list_output(&items))
+                    }
+                }
+                Command::Stats => {
+                    let value = send(client.get(url(cli.port, "/stats")), cli.port)?;
+                    if cli.json {
+                        Ok(serde_json::to_string_pretty(&value).unwrap())
+                    } else {
+                        Ok(stats_output(&value))
+                    }
+                }
+                Command::Stream(input) => {
+                    let items = get_items(&client, cli.port)?;
+                    let id = resolve_id(&items, input)?;
+                    let value = send(
+                        client.get(url(cli.port, &format!("/downloads/{id}/stream"))),
+                        cli.port,
+                    )?;
+                    if cli.json {
+                        Ok(serde_json::to_string_pretty(&value).unwrap())
+                    } else {
+                        value
+                            .get("url")
+                            .and_then(Value::as_str)
+                            .map(str::to_string)
+                            .ok_or_else(|| "stream is not available".into())
+                    }
+                }
+                Command::Link(input, replacement) => {
+                    let items = get_items(&client, cli.port)?;
+                    let id = resolve_id(&items, input)?;
+                    send(
+                        post_json(
+                            client.post(url(cli.port, &format!("/downloads/{id}/url"))),
+                            &json!({"url": replacement}),
+                        ),
+                        cli.port,
+                    )?;
+                    Ok(if cli.json {
+                        json!({"ok":true,"id":id}).to_string()
+                    } else {
+                        format!("updated link {}", short_id(id))
+                    })
+                }
+                Command::Action(action, input) => {
+                    let items = get_items(&client, cli.port)?;
+                    let id = resolve_id(&items, input)?;
+                    if action == "remove" {
+                        send(
+                            client.delete(url(cli.port, &format!("/downloads/{id}"))),
+                            cli.port,
+                        )?;
+                    } else {
+                        send(
+                            post_json(
+                                client.post(url(cli.port, &format!("/downloads/{id}/{action}"))),
+                                &json!({}),
+                            ),
+                            cli.port,
+                        )?;
+                    }
+                    Ok(if cli.json {
+                        json!({"ok":true,"id":id,"action":action}).to_string()
+                    } else {
+                        let verb = match action.as_str() {
+                            "pause" => "paused",
+                            "resume" => "resumed",
+                            "retry" => "retried",
+                            "cancel" => "canceled",
+                            "remove" => "removed",
+                            _ => "updated",
+                        };
+                        format!("{verb} {}", short_id(id))
+                    })
+                }
+                Command::PauseAll | Command::ResumeAll | Command::ClearCompleted => {
+                    let items = get_items(&client, cli.port)?;
+                    let (action, targets) = match command {
+                        Command::PauseAll => (
+                            "pause",
+                            items
+                                .iter()
+                                .filter(|item| item.status.can_pause())
+                                .map(|item| item.id)
+                                .collect::<Vec<_>>(),
+                        ),
+                        Command::ResumeAll => (
+                            "resume",
+                            items
+                                .iter()
+                                .filter(|item| item.status.can_resume())
+                                .map(|item| item.id)
+                                .collect::<Vec<_>>(),
+                        ),
+                        Command::ClearCompleted => (
+                            "remove",
+                            items
+                                .iter()
+                                .filter(|item| item.status == DownloadStatus::Completed)
+                                .map(|item| item.id)
+                                .collect::<Vec<_>>(),
+                        ),
+                        _ => unreachable!(),
+                    };
+                    let mut succeeded = 0_usize;
+                    let mut failures = Vec::new();
+                    for id in &targets {
+                        let result = if action == "remove" {
+                            send(
+                                client.delete(url(cli.port, &format!("/downloads/{id}"))),
+                                cli.port,
+                            )
+                        } else {
+                            send(
+                                post_json(
+                                    client
+                                        .post(url(cli.port, &format!("/downloads/{id}/{action}"))),
+                                    &json!({}),
+                                ),
+                                cli.port,
+                            )
+                        };
+                        match result {
+                            Ok(_) => succeeded += 1,
+                            Err(error) => failures.push(format!("{}: {error}", short_id(*id))),
+                        }
+                    }
+                    if cli.json {
+                        let payload = json!({"ok":failures.is_empty(),"action":action,"matched":targets.len(),"succeeded":succeeded,"failed":failures.len(),"errors":failures}).to_string();
+                        if failures.is_empty() {
+                            Ok(payload)
+                        } else {
+                            Err(payload)
+                        }
+                    } else if targets.is_empty() {
+                        Ok("no matching downloads".into())
+                    } else if failures.is_empty() {
+                        let noun = if targets.len() == 1 {
+                            "download"
+                        } else {
+                            "downloads"
+                        };
+                        let verb = match action {
+                            "pause" => "paused",
+                            "resume" => "resumed",
+                            _ => "removed",
+                        };
+                        Ok(format!("{verb} {succeeded} {noun}"))
+                    } else {
+                        Err(format!(
+                            "{succeeded} succeeded, {} failed\n{}",
+                            failures.len(),
+                            failures.join("\n")
+                        ))
+                    }
+                }
+                Command::Speed(input, limit) => {
+                    let items = get_items(&client, cli.port)?;
+                    let id = resolve_id(&items, input)?;
+                    send(
+                        post_json(
+                            client.post(url(cli.port, &format!("/downloads/{id}/speed"))),
+                            &json!({"bytesPerSecond": limit}),
+                        ),
+                        cli.port,
+                    )?;
+                    Ok(if cli.json {
+                        json!({"ok":true,"id":id,"bytesPerSecond":limit}).to_string()
+                    } else if *limit == 0 {
+                        format!("cleared speed limit {}", short_id(id))
+                    } else {
+                        format!("limited {} to {}/s", short_id(id), format_bytes(*limit))
+                    })
+                }
+                Command::Priority(input, priority) => {
+                    let items = get_items(&client, cli.port)?;
+                    let id = resolve_id(&items, input)?;
+                    send(
+                        post_json(
+                            client.post(url(cli.port, &format!("/downloads/{id}/priority"))),
+                            &json!({"priority": priority}),
+                        ),
+                        cli.port,
+                    )?;
+                    Ok(if cli.json {
+                        json!({"ok":true,"id":id,"priority":priority}).to_string()
+                    } else {
+                        format!("priority {} = {}", short_id(id), priority)
+                    })
+                }
+                Command::Help | Command::Version => unreachable!(),
+            }
+        }
+    }
+}
+
+fn main() {
+    let args = std::env::args().skip(1).collect::<Vec<_>>();
+    let result = parse_args(&args).and_then(|cli| execute(&cli));
+    match result {
+        Ok(output) => println!("{output}"),
+        Err(error) => {
+            eprintln!("swiftloadctl: {error}");
+            std::process::exit(1);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use swiftload_core::{ApiServer, DownloadManager};
+
+    fn args(input: &[&str]) -> Vec<String> {
+        input.iter().map(|value| value.to_string()).collect()
+    }
+
+    fn test_server() -> (ApiServer, std::path::PathBuf) {
+        let directory = std::env::temp_dir().join(format!("swiftloadctl-test-{}", Uuid::new_v4()));
+        let manager = DownloadManager::new(&directory, false).unwrap();
+        let server = ApiServer::start(manager, 0).unwrap();
+        (server, directory)
+    }
+
+    #[test]
+    fn parses_commands_and_global_options() {
+        let cli = parse_args(&args(&["--port", "1234", "--json", "pause", "abc"])).unwrap();
+        assert_eq!(cli.port, 1234);
+        assert!(cli.json);
+        assert_eq!(cli.command, Command::Action("pause".into(), "abc".into()));
+
+        let cli = parse_args(&args(&["add", "https://a", "https://b"])).unwrap();
+        assert_eq!(
+            cli.command,
+            Command::Add(vec!["https://a".into(), "https://b".into()])
+        );
+    }
+
+    #[test]
+    fn rejects_incomplete_commands() {
+        assert!(parse_args(&args(&["add"])).is_err());
+        assert!(parse_args(&args(&["speed", "abc"])).is_err());
+        assert!(parse_args(&args(&[])).is_err());
+    }
+
+    #[test]
+    fn truncates_unicode_names_without_splitting_characters() {
+        assert_eq!(truncate("abcdef", 4), "abc…");
+        assert_eq!(truncate("ééééé", 4), "ééé…");
+    }
+
+    #[test]
+    fn cli_ping_add_list_and_prefix_actions_work_against_api() {
+        let (server, directory) = test_server();
+        let port = server.port();
+
+        let ping = execute(&Cli {
+            port,
+            json: false,
+            command: Command::Ping,
+        })
+        .unwrap();
+        assert!(ping.contains("is running"));
+
+        let added = execute(&Cli {
+            port,
+            json: false,
+            command: Command::Add(vec!["http://127.0.0.1/file.bin".into()]),
+        })
+        .unwrap();
+        let id = added.strip_prefix("added ").unwrap().to_string();
+        let prefix = id[..8].to_string();
+
+        let list = execute(&Cli {
+            port,
+            json: false,
+            command: Command::List,
+        })
+        .unwrap();
+        assert!(list.contains(&prefix));
+        assert!(list.contains("file.bin"));
+
+        let paused = execute(&Cli {
+            port,
+            json: false,
+            command: Command::Action("pause".into(), prefix.clone()),
+        })
+        .unwrap();
+        assert_eq!(paused, format!("paused {prefix}"));
+
+        let resumed = execute(&Cli {
+            port,
+            json: false,
+            command: Command::Action("resume".into(), prefix.clone()),
+        })
+        .unwrap();
+        assert_eq!(resumed, format!("resumed {prefix}"));
+
+        let paused_all = execute(&Cli {
+            port,
+            json: false,
+            command: Command::PauseAll,
+        })
+        .unwrap();
+        assert_eq!(paused_all, "paused 1 download");
+
+        let stats = execute(&Cli {
+            port,
+            json: true,
+            command: Command::Stats,
+        })
+        .unwrap();
+        assert!(stats.contains("activeDownloads"));
+
+        drop(server);
+        let _ = std::fs::remove_dir_all(directory);
+    }
+}

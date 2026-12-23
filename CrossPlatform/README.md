@@ -55,6 +55,7 @@ The interface deliberately uses a simple monochrome visual language. State is co
 - Clipboard monitoring for copied HTTP/FTP/magnet URLs
 - Optional completion action: do nothing, reveal the file or open it
 - Open/reveal actions for macOS, Windows and Linux shells
+- `swiftloadctl` command-line controller for scripting and terminal-first control of the running app on every supported desktop platform
 - Keyboard-first operation on all platforms
 - Clear first-run and selection states plus validated, grouped settings
 
@@ -120,7 +121,7 @@ Before installing, download `SwiftLoad-CrossPlatform-0.2.2-SHA256SUMS.txt` from 
 - Linux: extract the tarball and run `./SwiftLoad-CrossPlatform-linux/swiftload-crossplatform`. The executable uses system GTK/WebKitGTK libraries; on Debian/Ubuntu install WebKitGTK 4.1, GTK 3, XKB/ALSA runtime libraries and GStreamer playback plugins (exact package names vary by release). Without the relevant codecs, downloads still work but embedded video preview can be blank.
 - Windows: extract the zip and run `swiftload-crossplatform.exe`. The WebView2 Runtime is required and is already present on most current Windows 10/11 systems; install Microsoft's Evergreen WebView2 Runtime if the window does not start. The portable executable is not code-signed, so SmartScreen may ask for explicit confirmation.
 
-Packages include `Resources/WebTorrentBridge` when it exists in the checkout, plus `LICENSE`, the npm bridge notices and the generated Rust dependency notices in `THIRD_PARTY_NOTICES.html`. The vendored WebTorrent archive is authoritative inside portable packages, even if a development `node_modules` directory exists in the checkout. The Rust notice inventory is reproducible with `cargo about generate about.hbs` using the checked-in `about.toml`/`about.hbs`. Build Windows artifacts on Windows (or the CI Windows runner); cross-compilation from macOS is not assumed. macOS builds are ad-hoc signed unless a signing identity is added by the packager.
+Packages include `Resources/WebTorrentBridge` when it exists in the checkout, the `swiftloadctl` command-line controller, plus `LICENSE`, the npm bridge notices and the generated Rust dependency notices in `THIRD_PARTY_NOTICES.html`. The vendored WebTorrent archive is authoritative inside portable packages, even if a development `node_modules` directory exists in the checkout. The Rust notice inventory is reproducible with `cargo about generate about.hbs` using the checked-in `about.toml`/`about.hbs`. Build Windows artifacts on Windows (or the CI Windows runner); cross-compilation from macOS is not assumed. macOS builds are ad-hoc signed unless a signing identity is added by the packager.
 
 CI runs formatting, Clippy and tests on Ubuntu 22.04, then packages native artifacts on macOS, Ubuntu 22.04 and Windows runners.
 
@@ -162,6 +163,23 @@ The app listens on `127.0.0.1:46123` by default and implements the connector API
 - `DELETE /downloads/<id>`
 
 Protected endpoints require `X-SwiftLoad-Client: swiftload-macos`. The server binds only to loopback and does not send CORS allowances to websites; the browser extension uses its extension host permissions. Per-download header values are redacted in list/detail API responses, and state/export files are written user-private on Unix. `POST /downloads` accepts `url`, `fileName`, `category`, `parts`, `headers`, `referrer`, `speedLimitBytesPerSecond` and `checksumSHA256`; an exact duplicate URL returns HTTP 409.
+
+## Command-line controller
+
+Packages also include `swiftloadctl`, a small universal CLI for controlling the already running cross-platform app through the same loopback API. It works identically on macOS, Windows and Linux; use it for shell scripts, automation, SSH sessions or terminal-first control without adding a second backend/service.
+
+```sh
+swiftloadctl ping
+swiftloadctl add https://example.com/file.zip
+swiftloadctl list
+swiftloadctl pause 3d7d6a8c
+swiftloadctl resume 3d7d6a8c
+swiftloadctl speed 3d7d6a8c 1048576
+swiftloadctl pause-all
+swiftloadctl stats
+```
+
+Commands include `add`, `list`, `stats`, `pause`, `resume`, `retry`, `cancel`, `remove`, `speed`, `priority`, `stream`, `link`, `pause-all`, `resume-all`, `clear-completed`, `ping` and `version`. IDs may be full UUIDs or unique prefixes. Use `--json` for machine-readable output and `--port` or `SWIFTLOAD_PORT` when the app uses a non-default API port. On macOS the tool is inside `SwiftLoad-CrossPlatform.app/Contents/MacOS/swiftloadctl`; on Linux and Windows it is beside the main executable. Run `swiftloadctl help` for the exact command reference.
 
 ## Keyboard shortcuts
 

@@ -24,6 +24,7 @@ copy_webtorrent_bridge() {
 case "$(uname -s)" in
   Darwin)
     binary="target/release/swiftload-crossplatform"
+    cli_binary="target/release/swiftloadctl"
     installed_targets="$(rustup target list --installed 2>/dev/null || true)"
     if printf '%s\n' "$installed_targets" | grep -qx 'aarch64-apple-darwin' && printf '%s\n' "$installed_targets" | grep -qx 'x86_64-apple-darwin' && command -v lipo >/dev/null 2>&1; then
       cargo build --release -p swiftload-crossplatform --target aarch64-apple-darwin
@@ -32,7 +33,12 @@ case "$(uname -s)" in
         target/aarch64-apple-darwin/release/swiftload-crossplatform \
         target/x86_64-apple-darwin/release/swiftload-crossplatform \
         -output target/swiftload-crossplatform-universal
+      lipo -create \
+        target/aarch64-apple-darwin/release/swiftloadctl \
+        target/x86_64-apple-darwin/release/swiftloadctl \
+        -output target/swiftloadctl-universal
       binary="target/swiftload-crossplatform-universal"
+      cli_binary="target/swiftloadctl-universal"
     else
       cargo build --release -p swiftload-crossplatform
     fi
@@ -40,6 +46,7 @@ case "$(uname -s)" in
     rm -rf "$app"
     mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
     cp "$binary" "$app/Contents/MacOS/swiftload-crossplatform"
+    cp "$cli_binary" "$app/Contents/MacOS/swiftloadctl"
     cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -90,6 +97,7 @@ PLIST
     rm -rf "$stage"
     mkdir -p "$stage/Resources"
     cp target/release/swiftload-crossplatform "$stage/"
+    cp target/release/swiftloadctl "$stage/"
     copy_webtorrent_bridge "$stage/Resources"
     cp ../LICENSE "$stage/LICENSE" 2>/dev/null || true
     cp ../THIRD_PARTY_NOTICES.md "$stage/THIRD_PARTY_NOTICES.md" 2>/dev/null || true
@@ -104,6 +112,7 @@ PLIST
     rm -rf "$stage"
     mkdir -p "$stage/Resources"
     cp target/release/swiftload-crossplatform.exe "$stage/" 2>/dev/null || cp target/release/swiftload-crossplatform "$stage/"
+    cp target/release/swiftloadctl.exe "$stage/" 2>/dev/null || cp target/release/swiftloadctl "$stage/"
     copy_webtorrent_bridge "$stage/Resources"
     cp ../LICENSE "$stage/LICENSE" 2>/dev/null || true
     cp ../THIRD_PARTY_NOTICES.md "$stage/THIRD_PARTY_NOTICES.md" 2>/dev/null || true
