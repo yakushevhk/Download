@@ -116,7 +116,7 @@ osascript "$LAYOUT_SCRIPT" >/dev/null 2>&1 &
 LAYOUT_PID=$!
 LAYOUT_RUNNING=1
 for attempt in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
-  LAYOUT_STAT="$(ps -o stat= -p "$LAYOUT_PID" 2>/dev/null | tr -d '[:space:]')"
+  LAYOUT_STAT="$( { ps -o stat= -p "$LAYOUT_PID" 2>/dev/null || true; } | tr -d '[:space:]')"
   if [ -z "$LAYOUT_STAT" ] || [[ "$LAYOUT_STAT" == Z* ]]; then
     LAYOUT_RUNNING=0
     break
