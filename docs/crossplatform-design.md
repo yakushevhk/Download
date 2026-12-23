@@ -11,7 +11,7 @@ The client uses the published `gpui-kit`/`gpui-webview` 1.1.x component stack ra
 - real retained application state with disposable element trees;
 - accessible components such as `Button`, `Input`, `Label`, `Progress`, menus and notifications;
 - semantic theme tokens instead of hard-coded per-control colors;
-- bundled Lucide iconography;
+- bundled Lucide iconography, with application-selected extra icons composed beside the default component asset bundle rather than shipping the entire 1,818-icon catalog;
 - light/dark themes through one design system;
 - keyboard and focus behavior built into components;
 - desktop-native menus and shell integration;

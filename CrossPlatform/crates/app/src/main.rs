@@ -35,6 +35,39 @@ const TRAY_PAUSE_ALL: &str = "swiftload-pause-all";
 const TRAY_RESUME_ALL: &str = "swiftload-resume-all";
 const TRAY_QUIT: &str = "swiftload-quit";
 
+gpui_kit::assets::icon_assets!(
+    SwiftLoadIcons,
+    [
+        ClipboardPaste,
+        Globe,
+        Settings,
+        List,
+        Pause,
+        Play,
+        Magnet,
+        Plus
+    ]
+);
+
+struct SwiftLoadAssets;
+
+impl AssetSource for SwiftLoadAssets {
+    fn load(&self, path: &str) -> gpui_kit::Result<Option<std::borrow::Cow<'static, [u8]>>> {
+        if let Some(bytes) = SwiftLoadIcons.load(path)? {
+            return Ok(Some(bytes));
+        }
+        gpui_kit::assets::Assets.load(path)
+    }
+
+    fn list(&self, path: &str) -> gpui_kit::Result<Vec<gpui_kit::SharedString>> {
+        let mut paths = gpui_kit::assets::Assets.list(path)?;
+        paths.extend(SwiftLoadIcons.list(path)?);
+        paths.sort();
+        paths.dedup();
+        Ok(paths)
+    }
+}
+
 actions!(
     swiftload,
     [
@@ -311,7 +344,7 @@ fn main() {
     #[cfg(not(target_os = "linux"))]
     let app = gpui_kit::application();
 
-    app.with_assets(gpui_kit::assets::Assets).run(|cx| {
+    app.with_assets(SwiftLoadAssets).run(|cx| {
         gpui_kit::init(cx);
         apply_monochrome_theme(false, cx);
         bind_keys(cx);
@@ -3997,11 +4030,12 @@ fn action_button(
 #[cfg(test)]
 mod tests {
     use super::{
-        SettingsFormValues, apply_settings_form, browser_preview_file, extract_downloadable_urls,
-        format_megabytes_per_second, media_preview_target, parse_megabytes_per_second,
-        safe_torrent_relative_path, speed_graph_samples, valid_clock,
+        SettingsFormValues, SwiftLoadAssets, apply_settings_form, browser_preview_file,
+        extract_downloadable_urls, format_megabytes_per_second, media_preview_target,
+        parse_megabytes_per_second, safe_torrent_relative_path, speed_graph_samples, valid_clock,
     };
     use chrono::Utc;
+    use gpui_kit::AssetSource;
     use std::collections::BTreeMap;
     use std::path::PathBuf;
     use swiftload_core::{
@@ -4245,5 +4279,18 @@ mod tests {
         assert!(!browser_preview_file(std::path::Path::new("page.html")));
         assert!(!browser_preview_file(std::path::Path::new("page.htm")));
         assert!(browser_preview_file(std::path::Path::new("video.mp4")));
+    }
+
+    #[test]
+    fn extra_action_icons_are_embedded() {
+        for icon in [
+            gpui_kit::assets::IconName::ClipboardPaste,
+            gpui_kit::assets::IconName::Magnet,
+            gpui_kit::assets::IconName::Pause,
+            gpui_kit::assets::IconName::Play,
+        ] {
+            let path = icon.path();
+            assert!(SwiftLoadAssets.load(&path).unwrap().is_some());
+        }
     }
 }
