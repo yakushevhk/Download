@@ -357,6 +357,7 @@ fn main() {
     let app = gpui_kit::application();
 
     app.with_assets(SwiftLoadAssets).run(|cx| {
+        cx.set_app_identity("com.yakushev.swiftload.crossplatform", "SwiftLoad");
         gpui_kit::init(cx);
         apply_monochrome_theme(false, cx);
         bind_keys(cx);

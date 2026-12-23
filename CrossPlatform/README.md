@@ -109,6 +109,8 @@ Current CI-built downloads are published on the [`crossplatform-v0.2.2` release 
 ./scripts/package.sh
 ```
 
+On Windows, run the scripts from Git Bash rather than WSL. If WSL is installed, invoke the script explicitly as `/usr/bin/bash ./scripts/package.sh` inside Git Bash so `bash` does not resolve to Windows' WSL launcher.
+
 - macOS: universal `arm64 + x86_64` `dist/SwiftLoad-CrossPlatform.app` and `SwiftLoad-CrossPlatform-macOS.zip` when both Rust targets are installed
 - Linux: x86_64 GNU/Linux `SwiftLoad-CrossPlatform-linux.tar.gz` with a portable directory layout; CI builds it on Ubuntu 22.04 for broader GNU/Linux compatibility; distributions with glibc older than 2.35 may need a source build
 - Windows: x86_64 `SwiftLoad-CrossPlatform-windows.zip` with a portable directory layout
