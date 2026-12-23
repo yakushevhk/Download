@@ -16,7 +16,7 @@ All notable changes to SwiftLoad are documented here. The format is inspired by 
 
 ### Added
 
-- Added `swiftloadctl`, a universal cross-platform command-line controller packaged with the Rust/GPUI client. It can ping the running app, add/list downloads, show stats, pause/resume/retry/cancel/remove items by full or unique-prefix ID, run mass pause/resume and clear completed entries, change speed and priority, print stream URLs and replace expired HTTP links, with `--json` and configurable localhost port support for scripting.
+- Added `swiftloadctl`, a universal cross-platform command-line controller packaged with the Rust/GPUI client. It can ping the running app, add/list downloads, show stats, pause/resume/retry/cancel/remove items by full or unique-prefix ID, run mass pause/resume and clear completed entries, change speed and priority, print stream URLs and replace expired HTTP links, with numeric batch expansion, `--json` and configurable localhost port support for scripting.
 
 ### Changed
 

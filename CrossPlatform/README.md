@@ -179,7 +179,7 @@ swiftloadctl pause-all
 swiftloadctl stats
 ```
 
-Commands include `add`, `list`, `stats`, `pause`, `resume`, `retry`, `cancel`, `remove`, `speed`, `priority`, `stream`, `link`, `pause-all`, `resume-all`, `clear-completed`, `ping` and `version`. IDs may be full UUIDs or unique prefixes. Use `--json` for machine-readable output and `--port` or `SWIFTLOAD_PORT` when the app uses a non-default API port. On macOS the tool is inside `SwiftLoad-CrossPlatform.app/Contents/MacOS/swiftloadctl`; on Linux and Windows it is beside the main executable. Run `swiftloadctl help` for the exact command reference.
+Commands include `add`, `list`, `stats`, `pause`, `resume`, `retry`, `cancel`, `remove`, `speed`, `priority`, `stream`, `link`, `pause-all`, `resume-all`, `clear-completed`, `ping` and `version`. IDs may be full UUIDs or unique prefixes. Numeric batch URL patterns such as `file[001-100].zip` expand exactly as they do in the desktop paste/add flow. Use `--json` for machine-readable output and `--port` or `SWIFTLOAD_PORT` when the app uses a non-default API port. On macOS the tool is inside `SwiftLoad-CrossPlatform.app/Contents/MacOS/swiftloadctl`; on Linux and Windows it is beside the main executable. Run `swiftloadctl help` for the exact command reference.
 
 ## Keyboard shortcuts
 

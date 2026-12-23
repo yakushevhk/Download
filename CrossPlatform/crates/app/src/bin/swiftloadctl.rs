@@ -1,7 +1,7 @@
 use reqwest::blocking::RequestBuilder;
 use serde_json::{Value, json};
 use std::time::Duration;
-use swiftload_core::{DownloadItem, DownloadStatus, format_bytes, format_speed};
+use swiftload_core::{DownloadItem, DownloadStatus, expand_batch_urls, format_bytes, format_speed};
 use uuid::Uuid;
 
 const DEFAULT_PORT: u16 = 46123;
@@ -33,7 +33,7 @@ struct Cli {
 }
 
 fn usage() -> &'static str {
-    "SwiftLoad command-line controller\n\nUSAGE:\n    swiftloadctl [--port PORT] [--json] <COMMAND> [ARGS]\n\nCOMMANDS:\n    ping                         Check the running app\n    add <URL> [URL...]           Add one or more downloads\n    list                         List downloads\n    stats                        Show aggregate transfer statistics\n    pause|resume|retry|cancel <ID>\n                                 Control a download\n    pause-all|resume-all           Control every matching download\n    clear-completed                Remove completed entries\n    remove <ID>                  Remove a download without deleting its file\n    speed <ID> <BYTES_PER_SEC>   Set a per-download limit; 0 clears it\n    priority <ID> <PRIORITY>     Set queue priority\n    stream <ID>                  Print the torrent stream URL when available\n    link <ID> <URL>              Replace an expired HTTP link\n    version                      Print the CLI version\n    help                         Show this help\n\nIDs may be full UUIDs or unique prefixes. The port defaults to SWIFTLOAD_PORT or 46123."
+    "SwiftLoad command-line controller\n\nUSAGE:\n    swiftloadctl [--port PORT] [--json] <COMMAND> [ARGS]\n\nCOMMANDS:\n    ping                         Check the running app\n    add <URL> [URL...]           Add one or more downloads\n    list                         List downloads\n    stats                        Show aggregate transfer statistics\n    pause|resume|retry|cancel <ID>\n                                 Control a download\n    pause-all|resume-all           Control every matching download\n    clear-completed                Remove completed entries\n    remove <ID>                  Remove a download without deleting its file\n    speed <ID> <BYTES_PER_SEC>   Set a per-download limit; 0 clears it\n    priority <ID> <PRIORITY>     Set queue priority\n    stream <ID>                  Print the torrent stream URL when available\n    link <ID> <URL>              Replace an expired HTTP link\n    version                      Print the CLI version\n    help                         Show this help\n\nIDs may be full UUIDs or unique prefixes. Numeric batch URL patterns such as file[001-100].zip are expanded. The port defaults to SWIFTLOAD_PORT or 46123."
 }
 
 fn parse_args(args: &[String]) -> Result<Cli, String> {
@@ -292,18 +292,19 @@ fn execute(cli: &Cli) -> Result<String, String> {
                 Command::Add(urls) => {
                     let mut ids = Vec::new();
                     let mut errors = Vec::new();
-                    for download_url in urls {
+                    for download_url in urls.iter().flat_map(|input| expand_batch_urls(input, 5000))
+                    {
                         match send(
                             post_json(
                                 client.post(url(cli.port, "/downloads")),
-                                &json!({"url": download_url}),
+                                &json!({"url": &download_url}),
                             ),
                             cli.port,
                         ) {
                             Ok(value) => {
                                 let Some(id) = value.get("id").and_then(Value::as_str) else {
                                     errors.push((
-                                        download_url,
+                                        download_url.clone(),
                                         "SwiftLoad did not return a download ID".into(),
                                     ));
                                     continue;
@@ -667,6 +668,30 @@ mod tests {
         })
         .unwrap();
         assert!(stats.contains("activeDownloads"));
+
+        let duplicate = execute(&Cli {
+            port,
+            json: false,
+            command: Command::Add(vec!["http://127.0.0.1/file.bin".into()]),
+        })
+        .unwrap_err();
+        assert!(duplicate.contains("Duplicate download URL"));
+
+        let batch = execute(&Cli {
+            port,
+            json: false,
+            command: Command::Add(vec!["http://127.0.0.1/part[001-002].bin".into()]),
+        })
+        .unwrap();
+        assert!(batch.starts_with("added 2 downloads"));
+
+        let missing = execute(&Cli {
+            port,
+            json: false,
+            command: Command::Action("pause".into(), "zz".into()),
+        })
+        .unwrap_err();
+        assert!(missing.contains("was not found"));
 
         drop(server);
         let _ = std::fs::remove_dir_all(directory);

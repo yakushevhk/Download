@@ -158,7 +158,7 @@ swiftloadctl pause-all
 swiftloadctl stats
 ```
 
-The CLI accepts full UUIDs or unique prefixes, uses port `46123` by default, and honors `--port` or `SWIFTLOAD_PORT`. It does not replace the desktop app: the app must already be running because the CLI is a thin universal controller rather than a second download backend.
+The CLI accepts full UUIDs or unique prefixes, expands the same numeric batch patterns as the desktop paste/add flow (for example `file[001-100].zip`), uses port `46123` by default, and honors `--port` or `SWIFTLOAD_PORT`. It does not replace the desktop app: the app must already be running because the CLI is a thin universal controller rather than a second download backend.
 
 ## Error format
 
