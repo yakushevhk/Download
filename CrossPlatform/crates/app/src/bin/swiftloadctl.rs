@@ -37,10 +37,13 @@ fn usage() -> &'static str {
 }
 
 fn parse_args(args: &[String]) -> Result<Cli, String> {
-    let mut port = std::env::var("SWIFTLOAD_PORT")
-        .ok()
-        .and_then(|value| value.parse::<u16>().ok())
-        .unwrap_or(DEFAULT_PORT);
+    let mut port = match std::env::var("SWIFTLOAD_PORT") {
+        Ok(value) => value
+            .parse::<u16>()
+            .map_err(|_| format!("invalid SWIFTLOAD_PORT `{value}`"))?,
+        Err(std::env::VarError::NotPresent) => DEFAULT_PORT,
+        Err(err) => return Err(format!("cannot read SWIFTLOAD_PORT: {err}")),
+    };
     let mut json_output = false;
     let mut positional = Vec::new();
     let mut index = 0;
