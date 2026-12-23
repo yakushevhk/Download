@@ -9,6 +9,11 @@ All notable changes to SwiftLoad are documented here. The format is inspired by 
 - Hardened cross-platform media preview: downloaded HTML is no longer rendered in the embedded browser and JavaScript is disabled in the remaining media/PDF WebView, preventing untrusted downloaded markup from executing or making script-driven network requests merely because a file was selected.
 - Pinned and verified the SHA-256 hashes of the six cross-platform `node-datachannel` prebuilt binaries when regenerating the vendored WebTorrent archive, so a changed upstream binary cannot be repackaged silently. The archive script now also codifies the existing intentional pruning of optional native accelerators instead of producing a larger, different layout on regeneration.
 
+### Fixed
+
+- `.htm` downloads now use the same safe source/text preview as `.html` downloads instead of falling through to the generic Open fallback.
+- Native DMG packaging now retries bounded transient `hdiutil` failures, clears partial outputs before retrying prints the failing stage/output instead of allowing macOS CI to exit silently, and uses BSD/macOS-compatible temporary-file templates.
+
 ### Changed
 
 - Upgraded the cross-platform GPUI Kit and WebView stack to 1.1.0, matching the current upstream GPUI Kit reference documentation.

@@ -19,9 +19,49 @@ cleanup() {
 }
 trap cleanup EXIT
 
+hdiutil_retry() {
+  local stage="$1"
+  shift
+  local log status attempt delay
+  log="$(mktemp /tmp/swiftload-hdiutil-${stage}.XXXXXX)"
+
+  for attempt in 1 2 3 4; do
+    echo "hdiutil ${stage}: attempt ${attempt}/4" >&2
+    if hdiutil "$@" >"$log" 2>&1; then
+      rm -f "$log"
+      return 0
+    fi
+
+    status=$?
+    echo "warning: hdiutil ${stage} attempt ${attempt} exited ${status}" >&2
+    sed 's/^/hdiutil output: /' "$log" >&2
+
+    if [ "$attempt" -lt 4 ]; then
+      case "$stage" in
+        create)
+          rm -f "$RW_DMG"
+          ;;
+        attach)
+          hdiutil detach "$VOLUME" -force -quiet >/dev/null 2>&1 || true
+          ;;
+        convert)
+          rm -f "$DMG"
+          ;;
+      esac
+      delay=$((attempt * 2))
+      sleep "$delay"
+    fi
+  done
+
+  echo "error: hdiutil ${stage} failed after 4 attempts" >&2
+  rm -f "$log"
+  return 1
+}
+
 [ -d "$APP" ] || { echo "missing $APP; run scripts/package.sh first" >&2; exit 1; }
 [ -f "$BACKGROUND" ] || { echo "missing $BACKGROUND" >&2; exit 1; }
 
+echo "preparing DMG volume icon" >&2
 mkdir -p "$ICONSET_DIR"
 cp Sources/SwiftLoad/Assets.xcassets/AppIcon.appiconset/icon_16_1x.png "$ICONSET_DIR/icon_16x16.png"
 cp Sources/SwiftLoad/Assets.xcassets/AppIcon.appiconset/icon_16_2x.png "$ICONSET_DIR/icon_16x16@2x.png"
@@ -33,34 +73,25 @@ cp Sources/SwiftLoad/Assets.xcassets/AppIcon.appiconset/icon_256_1x.png "$ICONSE
 cp Sources/SwiftLoad/Assets.xcassets/AppIcon.appiconset/icon_256_2x.png "$ICONSET_DIR/icon_256x256@2x.png"
 cp Sources/SwiftLoad/Assets.xcassets/AppIcon.appiconset/icon_512_1x.png "$ICONSET_DIR/icon_512x512.png"
 cp Sources/SwiftLoad/Assets.xcassets/AppIcon.appiconset/icon_512_2x.png "$ICONSET_DIR/icon_512x512@2x.png"
-iconutil -c icns "$ICONSET_DIR" -o /tmp/swiftload-volume.icns
+iconutil -c icns "$ICONSET_DIR" -o "$(dirname "$ICONSET_DIR")/swiftload-volume.icns"
 
 rm -f "$DMG" "$RW_DMG"
-hdiutil create -size 140m -fs HFS+ -type UDIF -volname "SwiftLoad" "$RW_DMG" >/dev/null
+hdiutil_retry create create -size 140m -fs HFS+ -type UDIF -volname "SwiftLoad" "$RW_DMG"
 hdiutil detach "$VOLUME" -quiet 2>/dev/null || true
-ATTACHED=0
-for attempt in 1 2 3 4 5; do
-  if hdiutil attach "$RW_DMG" -mountpoint "$VOLUME" -nobrowse -quiet; then
-    ATTACHED=1
-    break
-  fi
-  sleep 1
-done
-if [ "$ATTACHED" != "1" ]; then
-  echo "failed to attach temporary DMG after 5 attempts" >&2
-  exit 1
-fi
+hdiutil_retry attach attach "$RW_DMG" -mountpoint "$VOLUME" -nobrowse -quiet
 MOUNTED=1
 
+echo "populating DMG volume" >&2
 cp -R "$APP" "$VOLUME/SwiftLoad.app"
 ln -s /Applications "$VOLUME/Applications"
 mkdir -p "$VOLUME/.background"
 cp "$BACKGROUND" "$VOLUME/.background/background.png"
-cp /tmp/swiftload-volume.icns "$VOLUME/.VolumeIcon.icns"
+cp "$(dirname "$ICONSET_DIR")/swiftload-volume.icns" "$VOLUME/.VolumeIcon.icns"
 SetFile -a C "$VOLUME" 2>/dev/null || true
 sync
 
-LAYOUT_SCRIPT="$(mktemp /tmp/swiftload-dmg-layout.XXXXXX.applescript)"
+echo "saving DMG Finder layout" >&2
+LAYOUT_SCRIPT="$(mktemp /tmp/swiftload-dmg-layout.XXXXXX)"
 cat > "$LAYOUT_SCRIPT" <<'APPLESCRIPT'
 tell application "Finder"
   tell disk "SwiftLoad"
@@ -102,20 +133,12 @@ fi
 rm -f "$LAYOUT_SCRIPT"
 sync
 
-DETACHED=0
-for attempt in 1 2 3 4 5; do
-  if hdiutil detach "$VOLUME" -quiet; then
-    DETACHED=1
-    break
-  fi
-  sleep 1
-done
-if [ "$DETACHED" != "1" ]; then
-  echo "failed to detach temporary DMG after 5 attempts" >&2
-  exit 1
+if ! hdiutil_retry detach detach "$VOLUME" -quiet; then
+  echo "warning: gentle DMG detach failed; retrying with force" >&2
+  hdiutil_retry detach-force detach "$VOLUME" -force -quiet
 fi
 MOUNTED=0
-hdiutil convert "$RW_DMG" -format UDZO -imagekey zlib-level=9 -o "$DMG" >/dev/null
+hdiutil_retry convert convert "$RW_DMG" -format UDZO -imagekey zlib-level=9 -o "$DMG"
 rm -f "$RW_DMG"
-hdiutil verify "$DMG" >/dev/null
+hdiutil_retry verify verify "$DMG"
 echo "$DMG"

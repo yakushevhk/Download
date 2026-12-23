@@ -200,6 +200,18 @@ fn browser_preview_file(path: &Path) -> bool {
     )
 }
 
+fn text_preview_file(path: &Path) -> bool {
+    let extension = path
+        .extension()
+        .and_then(|value| value.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    matches!(
+        extension.as_str(),
+        "txt" | "md" | "json" | "log" | "srt" | "csv" | "xml" | "html" | "htm" | "css" | "js"
+    )
+}
+
 fn safe_torrent_relative_path(raw: &str) -> Option<PathBuf> {
     let mut output = PathBuf::new();
     for component in Path::new(raw).components() {
@@ -3347,7 +3359,7 @@ impl SwiftLoadApp {
                             .unwrap_or_default()
                             .to_ascii_lowercase();
                         let is_image = matches!(extension.as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "svg" | "avif");
-                        let is_text = matches!(extension.as_str(), "txt" | "md" | "json" | "log" | "srt" | "csv" | "xml" | "html" | "css" | "js");
+                        let is_text = text_preview_file(&path);
                         this.child(
                             div()
                                 .flex()
@@ -4032,7 +4044,8 @@ mod tests {
     use super::{
         SettingsFormValues, SwiftLoadAssets, apply_settings_form, browser_preview_file,
         extract_downloadable_urls, format_megabytes_per_second, media_preview_target,
-        parse_megabytes_per_second, safe_torrent_relative_path, speed_graph_samples, valid_clock,
+        parse_megabytes_per_second, safe_torrent_relative_path, speed_graph_samples,
+        text_preview_file, valid_clock,
     };
     use chrono::Utc;
     use gpui_kit::AssetSource;
@@ -4279,6 +4292,12 @@ mod tests {
         assert!(!browser_preview_file(std::path::Path::new("page.html")));
         assert!(!browser_preview_file(std::path::Path::new("page.htm")));
         assert!(browser_preview_file(std::path::Path::new("video.mp4")));
+    }
+
+    #[test]
+    fn html_extensions_are_text_previewed() {
+        assert!(text_preview_file(std::path::Path::new("page.html")));
+        assert!(text_preview_file(std::path::Path::new("page.htm")));
     }
 
     #[test]
