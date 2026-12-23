@@ -101,7 +101,9 @@ For a cross-platform release candidate, additionally verify the exact portable p
 - retry the completed download and confirm collision-safe output naming;
 - open settings, reject one invalid value, close settings and confirm the detail UI still responds;
 - exercise context-menu Copy URL, keyboard search/escape behavior and Open/Reveal actions;
-- complete the deterministic `.torrent` webseed fixture with Node.js 22+ and confirm nested media preview renders where platform codecs are installed.
+- complete the deterministic `.torrent` webseed fixture with Node.js 22+ and confirm nested media preview renders where platform codecs are installed;
+- exercise `swiftloadctl get`, `files`, `file ... on|off` and a human-readable speed limit such as `1.5M` against the running packaged app;
+- if browser-extension UI changed, check the popup in both light and dark browser/system schemes and exercise scan select-all/clear-selection before sending selected links.
 
 Merge-style imports intentionally deduplicate identical URLs; use replace-style import when the goal is to restore an exported list exactly.
 

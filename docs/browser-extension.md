@@ -18,13 +18,14 @@ The extension does not need a remote server. It talks only to `127.0.0.1`, defau
 
 - Context-menu action **Download with SwiftLoad** for HTTP links, magnet links, media and pages.
 - Button for sending the current page or link to SwiftLoad.
-- Page scanner for file/media links: candidates are shown with checkboxes and selected URLs are sent to SwiftLoad in batches. URLs already present in SwiftLoad are skipped and reported instead of failing as duplicate additions.
+- Page scanner for file/media links: candidates are shown with checkboxes and selected URLs are sent to SwiftLoad in batches. Select-all and clear-selection controls support large batches. URLs already present in SwiftLoad are skipped and reported instead of failing as duplicate additions.
 - Optional interception of normal browser downloads. The browser transfer is cancelled before handoff to reduce small-file races; if SwiftLoad is unavailable, the original browser download is restarted once as a fallback.
 - Interception filters by file extension, minimum file size and audio/video MIME type.
 - Configurable local API port.
 - Popup status, traffic statistics, active connection and torrent peer counts.
 - Bulk **Pause all** and **Start all** controls.
 - Badge feedback for successful or failed handoff.
+- Popup colors follow the browser/system light or dark color scheme.
 
 ## Permissions and privacy
 

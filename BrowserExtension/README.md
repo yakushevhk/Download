@@ -19,6 +19,7 @@ Full documentation: [`docs/browser-extension.md`](../docs/browser-extension.md)
 - filters by extension, minimum size and MIME type;
 - configurable local API port;
 - popup statistics and pause-all/start-all controls;
+- select-all/clear-selection batch scan controls and light/dark popup colors;
 - localhost-only host permissions plus temporary `activeTab` access for the user-invoked page scanner.
 
 ## Development checks

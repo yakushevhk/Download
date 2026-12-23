@@ -103,3 +103,11 @@ test("popup mass resume targets exactly the core resumable statuses", async () =
     "/downloads/00000000-0000-0000-0000-000000000003/resume"
   ].sort());
 });
+
+test("popup includes dark scheme variables and scan clear control", () => {
+  const html = fs.readFileSync(path.join(__dirname, "..", "popup.html"), "utf8");
+  const source = fs.readFileSync(path.join(__dirname, "..", "popup.js"), "utf8");
+  assert.match(html, /prefers-color-scheme:\s*dark/);
+  assert.match(html, /id="scan-clear"/);
+  assert.match(source, /scanClearButton\.addEventListener\("click"/);
+});

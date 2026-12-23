@@ -20,6 +20,9 @@ All notable changes to SwiftLoad are documented here. The format is inspired by 
 ### Added
 
 - Added `swiftloadctl`, a universal cross-platform command-line controller packaged with the Rust/GPUI client. It can ping the running app, add/list downloads, show stats, pause/resume/retry/cancel/remove items by full or unique-prefix ID, run mass pause/resume and clear completed entries, change speed and priority, print stream URLs and replace expired HTTP links, with numeric batch expansion, `--json` output and validated configurable localhost-port support for scripting.
+- Polished `swiftloadctl` with per-item detail output, selective torrent-file listing/inclusion control, and human-readable binary speed suffixes such as `512K` and `1.5M` in addition to raw bytes per second.
+- The cross-platform status bar now persistently shows the actual bound local API port, including the ephemeral fallback port used when the configured port is busy, plus explicit API off/unavailable states.
+- Browser-extension page scans now include a clear-selection control, and popup colors follow the browser/system light or dark color scheme.
 
 ### Changed
 

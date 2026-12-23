@@ -15,6 +15,9 @@ enum Command {
     Add(Vec<String>),
     List,
     Stats,
+    Get(String),
+    Files(String),
+    FileSelection(String, usize, bool),
     Stream(String),
     Link(String, String),
     Action(String, String),
@@ -33,7 +36,7 @@ struct Cli {
 }
 
 fn usage() -> &'static str {
-    "SwiftLoad command-line controller\n\nUSAGE:\n    swiftloadctl [--port PORT] [--json] <COMMAND> [ARGS]\n\nCOMMANDS:\n    ping                         Check the running app\n    add <URL> [URL...]           Add one or more downloads\n    list                         List downloads\n    stats                        Show aggregate transfer statistics\n    pause|resume|retry|cancel <ID>\n                                 Control a download\n    pause-all|resume-all           Control every matching download\n    clear-completed                Remove completed entries\n    remove <ID>                  Remove a download without deleting its file\n    speed <ID> <BYTES_PER_SEC>   Set a per-download limit; 0 clears it\n    priority <ID> <PRIORITY>     Set queue priority\n    stream <ID>                  Print the torrent stream URL when available\n    link <ID> <URL>              Replace an expired HTTP link\n    version                      Print the CLI version\n    help                         Show this help\n\nIDs may be full UUIDs or unique prefixes. Numeric batch URL patterns such as file[001-100].zip are expanded. The port defaults to SWIFTLOAD_PORT or 46123."
+    "SwiftLoad command-line controller\n\nUSAGE:\n    swiftloadctl [--port PORT] [--json] <COMMAND> [ARGS]\n\nCOMMANDS:\n    ping                         Check the running app\n    add <URL> [URL...]           Add one or more downloads\n    list                         List downloads\n    get <ID>                     Show download details\n    stats                        Show aggregate transfer statistics\n    pause|resume|retry|cancel <ID>\n                                 Control a download\n    pause-all|resume-all           Control every matching download\n    clear-completed                Remove completed entries\n    remove <ID>                  Remove a download without deleting its file\n    speed <ID> <LIMIT>           Set a per-download limit; 0 clears it\n                                 LIMIT is bytes/sec or uses K, M or G suffixes\n    priority <ID> <PRIORITY>     Set queue priority\n    files <ID>                   List selective torrent files\n    file <ID> <INDEX> on|off     Include or exclude a torrent file\n    stream <ID>                  Print the torrent stream URL when available\n    link <ID> <URL>              Replace an expired HTTP link\n    version                      Print the CLI version\n    help                         Show this help\n\nIDs may be full UUIDs or unique prefixes. Numeric batch URL patterns such as file[001-100].zip are expanded. The port defaults to SWIFTLOAD_PORT or 46123."
 }
 
 fn parse_port(value: &str) -> Result<u16, String> {
@@ -44,6 +47,51 @@ fn parse_port(value: &str) -> Result<u16, String> {
         return Err("port must be between 1 and 65535".into());
     }
     Ok(port)
+}
+
+fn parse_speed_limit(value: &str) -> Result<u64, String> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return Err("invalid speed limit ``".into());
+    }
+    if let Ok(bytes) = trimmed.parse::<u64>() {
+        return Ok(bytes);
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    let (number, multiplier) = [
+        ("gb", 1_u128 << 30),
+        ("mb", 1_u128 << 20),
+        ("kb", 1_u128 << 10),
+    ]
+    .into_iter()
+    .find_map(|(suffix, multiplier)| {
+        lower
+            .strip_suffix(suffix)
+            .map(|number| (number, multiplier))
+    })
+    .or_else(|| {
+        let suffix = lower.chars().last()?;
+        let multiplier = match suffix {
+            'g' => 1_u128 << 30,
+            'm' => 1_u128 << 20,
+            'k' => 1_u128 << 10,
+            _ => return None,
+        };
+        Some((&lower[..lower.len() - suffix.len_utf8()], multiplier))
+    })
+    .ok_or_else(|| format!("invalid speed limit `{value}`"))?;
+    let number = number
+        .trim()
+        .parse::<f64>()
+        .map_err(|_| format!("invalid speed limit `{value}`"))?;
+    if !number.is_finite() || number < 0.0 {
+        return Err(format!("invalid speed limit `{value}`"));
+    }
+    let bytes = (number * multiplier as f64).round();
+    if bytes > u64::MAX as f64 {
+        return Err(format!("speed limit `{value}` is too large"));
+    }
+    Ok(bytes as u64)
 }
 
 fn parse_args(args: &[String]) -> Result<Cli, String> {
@@ -94,12 +142,28 @@ fn parse_args(args: &[String]) -> Result<Cli, String> {
         "add" if !rest.is_empty() => Command::Add(rest),
         "list" => Command::List,
         "stats" => Command::Stats,
+        "get" if rest.len() == 1 => Command::Get(rest[0].clone()),
+        "files" if rest.len() == 1 => Command::Files(rest[0].clone()),
+        "file" if rest.len() == 3 => {
+            let index = rest[1]
+                .parse::<usize>()
+                .map_err(|_| format!("invalid torrent file index `{}`", rest[1]))?;
+            let selected = match rest[2].as_str() {
+                "on" => true,
+                "off" => false,
+                _ => {
+                    return Err(format!(
+                        "torrent file selection must be `on` or `off`, not `{}`",
+                        rest[2]
+                    ));
+                }
+            };
+            Command::FileSelection(rest[0].clone(), index, selected)
+        }
         "stream" if rest.len() == 1 => Command::Stream(rest[0].clone()),
         "link" if rest.len() == 2 => Command::Link(rest[0].clone(), rest[1].clone()),
         "speed" if rest.len() == 2 => {
-            let limit = rest[1]
-                .parse::<u64>()
-                .map_err(|_| format!("invalid speed limit `{}`", rest[1]))?;
+            let limit = parse_speed_limit(&rest[1])?;
             Command::Speed(rest[0].clone(), limit)
         }
         "priority" if rest.len() == 2 => {
@@ -262,6 +326,61 @@ fn list_output(items: &[DownloadItem]) -> String {
     output.trim_end().into()
 }
 
+fn detail_output(item: &DownloadItem) -> String {
+    let total = item
+        .total_size
+        .map(format_bytes)
+        .unwrap_or_else(|| "unknown".into());
+    let final_path = item
+        .final_path
+        .as_ref()
+        .map(|path| path.display().to_string())
+        .unwrap_or_else(|| "pending".into());
+    let mut output = format!(
+        "ID: {}\nName: {}\nURL: {}\nStatus: {}\nProgress: {:.1}%\nDownloaded: {} / {}\nSpeed: {}\nEngine: {:?}\nPriority: {}\nDestination: {}\nFinal path: {}",
+        item.id,
+        item.display_name(),
+        item.url,
+        status_name(item.status),
+        item.progress() * 100.0,
+        format_bytes(item.downloaded),
+        total,
+        format_speed(item.speed_bytes_per_second),
+        item.engine,
+        item.priority,
+        item.destination.display(),
+        final_path
+    );
+    if let Some(error) = item.error.as_ref().filter(|error| !error.is_empty()) {
+        output.push_str(&format!("\nError: {error}"));
+    }
+    if let Some(sha256) = item.sha256.as_ref().filter(|value| !value.is_empty()) {
+        output.push_str(&format!("\nSHA-256: {sha256}"));
+    }
+    output
+}
+
+fn files_output(item: &DownloadItem) -> String {
+    if item.torrent_files.is_empty() {
+        return "No selective torrent files".into();
+    }
+    let mut output = format!(
+        "{:<5} {:<3} {:>8} {:>11}  PATH\n",
+        "INDEX", "SEL", "PROGRESS", "SIZE"
+    );
+    for file in &item.torrent_files {
+        output.push_str(&format!(
+            "{:<5} {:<3} {:>7.0}% {:>11}  {}\n",
+            file.index,
+            if file.selected { "yes" } else { "no" },
+            file.progress() * 100.0,
+            format_bytes(file.total),
+            truncate(&file.path, 88)
+        ));
+    }
+    output.trim_end().into()
+}
+
 fn stats_output(value: &Value) -> String {
     let get_u64 = |name| value.get(name).and_then(Value::as_u64).unwrap_or(0);
     let speed = value
@@ -370,6 +489,55 @@ fn execute(cli: &Cli) -> Result<String, String> {
                     } else {
                         Ok(list_output(&items))
                     }
+                }
+                Command::Get(input) => {
+                    let items = get_items(&client, cli.port)?;
+                    let id = resolve_id(&items, input)?;
+                    let item = items
+                        .iter()
+                        .find(|item| item.id == id)
+                        .ok_or_else(|| format!("download `{input}` was not found"))?;
+                    if cli.json {
+                        serde_json::to_string_pretty(item)
+                            .map_err(|err| format!("cannot encode download: {err}"))
+                    } else {
+                        Ok(detail_output(item))
+                    }
+                }
+                Command::Files(input) => {
+                    let items = get_items(&client, cli.port)?;
+                    let id = resolve_id(&items, input)?;
+                    let item = items
+                        .iter()
+                        .find(|item| item.id == id)
+                        .ok_or_else(|| format!("download `{input}` was not found"))?;
+                    if cli.json {
+                        serde_json::to_string_pretty(&item.torrent_files)
+                            .map_err(|err| format!("cannot encode torrent files: {err}"))
+                    } else {
+                        Ok(files_output(item))
+                    }
+                }
+                Command::FileSelection(input, index, selected) => {
+                    let items = get_items(&client, cli.port)?;
+                    let id = resolve_id(&items, input)?;
+                    send(
+                        post_json(
+                            client.post(url(cli.port, &format!("/downloads/{id}/files"))),
+                            &json!({"index": index, "selected": selected}),
+                        ),
+                        cli.port,
+                    )?;
+                    Ok(if cli.json {
+                        json!({"ok":true,"id":id,"index":index,"selected":selected}).to_string()
+                    } else {
+                        format!(
+                            "{} torrent file #{} in {}",
+                            if *selected { "included" } else { "excluded" },
+                            index,
+                            short_id(id)
+                        )
+                    })
                 }
                 Command::Stats => {
                     let value = send(client.get(url(cli.port, "/stats")), cli.port)?;
@@ -604,6 +772,32 @@ mod tests {
             cli.command,
             Command::Add(vec!["https://a".into(), "https://b".into()])
         );
+
+        let cli = parse_args(&args(&["get", "abcd1234"])).unwrap();
+        assert_eq!(cli.command, Command::Get("abcd1234".into()));
+
+        let cli = parse_args(&args(&["files", "abcd1234"])).unwrap();
+        assert_eq!(cli.command, Command::Files("abcd1234".into()));
+
+        let cli = parse_args(&args(&["file", "abcd1234", "7", "off"])).unwrap();
+        assert_eq!(
+            cli.command,
+            Command::FileSelection("abcd1234".into(), 7, false)
+        );
+    }
+
+    #[test]
+    fn parses_human_readable_speed_limits() {
+        assert_eq!(parse_speed_limit("0"), Ok(0));
+        assert_eq!(parse_speed_limit("512K"), Ok(512 * 1024));
+        assert_eq!(parse_speed_limit("1.5m"), Ok(1_572_864));
+        assert_eq!(parse_speed_limit("2gb"), Ok(2 * 1024 * 1024 * 1024));
+        assert!(parse_speed_limit("fast").is_err());
+        assert!(parse_speed_limit("-1M").is_err());
+        assert!(parse_speed_limit("NaNM").is_err());
+
+        let cli = parse_args(&args(&["speed", "abcd1234", "1.5M"])).unwrap();
+        assert_eq!(cli.command, Command::Speed("abcd1234".into(), 1_572_864));
     }
 
     #[test]
@@ -613,6 +807,7 @@ mod tests {
         assert!(parse_args(&args(&[])).is_err());
         assert!(parse_args(&args(&["--port", "0", "ping"])).is_err());
         assert!(parse_args(&args(&["--port=0", "ping"])).is_err());
+        assert!(parse_args(&args(&["file", "abc", "0", "maybe"])).is_err());
     }
 
     #[test]
@@ -651,6 +846,23 @@ mod tests {
         .unwrap();
         assert!(list.contains(&prefix));
         assert!(list.contains("file.bin"));
+
+        let detail = execute(&Cli {
+            port,
+            json: false,
+            command: Command::Get(prefix.clone()),
+        })
+        .unwrap();
+        assert!(detail.contains("Name: file.bin"));
+        assert!(detail.contains("URL: http://127.0.0.1/file.bin"));
+
+        let files = execute(&Cli {
+            port,
+            json: false,
+            command: Command::Files(prefix.clone()),
+        })
+        .unwrap();
+        assert_eq!(files, "No selective torrent files");
 
         let paused = execute(&Cli {
             port,

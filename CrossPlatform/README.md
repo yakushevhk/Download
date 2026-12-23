@@ -176,12 +176,15 @@ swiftloadctl add https://example.com/file.zip
 swiftloadctl list
 swiftloadctl pause 3d7d6a8c
 swiftloadctl resume 3d7d6a8c
-swiftloadctl speed 3d7d6a8c 1048576
+swiftloadctl get 3d7d6a8c
+swiftloadctl files 3d7d6a8c
+swiftloadctl file 3d7d6a8c 0 off
+swiftloadctl speed 3d7d6a8c 1.5M
 swiftloadctl pause-all
 swiftloadctl stats
 ```
 
-Commands include `add`, `list`, `stats`, `pause`, `resume`, `retry`, `cancel`, `remove`, `speed`, `priority`, `stream`, `link`, `pause-all`, `resume-all`, `clear-completed`, `ping` and `version`. IDs may be full UUIDs or unique prefixes. Numeric batch URL patterns such as `file[001-100].zip` expand exactly as they do in the desktop paste/add flow. Use `--json` for machine-readable output and `--port` or `SWIFTLOAD_PORT` when the app uses a non-default API port. On macOS the tool is inside `SwiftLoad-CrossPlatform.app/Contents/MacOS/swiftloadctl`; on Linux and Windows it is beside the main executable. Run `swiftloadctl help` for the exact command reference.
+Commands include `add`, `list`, `get`, `stats`, `pause`, `resume`, `retry`, `cancel`, `remove`, `speed`, `priority`, `files`, `file`, `stream`, `link`, `pause-all`, `resume-all`, `clear-completed`, `ping` and `version`. IDs may be full UUIDs or unique prefixes. Speed limits accept bytes per second or binary `K`/`M`/`G` suffixes such as `512K` and `1.5M`. `files` lists selective torrent-file progress and `file <ID> <INDEX> on|off` changes inclusion through the same API as the desktop torrent detail pane. Numeric batch URL patterns such as `file[001-100].zip` expand exactly as they do in the desktop paste/add flow. Use `--json` for machine-readable output and `--port` or `SWIFTLOAD_PORT` when the app uses a non-default API port. On macOS the tool is inside `SwiftLoad-CrossPlatform.app/Contents/MacOS/swiftloadctl`; on Linux and Windows it is beside the main executable. Run `swiftloadctl help` for the exact command reference.
 
 ## Keyboard shortcuts
 

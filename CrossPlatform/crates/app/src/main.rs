@@ -358,6 +358,16 @@ fn shortcut_hint_text() -> &'static str {
     }
 }
 
+fn api_footer_text(enabled: bool, actual_port: Option<u16>) -> String {
+    if !enabled {
+        "API off".into()
+    } else if let Some(port) = actual_port {
+        format!("API :{port}")
+    } else {
+        "API unavailable".into()
+    }
+}
+
 fn main() {
     env_logger::init();
     #[cfg(target_os = "windows")]
@@ -3703,6 +3713,10 @@ impl SwiftLoadApp {
         } else {
             format!("{active_count} active · {}", format_speed(total_speed))
         };
+        let api_summary = api_footer_text(
+            self.snapshot.settings.remote_control_enabled,
+            self._api.as_ref().map(ApiServer::port),
+        );
 
         div()
             .flex()
@@ -3732,6 +3746,7 @@ impl SwiftLoadApp {
                         .child(transfer_summary),
                 )
             })
+            .child(api_summary)
             .child(shortcut_hint_text())
     }
 }
@@ -4058,7 +4073,7 @@ fn action_button(
 mod tests {
     use super::{
         APP_DISPLAY_NAME, APP_IDENTITY_IDENTIFIER, SettingsFormValues, SwiftLoadAssets,
-        apply_settings_form, browser_preview_file, configure_app_identity,
+        api_footer_text, apply_settings_form, browser_preview_file, configure_app_identity,
         extract_downloadable_urls, format_megabytes_per_second, media_preview_target,
         parse_megabytes_per_second, safe_torrent_relative_path, shortcut_hint_text,
         speed_graph_samples, text_preview_file, valid_clock,
@@ -4100,6 +4115,14 @@ mod tests {
             cx.app_identity(),
             Some((APP_IDENTITY_IDENTIFIER.into(), APP_DISPLAY_NAME.into()))
         );
+    }
+
+    #[test]
+    fn api_footer_shows_the_actual_bound_port() {
+        assert_eq!(api_footer_text(true, Some(46123)), "API :46123");
+        assert_eq!(api_footer_text(true, Some(51234)), "API :51234");
+        assert_eq!(api_footer_text(true, None), "API unavailable");
+        assert_eq!(api_footer_text(false, None), "API off");
     }
 
     #[test]

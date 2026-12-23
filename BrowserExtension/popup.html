@@ -3,29 +3,33 @@
 <head>
   <meta charset="utf-8">
   <style>
+    :root { color-scheme: light dark; --bg: #f7f9fc; --fg: #101828; --panel: white; --border: #d7dee8; --input-border: #b8c2cf; --muted: #666; --button-bg: #e5ebf3; --button-hover: #d9e2ed; --primary-bg: #101828; --primary-fg: white; --primary-hover: #243146; --ok-bg: #dff5df; --ok-fg: #176b22; --bad-bg: #ffe4e1; --bad-fg: #8c1d18; }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg: #0f141b; --fg: #e6ebf2; --panel: #171e27; --border: #344052; --input-border: #4a5668; --muted: #9aa7b8; --button-bg: #26303d; --button-hover: #334052; --primary-bg: #e6ebf2; --primary-fg: #101828; --primary-hover: white; --ok-bg: #17351f; --ok-fg: #8fd695; --bad-bg: #44201e; --bad-fg: #ff9d94; }
+    }
     html { margin: 0; padding: 0; }
-    body { width: 330px; max-height: 580px; overflow-y: auto; box-sizing: border-box; margin: 0; font: 13px -apple-system, BlinkMacSystemFont, sans-serif; padding: 14px; background: #f7f9fc; color: #101828; }
+    body { width: 330px; max-height: 580px; overflow-y: auto; box-sizing: border-box; margin: 0; font: 13px -apple-system, BlinkMacSystemFont, sans-serif; padding: 14px; background: var(--bg); color: var(--fg); }
     .header { display: flex; align-items: center; gap: 9px; margin-bottom: 10px; }
     .header img { width: 28px; height: 28px; border-radius: 7px; }
     h1 { font-size: 16px; margin: 0; }
     label { display: flex; gap: 8px; align-items: center; margin: 10px 0; }
-    input[type="text"], input[type="number"] { width: 100%; box-sizing: border-box; padding: 6px; border: 1px solid #b8c2cf; border-radius: 6px; background: white; color: #101828; }
+    input[type="text"], input[type="number"] { width: 100%; box-sizing: border-box; padding: 6px; border: 1px solid var(--input-border); border-radius: 6px; background: var(--panel); color: var(--fg); }
     input[type="number"] { width: 80px; }
-    .caption { color: #666; font-size: 11px; margin: -5px 0 8px; }
-    #status { padding: 7px 9px; border-radius: 7px; background: white; border: 1px solid #d7dee8; }
-    #status.ok { background: #dff5df; color: #176b22; }
-    #status.bad { background: #ffe4e1; color: #8c1d18; }
-    button { width: 100%; padding: 7px 10px; margin-top: 8px; border: 0; border-radius: 7px; background: #e5ebf3; color: #101828; font-weight: 600; cursor: pointer; }
-    button:hover { background: #d9e2ed; }
-    button.primary { background: #101828; color: white; }
-    button.primary:hover { background: #243146; }
+    .caption { color: var(--muted); font-size: 11px; margin: -5px 0 8px; }
+    #status { padding: 7px 9px; border-radius: 7px; background: var(--panel); border: 1px solid var(--border); }
+    #status.ok { background: var(--ok-bg); color: var(--ok-fg); }
+    #status.bad { background: var(--bad-bg); color: var(--bad-fg); }
+    button { width: 100%; padding: 7px 10px; margin-top: 8px; border: 0; border-radius: 7px; background: var(--button-bg); color: var(--fg); font-weight: 600; cursor: pointer; }
+    button:hover { background: var(--button-hover); }
+    button.primary { background: var(--primary-bg); color: var(--primary-fg); }
+    button.primary:hover { background: var(--primary-hover); }
     .button-row { display: flex; gap: 8px; }
     .button-row button { margin-top: 8px; flex: 1; min-width: 0; white-space: normal; }
-    #scan-panel { margin-top: 9px; border: 1px solid #d7dee8; border-radius: 7px; padding: 7px; background: white; }
+    #scan-panel { margin-top: 9px; border: 1px solid var(--border); border-radius: 7px; padding: 7px; background: var(--panel); }
     #scan-list { max-height: 148px; overflow: auto; margin-top: 5px; }
     .scan-item { display: flex; gap: 6px; align-items: flex-start; font-size: 11px; margin: 4px 0; word-break: break-all; }
     .scan-item input { margin-top: 2px; }
-    .scan-item small { color: #666; display: block; }
+    .scan-item small { color: var(--muted); display: block; }
   </style>
 </head>
 <body>
@@ -48,6 +52,7 @@
     <div id="scan-list"></div>
     <div class="button-row">
       <button id="scan-select-all">Выбрать все</button>
+      <button id="scan-clear">Снять выбор</button>
       <button id="send-selected" class="primary">Скачать выбранные</button>
     </div>
   </div>

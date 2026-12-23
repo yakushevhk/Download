@@ -11,6 +11,7 @@ const scanPanel = document.getElementById("scan-panel");
 const scanSummary = document.getElementById("scan-summary");
 const scanList = document.getElementById("scan-list");
 const scanSelectAllButton = document.getElementById("scan-select-all");
+const scanClearButton = document.getElementById("scan-clear");
 const sendSelectedButton = document.getElementById("send-selected");
 const diagnosticsButton = document.getElementById("diagnostics");
 const pauseAllButton = document.getElementById("pause-all");
@@ -264,6 +265,12 @@ scanLinksButton.addEventListener("click", async () => {
 scanSelectAllButton.addEventListener("click", () => {
   scanList.querySelectorAll('input[type="checkbox"]').forEach((checkbox) => {
     checkbox.checked = true;
+  });
+});
+
+scanClearButton.addEventListener("click", () => {
+  scanList.querySelectorAll('input[type="checkbox"]').forEach((checkbox) => {
+    checkbox.checked = false;
   });
 });
 
