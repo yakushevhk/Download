@@ -82,7 +82,7 @@ PLIST
     codesign --force --deep --sign - "$app" >/dev/null 2>&1 || true
     rm -f dist/SwiftLoad-CrossPlatform-macOS.zip
     (cd dist && zip -qry SwiftLoad-CrossPlatform-macOS.zip SwiftLoad-CrossPlatform.app)
-    shasum -a256 dist/SwiftLoad-CrossPlatform-macOS.zip
+    (cd dist && shasum -a256 SwiftLoad-CrossPlatform-macOS.zip | tee SwiftLoad-CrossPlatform-macOS.zip.sha256)
     ;;
   Linux)
     cargo build --release -p swiftload-crossplatform
@@ -96,7 +96,7 @@ PLIST
     cp THIRD_PARTY_NOTICES.html "$stage/THIRD_PARTY_NOTICES.html" 2>/dev/null || true
     rm -f dist/SwiftLoad-CrossPlatform-linux.tar.gz
     tar -C dist -czf dist/SwiftLoad-CrossPlatform-linux.tar.gz SwiftLoad-CrossPlatform-linux
-    sha256sum dist/SwiftLoad-CrossPlatform-linux.tar.gz
+    (cd dist && sha256sum SwiftLoad-CrossPlatform-linux.tar.gz | tee SwiftLoad-CrossPlatform-linux.tar.gz.sha256)
     ;;
   MINGW*|MSYS*|CYGWIN*)
     cargo build --release -p swiftload-crossplatform
@@ -115,9 +115,9 @@ PLIST
       (cd dist && python3 -m zipfile -c SwiftLoad-CrossPlatform-windows.zip SwiftLoad-CrossPlatform-windows) 2>/dev/null || (cd dist && python -m zipfile -c SwiftLoad-CrossPlatform-windows.zip SwiftLoad-CrossPlatform-windows)
     fi
     if command -v shasum >/dev/null 2>&1; then
-      shasum -a256 dist/SwiftLoad-CrossPlatform-windows.zip
+      (cd dist && shasum -a256 SwiftLoad-CrossPlatform-windows.zip | tee SwiftLoad-CrossPlatform-windows.zip.sha256)
     else
-      sha256sum dist/SwiftLoad-CrossPlatform-windows.zip
+      (cd dist && sha256sum SwiftLoad-CrossPlatform-windows.zip | tee SwiftLoad-CrossPlatform-windows.zip.sha256)
     fi
     ;;
 esac

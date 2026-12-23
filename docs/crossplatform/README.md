@@ -5,6 +5,7 @@ The alternative GPUI/Rust client lives in [`CrossPlatform/`](../../CrossPlatform
 ## Documentation map
 
 - [CrossPlatform README](../../CrossPlatform/README.md) — features, screenshots, build, packaging, API and shortcuts
+- [GPUI design direction](../crossplatform-design.md) — how GPUI Kit and Spotifast UX principles map to the client
 - [Root README](../../README.md) — primary Swift client, download links and feature gallery
 - [API reference](../api.md) — connector API concepts shared by both clients
 - [Architecture](../architecture.md) — primary Swift architecture; the Rust workspace has its own crate layout documented in its README
@@ -32,4 +33,4 @@ cargo test --workspace
 ./scripts/package.sh
 ```
 
-CI runs formatting, Clippy and Rust tests on Ubuntu 22.04, then builds native packages on macOS, Ubuntu 22.04 and Windows runners. The manual runtime-smoke workflow checks published Linux artifacts on both the Ubuntu 22.04 compatibility baseline and the current Ubuntu runner.
+CI runs formatting, Clippy and Rust tests on Ubuntu 22.04, then builds native packages on macOS, Ubuntu 22.04 and Windows runners. The manual runtime-smoke workflow verifies published artifact SHA-256 hashes, then checks Linux artifacts on both the Ubuntu 22.04 compatibility baseline and the current Ubuntu runner plus the Windows artifact on Windows.

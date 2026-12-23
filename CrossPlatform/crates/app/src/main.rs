@@ -1,13 +1,14 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
 use chrono::Utc;
+use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::label::Label;
 use gpui_kit::component::menu::{ContextMenuExt, PopupMenuItem};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::progress::Progress;
-use gpui_kit::component::{ActiveTheme, IconName, Sizable, Theme, ThemeMode, WindowExt as _};
+use gpui_kit::component::{ActiveTheme, Sizable, Theme, ThemeMode, WindowExt as _};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use gpui_webview::WebView;
@@ -163,8 +164,6 @@ fn browser_preview_file(path: &Path) -> bool {
             | "ogg"
             | "flac"
             | "pdf"
-            | "html"
-            | "htm"
     )
 }
 
@@ -787,7 +786,11 @@ impl SwiftLoadApp {
             );
         });
 
-        let media_webview = match WebView::build(wry::WebViewBuilder::new(), window, cx) {
+        let media_webview = match WebView::build(
+            wry::WebViewBuilder::new().with_javascript_disabled(),
+            window,
+            cx,
+        ) {
             Ok(view) => {
                 let view = cx.new(|_| view);
                 view.update(cx, |view, _| view.hide());
@@ -2197,6 +2200,7 @@ impl SwiftLoadApp {
             .child(
                 Button::new("paste-add")
                     .outline()
+                    .icon(IconName::ClipboardPaste)
                     .label("Paste")
                     .on_click(cx.listener(|this, _, window, cx| {
                         if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
@@ -2207,6 +2211,7 @@ impl SwiftLoadApp {
             .child(
                 Button::new("copy-site")
                     .outline()
+                    .icon(IconName::Globe)
                     .label("Copy site")
                     .on_click(cx.listener(|this, _, _, cx| this.start_site_copy(cx))),
             )
@@ -2214,6 +2219,11 @@ impl SwiftLoadApp {
             .child(
                 Button::new("settings-toggle")
                     .ghost()
+                    .icon(if self.show_settings {
+                        IconName::List
+                    } else {
+                        IconName::Settings
+                    })
                     .label(if self.show_settings {
                         "Details"
                     } else {
@@ -2315,6 +2325,7 @@ impl SwiftLoadApp {
                                     Button::new(format!("row-pause-{id}"))
                                         .small()
                                         .ghost()
+                                        .icon(IconName::Pause)
                                         .label("Pause")
                                         .on_click(cx.listener(move |this, _, _, cx| {
                                             this.manager.pause(id);
@@ -2328,6 +2339,7 @@ impl SwiftLoadApp {
                                     Button::new(format!("row-resume-{id}"))
                                         .small()
                                         .ghost()
+                                        .icon(IconName::Play)
                                         .label("Resume")
                                         .on_click(cx.listener(move |this, _, _, cx| {
                                             this.manager.resume(id);
@@ -2842,6 +2854,7 @@ impl SwiftLoadApp {
                             .child(
                                 Button::new("empty-paste-add")
                                     .primary()
+                                    .icon(IconName::ClipboardPaste)
                                     .label("Paste link")
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         if let Some(text) =
@@ -2854,6 +2867,7 @@ impl SwiftLoadApp {
                             .child(
                                 Button::new("empty-add-torrent")
                                     .outline()
+                                    .icon(IconName::Magnet)
                                     .label("Add torrent")
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.pick_torrent_file(cx)
@@ -3597,6 +3611,39 @@ impl SwiftLoadApp {
     }
 
     fn render_footer(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+        let active_items = self
+            .snapshot
+            .items
+            .iter()
+            .filter(|item| item.status.is_active())
+            .collect::<Vec<_>>();
+        let active_count = active_items.len();
+        let total_speed = active_items
+            .iter()
+            .map(|item| item.speed_bytes_per_second)
+            .sum::<f64>();
+        let active_total = active_items
+            .iter()
+            .filter_map(|item| item.total_size)
+            .fold(0_u64, u64::saturating_add);
+        let active_downloaded = active_items
+            .iter()
+            .filter_map(|item| item.total_size.map(|total| item.downloaded.min(total)))
+            .fold(0_u64, u64::saturating_add);
+        let aggregate_progress = if active_total > 0 {
+            (active_downloaded as f32 / active_total as f32).clamp(0.0, 1.0) * 100.0
+        } else {
+            0.0
+        };
+        let transfer_summary = if active_total > 0 {
+            format!(
+                "{active_count} active · {aggregate_progress:.0}% · {}",
+                format_speed(total_speed)
+            )
+        } else {
+            format!("{active_count} active · {}", format_speed(total_speed))
+        };
+
         div()
             .flex()
             .items_center()
@@ -3608,6 +3655,23 @@ impl SwiftLoadApp {
             .text_xs()
             .text_color(cx.theme().muted_foreground)
             .child(div().flex_1().child(self.status_message.clone()))
+            .when(active_count > 0, |this| {
+                this.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            div().w(px(110.)).child(
+                                Progress::new("aggregate-transfer-progress")
+                                    .small()
+                                    .color(cx.theme().foreground)
+                                    .value(aggregate_progress),
+                            ),
+                        )
+                        .child(transfer_summary),
+                )
+            })
             .child("Ctrl/⌘+V paste · Ctrl/⌘+F search · Space pause/resume · Ctrl/⌘+, settings")
     }
 }
@@ -3933,7 +3997,7 @@ fn action_button(
 #[cfg(test)]
 mod tests {
     use super::{
-        SettingsFormValues, apply_settings_form, extract_downloadable_urls,
+        SettingsFormValues, apply_settings_form, browser_preview_file, extract_downloadable_urls,
         format_megabytes_per_second, media_preview_target, parse_megabytes_per_second,
         safe_torrent_relative_path, speed_graph_samples, valid_clock,
     };
@@ -4174,5 +4238,12 @@ mod tests {
     fn torrent_preview_paths_cannot_escape_the_download_directory() {
         assert!(safe_torrent_relative_path("../evil.mp4").is_none());
         assert!(safe_torrent_relative_path("nested/video.mp4").is_some());
+    }
+
+    #[test]
+    fn html_files_are_not_browser_previewed() {
+        assert!(!browser_preview_file(std::path::Path::new("page.html")));
+        assert!(!browser_preview_file(std::path::Path::new("page.htm")));
+        assert!(browser_preview_file(std::path::Path::new("video.mp4")));
     }
 }

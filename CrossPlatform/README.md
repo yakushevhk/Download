@@ -2,7 +2,7 @@
 
 SwiftLoad CrossPlatform is the alternative desktop client in this repository. The native Swift/SwiftUI application remains the primary macOS product; this Rust implementation uses [GPUI Kit](https://gpui-kit.com/) to run on macOS, Windows and Linux from one codebase.
 
-The interface deliberately uses a simple monochrome visual language. State is communicated through typography, position, progress shape and motion rather than accent colors.
+The interface deliberately uses a simple monochrome visual language. State is communicated through typography, position, progress shape and motion rather than accent colors. The reference-to-product mapping is documented in [the GPUI design direction](../docs/crossplatform-design.md).
 
 ![SwiftLoad CrossPlatform main window](../docs/screenshots/crossplatform/main-light.png)
 
@@ -41,12 +41,12 @@ The interface deliberately uses a simple monochrome visual language. State is co
 - Stream button opens the WebTorrent HTTP stream while downloading for cinema-style playback in the system/browser player
 - Video-site downloads through `yt-dlp` with the same broad domain support as the primary client
 - FTP/FTPS downloads through `curl`, including resume/collision-safe output names
-- Embedded browser-backed media preview for video/audio/HTML plus inline image/text previews; PDF preview appears where the platform WebView includes PDF support, and other file types open in the system viewer
+- Embedded browser-backed media preview for video/audio with JavaScript disabled, plus inline image/text/source previews; PDF preview appears where the platform WebView includes PDF support, downloaded HTML is shown as source rather than executed, and other file types open in the system viewer
 
 ### Desktop integration
 
-- Monochrome light/dark theme
-- Transfer list, detail pane, live speed graph, interactive segment map and torrent piece map
+- Monochrome light/dark theme with Lucide iconography and semantic GPUI Kit components
+- Transfer list, detail pane, live speed graph, interactive segment map, torrent piece map and live aggregate progress/throughput in the bottom status bar
 - Multi-select with plain click, platform-convention toggle click, Shift ranges and mass pause/resume/retry/priority/remove actions
 - Drag-and-drop queue reordering in queue sort mode; equal-priority queued items start in visible queue order
 - Row quick actions, right-click context menu, sorting modes, completion/failure notifications and engine-log display/copying
@@ -102,7 +102,7 @@ cargo build --release -p swiftload-crossplatform
 
 ## Packages
 
-Current CI-built downloads are published on the [`crossplatform-v0.2.3` release page](https://github.com/yakushevhk/Download/releases/tag/crossplatform-v0.2.3). To build locally:
+Current CI-built downloads are published on the [`crossplatform-v0.2.2` release page](https://github.com/yakushevhk/Download/releases/tag/crossplatform-v0.2.2). To build locally:
 
 ```bash
 ./scripts/package.sh
@@ -114,7 +114,7 @@ Current CI-built downloads are published on the [`crossplatform-v0.2.3` release 
 
 ### Install/run the portable packages
 
-Before installing, download `SwiftLoad-CrossPlatform-0.2.3-SHA256SUMS.txt` from the same release and compare its matching line with the artifact hash produced by `sha256sum` on Linux, `shasum -a 256` on macOS or `Get-FileHash` on Windows.
+Before installing, download `SwiftLoad-CrossPlatform-0.2.2-SHA256SUMS.txt` from the same release and compare its matching line with the artifact hash produced by `sha256sum` on Linux, `shasum -a 256` on macOS or `Get-FileHash` on Windows.
 
 - macOS: unzip the archive, move `SwiftLoad-CrossPlatform.app` somewhere writable such as `Applications`, then right-click **Open** on first launch. Builds are ad-hoc signed and not notarized.
 - Linux: extract the tarball and run `./SwiftLoad-CrossPlatform-linux/swiftload-crossplatform`. The executable uses system GTK/WebKitGTK libraries; on Debian/Ubuntu install WebKitGTK 4.1, GTK 3, XKB/ALSA runtime libraries and GStreamer playback plugins (exact package names vary by release). Without the relevant codecs, downloads still work but embedded video preview can be blank.

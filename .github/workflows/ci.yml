@@ -27,10 +27,7 @@ jobs:
           unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
           (cd "$RUNNER_TEMP/xcodegen" && ./install.sh /usr/local)
 
-      - name: Build Debug
-        run: ./scripts/build.sh
-
-      - name: Run tests
+      - name: Run tests (also builds the debug app and test bundle)
         run: ./scripts/test.sh
 
       - name: Build release package
@@ -80,6 +77,7 @@ jobs:
           name: swiftload-crossplatform-macOS
           path: |
             CrossPlatform/dist/SwiftLoad-CrossPlatform-macOS.zip
+            CrossPlatform/dist/SwiftLoad-CrossPlatform-macOS.zip.sha256
           retention-days: 14
 
   crossplatform-native-packages:
@@ -141,6 +139,60 @@ jobs:
           name: swiftload-crossplatform-${{ runner.os }}
           path: |
             CrossPlatform/dist/SwiftLoad-CrossPlatform-macOS.zip
+            CrossPlatform/dist/SwiftLoad-CrossPlatform-macOS.zip.sha256
             CrossPlatform/dist/SwiftLoad-CrossPlatform-linux.tar.gz
+            CrossPlatform/dist/SwiftLoad-CrossPlatform-linux.tar.gz.sha256
             CrossPlatform/dist/SwiftLoad-CrossPlatform-windows.zip
+            CrossPlatform/dist/SwiftLoad-CrossPlatform-windows.zip.sha256
+          retention-days: 14
+
+  crossplatform-checksums:
+    name: Combine cross-platform release checksums
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    needs: [build-test-package, crossplatform-native-packages]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download cross-platform artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: swiftload-crossplatform-*
+          path: artifacts
+
+      - name: Build combined SHA256SUMS
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(sed -n 's/^version = "\(.*\)"/\1/p' CrossPlatform/crates/app/Cargo.toml | head -1)"
+          test -n "$version"
+          mkdir -p checksums
+          for artifact in \
+            SwiftLoad-CrossPlatform-linux.tar.gz \
+            SwiftLoad-CrossPlatform-macOS.zip \
+            SwiftLoad-CrossPlatform-windows.zip
+          do
+            source_file="$(find artifacts -type f -name "$artifact" | head -1)"
+            if [ -z "$source_file" ]; then
+              echo "missing CI artifact: $artifact" >&2
+              exit 1
+            fi
+            cp "$source_file" "checksums/$artifact"
+          done
+          (
+            cd checksums
+            sha256sum \
+              SwiftLoad-CrossPlatform-linux.tar.gz \
+              SwiftLoad-CrossPlatform-macOS.zip \
+              SwiftLoad-CrossPlatform-windows.zip \
+              > "SwiftLoad-CrossPlatform-${version}-SHA256SUMS.txt"
+            cat "SwiftLoad-CrossPlatform-${version}-SHA256SUMS.txt"
+          )
+
+      - name: Upload combined checksums
+        uses: actions/upload-artifact@v4
+        with:
+          name: swiftload-crossplatform-sha256sums
+          path: checksums/SwiftLoad-CrossPlatform-*-SHA256SUMS.txt
           retention-days: 14

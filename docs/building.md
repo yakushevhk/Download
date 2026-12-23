@@ -78,7 +78,7 @@ To refresh WebTorrent dependencies deliberately, update `package.json`/`package-
 ./scripts/build_webtorrent_bridge_archive.sh
 ```
 
-Review the lockfile and archive diff before committing such an update.
+Review the lockfile and archive diff before committing such an update. The script verifies each downloaded `node-datachannel` prebuild against pinned SHA-256 hashes; a mismatch is a deliberate stop for audit/review, not an error to bypass. Optional accelerator prebuilds are deliberately pruned except for the macOS binaries used by the primary client plus any rebuilt host `utp-native` binary; do not "fix" their absence without reviewing the larger binary supply-chain surface.
 
 ## Code signing and notarization
 

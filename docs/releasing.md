@@ -17,6 +17,8 @@ The repository contains two separately versioned desktop clients:
 | Native Swift macOS app | `project.yml` | `v0.7.6` | 0.7.x |
 | Rust/GPUI cross-platform app | `CrossPlatform/crates/*/Cargo.toml` | `crossplatform-v0.2.3` | 0.2.x |
 
+The tag examples below use the in-tree next cross-platform version (currently 0.2.3). Public install documentation must continue to name the newest release that is actually published until the new tag and assets exist.
+
 For the native app update both values in `project.yml`:
 
 ```yaml
@@ -64,7 +66,7 @@ CURRENT_PROJECT_VERSION: "16"
 7. Mount the DMG and visually inspect icon, background, `Applications` link and window layout.
 8. Launch each packaged app once and perform a smoke test; include `/ping` for the cross-platform packages.
 9. Commit the release changes with a clean working tree and push `main`.
-10. Wait for CI to finish successfully and download the CI-built release artifacts into a clean directory. Publish those exact artifacts rather than locally rebuilt files. Before tagging, verify the native checksum file, zip/tar readability, bundle versions and the packaged WebTorrent prebuild layout; do not publish artifacts that differ from the validated CI output.
+10. Wait for CI to finish successfully and download the CI-built release artifacts into a clean directory. Publish those exact artifacts rather than locally rebuilt files. Use the `swiftload-crossplatform-sha256sums` CI artifact as the combined cross-platform checksum file after confirming its three hashes match the exact downloaded Linux, macOS and Windows packages. Before tagging, verify the native checksum file, zip/tar readability, bundle versions and the packaged WebTorrent prebuild layout; do not publish artifacts that differ from the validated CI output.
 11. Tag and push each client release after validating its artifacts. Use annotated tags consistently and push only the intended tags:
 
    ```sh
@@ -98,7 +100,7 @@ Native macOS artifacts:
 (cd dist && shasum -a 256 SwiftLoad-0.7.6.dmg SwiftLoad-macOS.zip > SwiftLoad-0.7.6-SHA256SUMS.txt)
 ```
 
-Cross-platform artifacts:
+Cross-platform artifacts are normally hashed by CI. Each native package step also writes a sibling `.sha256` file, and the `crossplatform-checksums` job combines the three exact CI artifacts into `SwiftLoad-CrossPlatform-<version>-SHA256SUMS.txt`. The manual equivalent is:
 
 ```sh
 shasum -a 256 \

@@ -4,6 +4,19 @@ All notable changes to SwiftLoad are documented here. The format is inspired by 
 
 ## [Unreleased]
 
+### Security
+
+- Hardened cross-platform media preview: downloaded HTML is no longer rendered in the embedded browser and JavaScript is disabled in the remaining media/PDF WebView, preventing untrusted downloaded markup from executing or making script-driven network requests merely because a file was selected.
+- Pinned and verified the SHA-256 hashes of the six cross-platform `node-datachannel` prebuilt binaries when regenerating the vendored WebTorrent archive, so a changed upstream binary cannot be repackaged silently. The archive script now also codifies the existing intentional pruning of optional native accelerators instead of producing a larger, different layout on regeneration.
+
+### Changed
+
+- Upgraded the cross-platform GPUI Kit and WebView stack to 1.1.0, matching the current upstream GPUI Kit reference documentation.
+- Added Lucide iconography to primary GPUI actions and a live aggregate progress/speed strip in the transfer status bar, following the information-dense desktop UX direction of GPUI Kit and Spotifast without changing the monochrome design language.
+- Corrected public cross-platform download links to the published 0.2.2 release; the in-tree 0.2.3 line was never tagged or released.
+- CI now treats the native macOS test action as the debug build instead of compiling the same debug app twice.
+- Cross-platform packaging writes per-artifact `.sha256` files, CI assembles a combined cross-platform SHA256SUMS artifact, and runtime smoke tests verify downloaded release artifacts before launching them.
+
 ## [crossplatform-0.2.3] - 2026-12-22
 
 ### Fixed

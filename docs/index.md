@@ -11,7 +11,9 @@
 - [Feature gallery](feature-gallery.md)
 - [Benchmarks and resource usage](benchmarks.md)
 - [Cross-platform client](crossplatform/README.md)
+- [Cross-platform GPUI design direction](crossplatform-design.md)
 - [Architecture](architecture.md)
+- [Repository audit, 2026-12-23](audit-2026-12-23.md)
 - [Release process](releasing.md)
 
 Project policies live in the repository root:

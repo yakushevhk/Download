@@ -6,11 +6,11 @@ on:
       release_tag:
         description: Cross-platform release tag to smoke-test
         required: true
-        default: crossplatform-v0.2.3
+        default: crossplatform-v0.2.2
       expected_version:
         description: Version expected in the /ping response
         required: true
-        default: "0.2.3"
+        default: "0.2.2"
 
 jobs:
   linux-release:
@@ -27,8 +27,13 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y xvfb curl gcc g++ clang libfontconfig-dev libwayland-dev libxkbcommon-x11-dev libx11-xcb-dev libssl-dev libzstd-dev libasound2-dev libvulkan1 libwebkit2gtk-4.1-dev
 
-      - name: Download public Linux artifact
-        run: curl -fL -o linux.tar.gz https://github.com/yakushevhk/Download/releases/download/${{ inputs.release_tag }}/SwiftLoad-CrossPlatform-linux.tar.gz
+      - name: Download public Linux artifact and checksums
+        run: |
+          curl -fL -o linux.tar.gz https://github.com/yakushevhk/Download/releases/download/${{ inputs.release_tag }}/SwiftLoad-CrossPlatform-linux.tar.gz
+          curl -fL -o checksums.txt https://github.com/yakushevhk/Download/releases/download/${{ inputs.release_tag }}/SwiftLoad-CrossPlatform-${{ inputs.expected_version }}-SHA256SUMS.txt
+
+      - name: Verify Linux artifact SHA-256
+        run: grep -E '[[:space:]]SwiftLoad-CrossPlatform-linux\.tar\.gz$' checksums.txt | sha256sum -c -
 
       - name: Run app under Xvfb and poll local API
         shell: bash
@@ -63,9 +68,21 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
-      - name: Download public Windows artifact
+      - name: Download public Windows artifact and checksums
         shell: pwsh
-        run: Invoke-WebRequest -Uri https://github.com/yakushevhk/Download/releases/download/${{ inputs.release_tag }}/SwiftLoad-CrossPlatform-windows.zip -OutFile windows.zip
+        run: |
+          Invoke-WebRequest -Uri https://github.com/yakushevhk/Download/releases/download/${{ inputs.release_tag }}/SwiftLoad-CrossPlatform-windows.zip -OutFile windows.zip
+          Invoke-WebRequest -Uri https://github.com/yakushevhk/Download/releases/download/${{ inputs.release_tag }}/SwiftLoad-CrossPlatform-${{ inputs.expected_version }}-SHA256SUMS.txt -OutFile checksums.txt
+
+      - name: Verify Windows artifact SHA-256
+        shell: pwsh
+        run: |
+          $line = Get-Content checksums.txt | Where-Object { $_ -match '[ \t]+SwiftLoad-CrossPlatform-windows\.zip$' }
+          if (-not $line) { Write-Host 'Windows artifact missing from SHA256SUMS'; exit 1 }
+          $expected = ($line -split '\s+')[0].ToLowerInvariant()
+          $actual = (Get-FileHash windows.zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actual -ne $expected) { Write-Host "SHA-256 mismatch: expected $expected, got $actual"; exit 1 }
+          Write-Host "SHA-256 verified: $actual"
 
       - name: Run app and poll local API
         shell: pwsh
