@@ -129,6 +129,13 @@ jobs:
         run: cargo test --workspace
         working-directory: CrossPlatform
 
+      - name: Browser extension tests
+        if: ${{ matrix.os == 'ubuntu-22.04' }}
+        run: |
+          node --check BrowserExtension/popup.js
+          node --check BrowserExtension/background.js
+          node --test BrowserExtension/tests/popup.test.js
+
       - name: Package native artifact
         run: ./scripts/package.sh
         working-directory: CrossPlatform

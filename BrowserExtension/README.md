@@ -21,6 +21,14 @@ Full documentation: [`docs/browser-extension.md`](../docs/browser-extension.md)
 - popup statistics and pause-all/start-all controls;
 - localhost-only host permissions plus temporary `activeTab` access for the user-invoked page scanner.
 
+## Development checks
+
+```sh
+node --check BrowserExtension/popup.js
+node --check BrowserExtension/background.js
+node --test BrowserExtension/tests/popup.test.js
+```
+
 ## Safari
 
 ```sh

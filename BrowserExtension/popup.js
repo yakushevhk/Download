@@ -17,6 +17,8 @@ const pauseAllButton = document.getElementById("pause-all");
 const resumeAllButton = document.getElementById("resume-all");
 
 const SWIFTLOAD_CLIENT_HEADER = { "X-SwiftLoad-Client": "swiftload-macos" };
+const PAUSABLE_STATUSES = ["waiting", "downloading", "scheduled"];
+const RESUMABLE_STATUSES = ["paused", "failed", "scheduled"];
 
 const DEFAULT_SETTINGS = {
   apiPort: 46123,
@@ -132,8 +134,8 @@ async function performMassAction(action, statuses, label) {
   }
 }
 
-pauseAllButton.addEventListener("click", () => performMassAction("pause", ["downloading", "merging", "verifying"], "Поставлено на паузу"));
-resumeAllButton.addEventListener("click", () => performMassAction("resume", ["waiting", "scheduled", "paused", "failed"], "Запущено"));
+pauseAllButton.addEventListener("click", () => performMassAction("pause", PAUSABLE_STATUSES, "Поставлено на паузу"));
+resumeAllButton.addEventListener("click", () => performMassAction("resume", RESUMABLE_STATUSES, "Запущено"));
 
 diagnosticsButton.addEventListener("click", async () => {
   diagnosticsButton.disabled = true;
