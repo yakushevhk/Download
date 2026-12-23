@@ -16,6 +16,7 @@ All notable changes to SwiftLoad are documented here. The format is inspired by 
 - Browser-extension pause-all/resume-all controls now target the exact core transfer statuses; queued/scheduled downloads are no longer skipped by pause-all and queued downloads are no longer sent invalid resume requests.
 - `.htm` downloads now use the same safe source/text preview as `.html` downloads instead of falling through to the generic Open fallback.
 - Native DMG packaging now retries bounded transient `hdiutil` failures, clears partial outputs, prints failing-stage diagnostics, uses BSD/macOS-compatible temporary-file templates, and no longer exits through `pipefail` when the already-exited Finder process disappears during state polling.
+- The primary macOS CI timeout now covers a cold-cache universal Rust build instead of canceling the cross-platform package step at 45 minutes.
 
 ### Added
 
