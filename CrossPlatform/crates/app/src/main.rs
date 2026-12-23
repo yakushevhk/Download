@@ -30,6 +30,8 @@ use tray_icon::menu::{
 use tray_icon::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use uuid::Uuid;
 
+const APP_IDENTITY_IDENTIFIER: &str = "com.yakushev.swiftload.crossplatform";
+const APP_DISPLAY_NAME: &str = "SwiftLoad";
 const TRAY_SHOW: &str = "swiftload-show";
 const TRAY_PAUSE_ALL: &str = "swiftload-pause-all";
 const TRAY_RESUME_ALL: &str = "swiftload-resume-all";
@@ -344,6 +346,10 @@ fn build_tray_icon() -> Option<TrayIcon> {
     }
 }
 
+fn configure_app_identity(cx: &mut App) {
+    cx.set_app_identity(APP_IDENTITY_IDENTIFIER, APP_DISPLAY_NAME);
+}
+
 fn main() {
     env_logger::init();
     #[cfg(target_os = "windows")]
@@ -357,7 +363,7 @@ fn main() {
     let app = gpui_kit::application();
 
     app.with_assets(SwiftLoadAssets).run(|cx| {
-        cx.set_app_identity("com.yakushev.swiftload.crossplatform", "SwiftLoad");
+        configure_app_identity(cx);
         gpui_kit::init(cx);
         apply_monochrome_theme(false, cx);
         bind_keys(cx);
@@ -4043,7 +4049,8 @@ fn action_button(
 #[cfg(test)]
 mod tests {
     use super::{
-        SettingsFormValues, SwiftLoadAssets, apply_settings_form, browser_preview_file,
+        APP_DISPLAY_NAME, APP_IDENTITY_IDENTIFIER, SettingsFormValues, SwiftLoadAssets,
+        apply_settings_form, browser_preview_file, configure_app_identity,
         extract_downloadable_urls, format_megabytes_per_second, media_preview_target,
         parse_megabytes_per_second, safe_torrent_relative_path, speed_graph_samples,
         text_preview_file, valid_clock,
@@ -4076,6 +4083,15 @@ mod tests {
             schedule_end: "00:00",
             remote_port: "46123",
         }
+    }
+
+    #[gpui_kit::test]
+    async fn app_identity_is_registered_before_notifications(cx: &mut gpui_kit::TestAppContext) {
+        cx.update(configure_app_identity);
+        assert_eq!(
+            cx.app_identity(),
+            Some((APP_IDENTITY_IDENTIFIER.into(), APP_DISPLAY_NAME.into()))
+        );
     }
 
     #[test]
