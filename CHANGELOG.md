@@ -16,10 +16,11 @@ All notable changes to SwiftLoad are documented here. The format is inspired by 
 
 ### Added
 
-- Added `swiftloadctl`, a universal cross-platform command-line controller packaged with the Rust/GPUI client. It can ping the running app, add/list downloads, show stats, pause/resume/retry/cancel/remove items by full or unique-prefix ID, run mass pause/resume and clear completed entries, change speed and priority, print stream URLs and replace expired HTTP links, with numeric batch expansion, `--json` and configurable localhost port support for scripting.
+- Added `swiftloadctl`, a universal cross-platform command-line controller packaged with the Rust/GPUI client. It can ping the running app, add/list downloads, show stats, pause/resume/retry/cancel/remove items by full or unique-prefix ID, run mass pause/resume and clear completed entries, change speed and priority, print stream URLs and replace expired HTTP links, with numeric batch expansion, validated `--json`/localhost-port options and configurable port support for scripting.
 
 ### Changed
 
+- Corrected the documented cross-platform build requirement to Rust 1.100 or newer, matching the locked GPUI dependency tree verified on macOS.
 - Upgraded the cross-platform GPUI Kit and WebView stack to 1.1.0, matching the current upstream GPUI Kit reference documentation.
 - Added Lucide iconography to primary GPUI actions and a live aggregate progress/speed strip in the transfer status bar, following the information-dense desktop UX direction of GPUI Kit and Spotifast without changing the monochrome design language.
 - Corrected public cross-platform download links to the published 0.2.2 release; the in-tree 0.2.3 line was never tagged or released.

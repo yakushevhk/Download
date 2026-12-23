@@ -36,11 +36,25 @@ fn usage() -> &'static str {
     "SwiftLoad command-line controller\n\nUSAGE:\n    swiftloadctl [--port PORT] [--json] <COMMAND> [ARGS]\n\nCOMMANDS:\n    ping                         Check the running app\n    add <URL> [URL...]           Add one or more downloads\n    list                         List downloads\n    stats                        Show aggregate transfer statistics\n    pause|resume|retry|cancel <ID>\n                                 Control a download\n    pause-all|resume-all           Control every matching download\n    clear-completed                Remove completed entries\n    remove <ID>                  Remove a download without deleting its file\n    speed <ID> <BYTES_PER_SEC>   Set a per-download limit; 0 clears it\n    priority <ID> <PRIORITY>     Set queue priority\n    stream <ID>                  Print the torrent stream URL when available\n    link <ID> <URL>              Replace an expired HTTP link\n    version                      Print the CLI version\n    help                         Show this help\n\nIDs may be full UUIDs or unique prefixes. Numeric batch URL patterns such as file[001-100].zip are expanded. The port defaults to SWIFTLOAD_PORT or 46123."
 }
 
+fn parse_port(value: &str) -> Result<u16, String> {
+    let port = value
+        .parse::<u16>()
+        .map_err(|_| format!("invalid port `{value}`"))?;
+    if port == 0 {
+        return Err("port must be between 1 and 65535".into());
+    }
+    Ok(port)
+}
+
 fn parse_args(args: &[String]) -> Result<Cli, String> {
     let mut port = match std::env::var("SWIFTLOAD_PORT") {
-        Ok(value) => value
-            .parse::<u16>()
-            .map_err(|_| format!("invalid SWIFTLOAD_PORT `{value}`"))?,
+        Ok(value) => parse_port(&value).map_err(|err| {
+            if err.starts_with("invalid port") {
+                format!("invalid SWIFTLOAD_PORT `{value}`")
+            } else {
+                format!("invalid SWIFTLOAD_PORT `{value}`: {err}")
+            }
+        })?,
         Err(std::env::VarError::NotPresent) => DEFAULT_PORT,
         Err(err) => return Err(format!("cannot read SWIFTLOAD_PORT: {err}")),
     };
@@ -56,13 +70,9 @@ fn parse_args(args: &[String]) -> Result<Cli, String> {
             let value = args
                 .get(index)
                 .ok_or_else(|| "--port requires a value".to_string())?;
-            port = value
-                .parse()
-                .map_err(|_| format!("invalid port `{value}`"))?;
+            port = parse_port(value)?;
         } else if let Some(value) = arg.strip_prefix("--port=") {
-            port = value
-                .parse()
-                .map_err(|_| format!("invalid port `{value}`"))?;
+            port = parse_port(value)?;
         } else if arg == "--help" || arg == "-h" {
             positional.insert(0, "help".into());
         } else if arg == "--version" || arg == "-V" {
@@ -601,6 +611,8 @@ mod tests {
         assert!(parse_args(&args(&["add"])).is_err());
         assert!(parse_args(&args(&["speed", "abc"])).is_err());
         assert!(parse_args(&args(&[])).is_err());
+        assert!(parse_args(&args(&["--port", "0", "ping"])).is_err());
+        assert!(parse_args(&args(&["--port=0", "ping"])).is_err());
     }
 
     #[test]

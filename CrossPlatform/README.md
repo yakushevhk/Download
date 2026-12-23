@@ -83,7 +83,7 @@ The interface deliberately uses a simple monochrome visual language. State is co
 
 ## Build and test
 
-Requirements: Rust 1.95 or newer (the maximum dependency MSRV in the locked tree); macOS 15 or newer for macOS builds, Windows 10 or newer with MSVC Build Tools for Windows builds, or the Ubuntu packages listed by the upstream [GPUI Kit getting-started guide](https://gpui-kit.com/docs/getting-started) for Linux builds.
+Requirements: Rust 1.100 or newer (the maximum dependency MSRV in the locked tree); macOS 15 or newer for macOS builds, Windows 10 or newer with MSVC Build Tools for Windows builds, or the Ubuntu packages listed by the upstream [GPUI Kit getting-started guide](https://gpui-kit.com/docs/getting-started) for Linux builds.
 
 ```bash
 cd CrossPlatform
